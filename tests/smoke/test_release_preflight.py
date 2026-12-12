@@ -29,19 +29,38 @@ class ReleasePreflightTests(unittest.TestCase):
         reviews = ("driver-review", "runner-review")
         retired = ("documentation-review", "format-check", "skills-check")
         with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
+            directory = Path(temporary).resolve()
             override = directory / "gates.mk"
             trace = directory / "trace"
+            trace_lock = directory / "trace.lock"
+            trace_helper = directory / "trace_gate.py"
+            trace_helper.write_text(
+                "import pathlib, sys, time\n"
+                "trace, lock = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\n"
+                "gate, session_key = sys.argv[3], sys.argv[4]\n"
+                "exit_code = int(sys.argv[5])\n"
+                "while True:\n"
+                "    try:\n"
+                "        lock.mkdir()\n"
+                "        break\n"
+                "    except FileExistsError:\n"
+                "        time.sleep(0.002)\n"
+                "try:\n"
+                "    with trace.open('a', encoding='utf-8') as stream:\n"
+                "        stream.write(f'{gate}|{session_key}\\n')\n"
+                "finally:\n"
+                "    lock.rmdir()\n"
+                "sys.exit(exit_code)\n",
+                encoding="utf-8",
+            )
             bodies = []
             for gate in dict.fromkeys((*reviews, *gates, *retired)):
                 exit_code = 7 if (gate == failing or gate in retired) else 0
-                code = (
-                    "import pathlib,sys;"
-                    f"p=pathlib.Path(bytes.fromhex('{str(trace).encode().hex()}').decode());"
-                    f"p.open('a').write('{gate}|$(LITAI_SESSION_KEY)\\n');"
-                    f"sys.exit({exit_code})"
+                bodies.append(
+                    f'{gate}:\n\t$(PYTHON_COMMAND) "{trace_helper.as_posix()}" '
+                    f'"{trace.as_posix()}" "{trace_lock.as_posix()}" '
+                    f'"{gate}" "$(LITAI_SESSION_KEY)" {exit_code}\n'
                 )
-                bodies.append(f'{gate}:\n\t$(PYTHON_COMMAND) -c "{code}"\n')
             override.write_text("\n".join(bodies), encoding="utf-8")
             make = shutil.which("make")
             environment = os.environ.copy()

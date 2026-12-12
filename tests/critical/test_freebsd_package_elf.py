@@ -95,3 +95,29 @@ class FreeBsdPackageElfTests(unittest.TestCase):
             PackagingError, "no independently readable sections"
         ):
             self.inspect(content)
+
+    def test_foreign_macho_and_pe_binaries_refuse_as_non_freebsd_abi(self):
+        for label, payload in (
+            ("macho64-le", b"\xcf\xfa\xed\xfe" + b"\x00" * 28),
+            ("macho64-be", b"\xfe\xed\xfa\xcf" + b"\x00" * 28),
+            ("macho32-le", b"\xce\xfa\xed\xfe" + b"\x00" * 28),
+            (
+                "macho-fat",
+                b"\xca\xfe\xba\xbe" + struct.pack(">I", 2) + b"\x00" * 40,
+            ),
+            (
+                "pe-coff",
+                b"MZ" + b"\x00" * 58 + struct.pack("<I", 64) + b"PE\0\0" + b"\x00" * 16,
+            ),
+        ):
+            with (
+                self.subTest(label=label),
+                self.assertRaisesRegex(PackagingError, "FreeBSD ABI"),
+            ):
+                self.inspect(payload)
+
+        # Java .class files (0xCAFEBABE, major >= 45) and plain text starting
+        # with "MZ" are non-native payloads, not Mach-O/PE executables.
+        java_class = b"\xca\xfe\xba\xbe" + struct.pack(">HH", 0, 61) + b"\x00" * 40
+        self.assertEqual(self.inspect(java_class), ((), ()))
+        self.assertEqual(self.inspect(b"MZ plain text document" + b" " * 80), ((), ()))

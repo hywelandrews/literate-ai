@@ -15,6 +15,22 @@ _MAX_DYNAMIC = 65536
 _MAX_STRINGS = 16 * 1024 * 1024
 _LIBRARY = re.compile(r"lib[A-Za-z0-9+_.-]{1,251}\Z")
 _PRIVATE_LIBRARY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9+_.-]{0,251}\Z")
+_THIN_MACHO_MAGIC = frozenset(
+    (
+        b"\xfe\xed\xfa\xce",
+        b"\xce\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xcf",
+        b"\xcf\xfa\xed\xfe",
+    )
+)
+_FAT_MACHO_MAGIC = frozenset(
+    (
+        b"\xca\xfe\xba\xbe",
+        b"\xbe\xba\xfe\xca",
+        b"\xca\xfe\xba\xbf",
+        b"\xbf\xba\xfe\xca",
+    )
+)
 
 
 def inspect_freebsd_package_elf(stream, size, abi):
@@ -32,7 +48,25 @@ def inspect_freebsd_package_elf(stream, size, abi):
             fail("metadata is truncated")
         return content
 
-    if size < 4 or read(0, 4) != b"\x7fELF":
+    if size < 4:
+        return (), ()
+    magic = read(0, 4)
+    if magic != b"\x7fELF":
+        if magic in _THIN_MACHO_MAGIC and size >= 28:
+            fail("foreign Mach-O binary lacks the native FreeBSD ABI")
+        if magic in _FAT_MACHO_MAGIC and size >= 28:
+            endian = ">" if magic[:2] == b"\xca\xfe" else "<"
+            arch_count = struct.unpack(endian + "I", read(4, 4))[0]
+            # Java .class files share 0xCAFEBABE with (minor, major>=45) in bytes 4..8.
+            entry_bytes = (
+                32 if magic in (b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca") else 20
+            )
+            if 1 <= arch_count <= 32 and 8 + arch_count * entry_bytes <= size:
+                fail("foreign Mach-O binary lacks the native FreeBSD ABI")
+        if magic[:2] == b"MZ" and size >= 64:
+            pe_offset = struct.unpack("<I", read(60, 4))[0]
+            if 64 <= pe_offset <= size - 4 and read(pe_offset, 4) == b"PE\0\0":
+                fail("foreign PE binary lacks the native FreeBSD ABI")
         return (), ()
     header = read(0, 64)
     if header[4:7] != b"\x02\x01\x01":

@@ -425,3 +425,28 @@ print(json.dumps(recover_evidence_publication(p,expected_plan_identity=p.identit
                     expected_record_identity=saved.identity,
                     direction="finish",
                 )
+
+    def test_directory_nlink_change_matches_but_inode_change_refuses(self):
+        from literate_ai.adapters.selected_evidence_records import (
+            _comparable_project_state,
+            _directory_identity,
+        )
+
+        before = [10, 200, 0o40700, 100, 1000, 1000, 4, 501, 20]
+        apfs_after = [10, 200, 0o40700, 128, 2000, 2000, 5, 501, 20]
+        replaced = [10, 201, 0o40700, 100, 1000, 1000, 4, 501, 20]
+        self.assertEqual(_directory_identity(before), _directory_identity(apfs_after))
+        self.assertNotEqual(_directory_identity(before), _directory_identity(replaced))
+        self.assertEqual(
+            _comparable_project_state(
+                {"root": before, "git": None, "directories": {"a": before}, "files": {}}
+            ),
+            _comparable_project_state(
+                {
+                    "root": apfs_after,
+                    "git": None,
+                    "directories": {"a": apfs_after},
+                    "files": {},
+                }
+            ),
+        )
