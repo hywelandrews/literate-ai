@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-12
+
+[README.md](https://github.com/jordanhubbard/literate-ai/blob/v1.5.0/README.md)
+
 <!-- litai-1.5.0-highlights:begin -->
 ### Release Highlights (1.5.0)
 

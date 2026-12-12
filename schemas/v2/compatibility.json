@@ -1,6 +1,6 @@
 {
   "schema": "literate-ai/wire-compatibility-matrix@1",
-  "distribution": "1.4.0",
+  "distribution": "1.5.0",
   "current_catalog": "v2",
   "write_contracts": [
     "urn:literate-ai:schema:v1:html-observability-artifact",
