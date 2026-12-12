@@ -15,7 +15,7 @@ from pathlib import Path
 from ._process import run_bounded_process
 from .python import BuildError, executable_file_digest
 
-DEFAULT_CARGO_VERSION_TIMEOUT_SECONDS = 10.0
+DEFAULT_CARGO_VERSION_TIMEOUT_SECONDS = 30.0
 DEFAULT_CARGO_STDOUT_LIMIT_BYTES = 1024 * 1024
 DEFAULT_CARGO_STDERR_LIMIT_BYTES = 1024 * 1024
 DEFAULT_CARGO_MINIMUM_VERSION = (1, 70)

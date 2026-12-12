@@ -736,6 +736,51 @@ class ProcessTreeTerminationTests(unittest.TestCase):
         )
         self.assertTrue(fallback.has_active_processes(exclude_pid=4242))
 
+    def test_windows_job_terminate_waits_for_active_processes_to_drain(self) -> None:
+        class _DrainingKernel32:
+            def __init__(self, remaining_checks: int) -> None:
+                self.remaining_checks = remaining_checks
+                self.terminated = False
+                self.queries = 0
+                self.closed = False
+
+            def TerminateJobObject(self, _handle, _exit_code):
+                self.terminated = True
+                return 1
+
+            def QueryInformationJobObject(
+                self, _handle, info_class, info_ptr, _info_len, _ret_len
+            ):
+                if (
+                    info_class
+                    != _processes._JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION_CLASS
+                ):
+                    return 0
+                self.queries += 1
+                active = 1 if self.queries <= self.remaining_checks else 0
+                info_ptr._obj.ActiveProcesses = active
+                return 1
+
+            def CloseHandle(self, _handle):
+                self.closed = True
+                return 1
+
+        kernel32 = _DrainingKernel32(remaining_checks=2)
+        job = _processes.WindowsProcessTreeJob(11, kernel32=kernel32)
+        ownership = _processes.ProcessTreeOwnership(popen_options={}, job=job)
+        with mock.patch.object(_processes.time, "sleep"):
+            self.assertTrue(ownership.terminate())
+        self.assertTrue(kernel32.terminated)
+        self.assertEqual(kernel32.queries, 3)
+        self.assertTrue(kernel32.closed)
+
+        # Kernel32 mocks without QueryInformationJobObject still terminate cleanly.
+        minimal_kernel32 = mock.Mock(spec=["TerminateJobObject", "CloseHandle"])
+        minimal_kernel32.TerminateJobObject.return_value = 1
+        minimal_job = _processes.WindowsProcessTreeJob(12, kernel32=minimal_kernel32)
+        self.assertTrue(minimal_job.terminate())
+        minimal_kernel32.TerminateJobObject.assert_called_once_with(12, 1)
+
 
 class RunWithTreeKillTests(unittest.TestCase):
     """Regression coverage for #79: `subprocess.run(timeout=)` call sites that

@@ -478,7 +478,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
 
     def test_retained_receipt_refuses_redirected_implementation_ancestor(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             project = root / "converted"
             shutil.copytree(self.template, project, symlinks=True)
             alias = project / "retained-alias"
@@ -512,7 +512,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
 
     def test_passing_retained_harness_emits_and_promotes_finalized_candidate(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             project = root / "converted"
             shutil.copytree(self.template, project, symlinks=True)
             candidate = root / "candidate.json"
@@ -718,7 +718,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             project = root / "converted"
             shutil.copytree(self.template, project, symlinks=True)
             worker = ExecutionWorker(
@@ -801,7 +801,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
 
     def test_remote_receiver_failure_exposes_no_candidate(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             project = root / "converted"
             shutil.copytree(self.template, project, symlinks=True)
             worker = ExecutionWorker(
@@ -848,7 +848,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
 
     def test_harness_cannot_mutate_authored_source_while_earning_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             project = root / "converted"
             shutil.copytree(self.template, project, symlinks=True)
             implementation = (
@@ -886,7 +886,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
         for summary in ("1 passed, 1 xfailed", "collected 8 items"):
             with self.subTest(summary=summary):
                 with tempfile.TemporaryDirectory() as directory:
-                    root = Path(directory)
+                    root = Path(directory).resolve()
                     project = root / "converted"
                     _legacy_project(project, summary)
                     _adapter().initialize(
@@ -920,7 +920,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
         # harness-inventory.json with no source_scope. 0.11.0's run-retained
         # front door refuses both until they are migrated.
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             project = root / "converted"
             shutil.copytree(self.template, project, symlinks=True)
 

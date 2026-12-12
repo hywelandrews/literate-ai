@@ -174,7 +174,7 @@ class ParallelSuite:
         directory.mkdir(parents=True)
         # Scratch fixtures must not inherit this checkout's project authority
         # through ancestor discovery. Keep them outside the repository.
-        scratch = Path(tempfile.mkdtemp(prefix="litai-pt-"))
+        scratch = Path(tempfile.mkdtemp(prefix="litai-pt-")).resolve()
         environment = dict(os.environ)
         for key in ("LITAI_EVIDENCE_RUN", "LITAI_EVIDENCE_PARENT"):
             environment.pop(key, None)

@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -203,8 +204,13 @@ class WindowsProcessTreeJob:
             return False
         return bool(queried) and info.ActiveProcesses > 0
 
-    def terminate(self) -> bool:
-        """Kill every process currently in the job, in one atomic call."""
+    def terminate(self, *, wait_seconds: float = 2.0) -> bool:
+        """Kill every process currently in the job, in one atomic call.
+
+        `TerminateJobObject` is asynchronous: wait briefly until `ActiveProcesses`
+        drains to zero so terminated descendants finish NT kernel rundown and
+        release CWD/file handles before callers remove temporary directories.
+        """
 
         if self._closed:
             return False
@@ -212,6 +218,14 @@ class WindowsProcessTreeJob:
             terminated = self._kernel32.TerminateJobObject(self._handle, 1)
         except OSError:
             terminated = 0
+        if (
+            terminated
+            and wait_seconds > 0
+            and hasattr(self._kernel32, "QueryInformationJobObject")
+        ):
+            deadline = time.monotonic() + wait_seconds
+            while self.has_active_processes() and time.monotonic() < deadline:
+                time.sleep(0.02)
         return bool(terminated)
 
     def close(self) -> None:

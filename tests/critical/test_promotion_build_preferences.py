@@ -39,7 +39,7 @@ class PromotionBuildPreferencesTests(unittest.TestCase):
 
     def test_exact_parent_selection_and_manifest_bytes_are_guarded(self):
         with tempfile.TemporaryDirectory() as directory:
-            project = self.project(Path(directory))
+            project = self.project(Path(directory).resolve())
             selected, guard = _inherited_promotion_build(project)
             self.assertEqual(
                 selected.selection.coordinate_uri, "flavor://literate-ai/build-make"
@@ -53,7 +53,7 @@ class PromotionBuildPreferencesTests(unittest.TestCase):
 
     def test_changed_parent_configuration_refuses_before_inheritance(self):
         with tempfile.TemporaryDirectory() as directory:
-            project = self.project(Path(directory))
+            project = self.project(Path(directory).resolve())
             store = ProjectConfigurationStore(project.root)
             snapshot = store.read()
             store.update(snapshot, replace(snapshot.definition, log_dir="other-logs"))
@@ -63,7 +63,7 @@ class PromotionBuildPreferencesTests(unittest.TestCase):
 
     def test_component_specific_build_preferences_require_explicit_choice(self):
         with tempfile.TemporaryDirectory() as directory:
-            project = self.project(Path(directory))
+            project = self.project(Path(directory).resolve())
             store = ProjectConfigurationStore(project.root)
             snapshot = store.read()
             definition = replace(

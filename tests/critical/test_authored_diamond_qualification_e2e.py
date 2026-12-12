@@ -1460,6 +1460,8 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
                         str(consumer_meta["retirement_ref"].size),
                         "--allow-host-execution",
                         "--acknowledge-source-retirement",
+                        "--timeout-seconds",
+                        "1800",
                     ]
                 )
             return argv

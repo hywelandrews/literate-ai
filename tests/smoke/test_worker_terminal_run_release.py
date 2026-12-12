@@ -590,19 +590,27 @@ class WorkerTerminalRunReleaseTests(unittest.TestCase):
 
         # Deadline consumed by diagnostics before terminal release retains
         # durable release intent & custody for explicit recovery.
-        def exhaust_deadline(_result):
-            time.sleep(0.35)
+        real_monotonic = time.monotonic
+        offset = 0.0
 
-        deadline = time.monotonic() + 0.30
-        with self.assertRaises(ExecutionDispatchAdapterError) as err:
-            dispatcher.dispatch(
-                worker,
-                request,
-                cwd=self.root,
-                release_after_run=True,
-                release_deadline_monotonic=deadline,
-                before_release=exhaust_deadline,
-            )
+        def fake_monotonic() -> float:
+            return real_monotonic() + offset
+
+        def exhaust_deadline(_result) -> None:
+            nonlocal offset
+            offset = 60.0
+
+        with patch("time.monotonic", side_effect=fake_monotonic):
+            deadline = fake_monotonic() + 30.0
+            with self.assertRaises(ExecutionDispatchAdapterError) as err:
+                dispatcher.dispatch(
+                    worker,
+                    request,
+                    cwd=self.root,
+                    release_after_run=True,
+                    release_deadline_monotonic=deadline,
+                    before_release=exhaust_deadline,
+                )
         self.assertEqual(err.exception.code, "worker.provisioner_deadline_exceeded")
         saved = self.record()
         self.assertEqual(saved["status"], "releasing")

@@ -51,7 +51,7 @@ def _ignored(context, paths):
             (executable, "-c", "core.excludesFile=" + os.devnull, *arguments),
             cwd=root,
             environment=environment,
-            timeout_seconds=10,
+            timeout_seconds=30,
             stdout_limit_bytes=65536,
             stderr_limit_bytes=4096,
             input_bytes=content,
