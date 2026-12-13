@@ -1,8 +1,12 @@
 # Literate AI: from readable intent to executable evidence
 
-This browser-native conference deck tells the product and engineering story of Literate AI:
-why readable authority matters, how the evidence model evolved, what is present on the
-1.4.0 development line, and which boundaries remain deliberately open.
+This browser-native conference deck is a historical 1.3.1 / pre-1.5.0 snapshot
+telling the product and engineering story of Literate AI: why readable authority
+matters, how the evidence model evolved, what was being developed on the 1.4.0
+line (now consolidated into published [v1.5.0](https://github.com/jordanhubbard/literate-ai/releases/tag/v1.5.0)),
+and which boundaries remain deliberately open. Refreshing this deck for `1.5.x`
+is tracked under `CONF-SITE-151`; see [current features](../../user/current-features.md)
+for the live `v1.5.0` / `1.6.0` posture.
 
 - [Open the standalone HTML5 deck](index.html) — the primary conference artifact
 - [PowerPoint compatibility export](literate-ai-evolution-conference.pptx)
@@ -49,7 +53,8 @@ _build/doc-toolchain/bin/python \
 The checked-in PNGs are browser renders of three labs and are the only raster assets;
 the builder embeds them as data URIs. Explanatory diagrams are native HTML and CSS.
 This concrete deck is usable now. General-purpose Rich HTML5 presentation authoring,
-routing, and publication remain a distinct 1.4 roadmap feature.
+routing, and publication remain a distinct future roadmap feature (and refreshing
+this conference deck for `1.5.x` is tracked under `CONF-SITE-151`).
 
 The visual evidence is retained as the [first lab](assets/00-grumpy-counter.png),
 [3D lab](assets/03-impossible-furniture.png), and

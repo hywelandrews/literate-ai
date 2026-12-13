@@ -4,9 +4,12 @@
 
 **[Watch or download: Eight Hours to Make Coffee.](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/eight-hours-to-make-coffee.mp4)**
 
-This film was produced for 1.3.1. For current commands, use the
+This film was produced for 1.3.1 and remains available as that release's
+historical onboarding archive. For current `v1.5.0` commands, use the
 [getting-started guide](../user/getting-started.md) and
-[version-aware feature map](../user/current-features.md).
+[version-aware feature map](../user/current-features.md). Short-lesson refreshes
+for `1.5.x` (`litai/` containment and native-first `litai onboard adopt`) are
+tracked under `COURSE-REFRESH-151`.
 
 Sam, a skeptical C++/Make engineer, defends an eight-hour CI loop while LitAI moves
 useful feedback earlier without weakening required CI, independent review, native

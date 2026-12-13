@@ -1,8 +1,9 @@
 # Literate AI 1.3.1 conference archive
 
-This is the event kit prepared for the 1.3.1 release and AI Unprompted session.
-For current commands and 1.4 development status, start at the repository's
-root `README.md` and [getting-started guide](../user/getting-started.md).
+This is the historical event kit prepared for the 1.3.1 release and AI Unprompted
+session. For the latest published `v1.5.0` release and `1.6.0` development status,
+start at the repository's root `README.md` and
+[getting-started guide](../user/getting-started.md).
 
 Readable specifications are the starting point. Reviewable plans, selected targets,
 independent acceptance and retained evidence make the work accountable.
@@ -68,14 +69,17 @@ task map and the [documentation index](../README.md) for deeper architecture.
 [from-zero setup guide](attendee-setup.md): machines and tools, your emailed
 OpenRouter key, assistant choices, and the first lab.
 
-**Release status:** [1.3.1 is published](https://github.com/jordanhubbard/literate-ai/releases/tag/v1.3.1).
-Linux and macOS passed their complete native gates. The Windows test matrix is
-temporarily suspended for this release because of resource availability and
-must return in the next release. The approved film, caption files, browser deck
-and editable briefing are attached to the release. Version 1.4 remains the
-development line. The decks retain dated readiness snapshots; see the
-[verified publication record](../../verification/1.3.1-release-publication.json)
-and [current README](https://github.com/jordanhubbard/literate-ai#readme) for the published state.
+**Historical 1.3.1 release snapshot:** When this conference kit was published for
+[v1.3.1](https://github.com/jordanhubbard/literate-ai/releases/tag/v1.3.1), Linux
+and macOS passed their complete native gates while Windows carried a temporary
+1.3.1-only resource exception (see the
+[verified 1.3.1 publication record](../../verification/1.3.1-release-publication.json)).
+**Current release status:** [v1.5.0](https://github.com/jordanhubbard/literate-ai/releases/tag/v1.5.0)
+is now the latest published release with full Linux, macOS, and Windows Tier 3
+qualification restored (28/28 jobs green), and `main` develops `1.6.0`. Refreshing
+the conference kit and slides for `1.5.x` is tracked under `CONF-SITE-151`; see the
+[current README](https://github.com/jordanhubbard/literate-ai#readme) for current
+downloads and commands.
 
 The six browser previews and their complete project inputs are included in the
 offline kit. All six labs resolve progressively composed canonical multi-Component

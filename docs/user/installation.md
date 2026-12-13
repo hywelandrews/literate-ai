@@ -10,6 +10,11 @@ commands before installing.
 
 - GNU Make and Python 3.11 or newer are the stage-zero requirements for the repository
   convenience target. Native Windows users may invoke the Python installer directly.
+- **Python 3.11–3.14 binary-wheel coverage:** CPython 3.11, 3.12, 3.13, and 3.14 have
+  complete published binary-wheel coverage for all pinned runtime dependencies out of
+  the box. On Python 3.15, offline worker wheelhouse exports require a reviewed
+  `--wheel-directory` because `PyYAML==6.0.3` publishes no CPython 3.15 or universal
+  wheel (details below).
 - A tuple-specific native package manager: APT for Debian-family Linux, Homebrew for
   macOS, or WinGet for Windows. `make install` verifies its package records and runtime
   probes before changing the CLI environment.
@@ -627,22 +632,27 @@ do not require this diagnostic; native catalog/schema and packaged parity checks
 
 ## First useful command
 
-For a new specification-led project, create and validate the canonical taxonomy:
+For a new specification-led project, plan and create the canonical taxonomy under
+`litai/` containment (`litai/literate.project.json`), then validate it:
 
 ```console
-litai init path/to/project
+litai onboard create path/to/project
+litai onboard create path/to/project --apply --acknowledge
 cd path/to/project
 litai project validate
 ```
 
-The generated root `SKILL.md` is the provider-neutral onboarding entrypoint for agents.
-Initialization never writes a partial project when scaffolding or preflight fails.
+The lower-level `litai init path/to/project` mutator remains available. The
+generated `litai/SKILL.md` is the provider-neutral onboarding entrypoint for
+agents (with root delegates where configured). Initialization never writes a
+partial project when scaffolding or preflight fails.
 The scaffold includes a linked documentation spine and one current authority-review
-marker. It also installs a content-pinned Bazel Flavor/specification and build skill,
-then records `+flavor://literate-ai/build-bazel` as a removable generation-prompt
-preference. Explicit Component
-requirements, selected Flavors, an alternative build-system selector, and `-bazel`
-remain authoritative over that default; it is not runtime enforcement. Later authority
+marker. Initialized projects default to Python, GNU Make (`+flavor://literate-ai/build-make`),
+the host OS, and pip-wheel packaging; the scaffold also installs a content-pinned
+Bazel Flavor/specification and build skill as an explicit, removable build-system
+alternative rather than a default or runtime enforcement. Explicit Component
+requirements, selected Flavors, an alternative build-system selector, and `-make`
+or `+build-bazel` remain authoritative over that default. Later authority
 or documentation changes require human review and an updated
 marker calculated with `litai project documentation-review .`. The scaffold contains
 no generated application source. It configures

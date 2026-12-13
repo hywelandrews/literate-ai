@@ -13,24 +13,31 @@ qualification.
 | Capability | What it provides | Start here |
 | --- | --- | --- |
 | Reviewed onboarding | Read-only plans and acknowledged application for existing repositories (`litai onboard adopt` native in-place under `litai/` by default, `litai onboard remove`, or explicit `--profile convert`) and new projects (`litai onboard create`). | [Getting started](getting-started.md) |
+| Derived-project `litai/` containment & migration | New derived projects contain framework files beneath `litai/` (`litai/literate.project.json`); legacy root-placed projects migrate via `litai project layout plan/apply/recover` or automatic `litai update` migration (ADR 0071). | [Project layout](project-layout.md#derived-project-containment) |
 | Readable authority | Markdown Component specifications, selected Flavors, pinned skills, workflows, routing, and lifecycle drivers form the exact generation recipe. | [Core concepts](concepts.md) |
 | Exact Component DAGs | Projects inherit and compose versioned Components, Flavors, skills, assets, and repository sources without flattening their ownership. | [Components and versioning](components-and-versioning.md) |
+| Atomic native-child composition | `litai project native-child` (`plan-add`, `plan-revise`, `apply`, `status`, `recover`) executes journaled membership transactions for qualified native children (ADRs 0062, 0066). | [Project layout](project-layout.md) |
+| Authored native graph qualification | `litai project qualify plan/apply` qualifies authored native graphs with independent promotion authoring, reviewed command renewal, and typed bounded repair (ADRs 0069, 0070, 0072, 0086, 0087). | [Framework flow](framework-flow.md) |
 | Evidence-gated lifecycle | `verify`, `lock`, `plan`, `build`, `test`, `run`, `package`, `rebuild`, and `release` retain independently checkable identities and receipts. | [Framework flow](framework-flow.md) |
-| Multi-language targets | Cataloged language Flavors cover C++, Elixir, Go, JavaScript, Python, Rust, Swift, TypeScript, and Zig. Bazel and Make are the primary build-system pair; Cargo, CMake, Mix, and repo-man are also cataloged for bounded profiles. | [Flavors and targets](flavors-and-targets.md) |
-| Native and remote execution | Local, SSH, and private command workers share typed lifecycle requests, capability checks, and immutable artifact boundaries across Linux, macOS, and Windows. | [Test matrix](test-matrix.md) |
-| Retained-source adoption | Existing source remains release authority while a reviewed specification is drafted and repeatedly qualified; wrapping a repository never claims automatic conversion. | [Source to specification](source-to-specification.md) |
-| CycloneDX and package custody | Source and resolved dependency graphs, cache identities, package plans, constructed bytes, and independent package verification remain distinct. | [Caches, packages, and publication](caches-packages-publication.md) |
+| Multi-language targets & sealed SDKs | Cataloged language Flavors cover C++, Elixir, Go, JavaScript, Python, Rust, Swift, TypeScript (including sealed TypeScript npm SDK packages per ADR 0073), and Zig. Make and Bazel are the primary build-system pair; Cargo, CMake, Mix, and repo-man are also cataloged for bounded profiles. | [Flavors and targets](flavors-and-targets.md) |
+| Native, remote & cached execution | Local, SSH, and private command workers share typed lifecycle requests, capability checks, live worker telemetry, production action-DAG scheduling, and verified LAN/HTTP shared caches across Linux, macOS, and Windows. | [Test matrix](test-matrix.md) |
+| Retained-source adoption | Existing source remains release authority while a reviewed specification is drafted and repeatedly qualified; includes retained receipt promotion (`promote-retained`) and hierarchical tree HTML explorer. | [Source to specification](source-to-specification.md) |
+| CycloneDX and package custody | Source and resolved dependency graphs, cache identities, package plans, constructed bytes, and independent package verification remain distinct (including remote `.deb` and per-unit retained packaging foundations). | [Caches, packages, and publication](caches-packages-publication.md) |
 | HTML repository explorer | A generated, single-file, provenance-bound view of effective repositories, Components, Flavors, skills, identities, and selected source excerpts. | [HTML repository explorer](html-repository-explorer.md) |
-| Explicit release goals | Release publication checks a machine-readable goal ledger; incomplete work must finish or move only with recorded approval and a named future release. | [Project releases](../architecture/project-releases.md) |
+| Tiered CI & bounded release trains | Release publication checks a machine-readable goal ledger, enforces `release_train` scope/WIP caps (`1.6.0+`), supports parallel release lines and patch-ID lane reuse, and tiers non-core CI packs on demand (ADRs 0084, 0085). | [Project releases](../architecture/project-releases.md) |
 
 ## Current development emphasis
 
-The 1.4.0 line is extending the same authority and evidence model rather than
-introducing a second orchestration system. Active work includes complete retained
-native-project lifecycle integration, bounded action-DAG scheduling and cache reuse,
-native package and platform qualification, repository succession, and exact installed
-or public-path acceptance. These are real implementation programs, but their unchecked
-acceptance items are not release claims.
+The `1.5.x` release line builds on the shipped `v1.5.0` release train (which delivered
+`litai/` containment, production action-DAG scheduling with verified LAN shared
+caches, native-child transactions, authored graph qualification, tiered CI, and
+restored Linux/macOS/Windows Tier 3 qualification) rather than introducing a
+second orchestration system. Deferred platform and scale programs
+(`RETAINED-SCALE-LIMITS-001`, `RETAINED-UNIT-PACKAGE-001`, `HOST-WINARM-001`,
+`COMMAND-WORKER-001`, `WORKER-001`, and `SDLC-001`) continue on `main` for `1.6.0`,
+while the `1.5.1` patch release delivers adoption/update hardening plus refreshed
+labs, manager overview, short courses, and conference kit for `1.5.x`. Unchecked
+acceptance items on `main` are not release claims.
 
 The 1.3.1 patch line has its own published release record and historical goal
 manifest. Work on `main` does not retroactively change that release's qualification.

@@ -6,8 +6,8 @@ authority and generated source as a disposable, verifiable build artifact. The s
 from an installed release wheel, checks the host, and follows one reviewed onboarding
 plan into either a new project or an adopted source tree.
 
-The checked-out `main` branch is currently developing 1.4.0, while the latest published
-wheel is 1.3.1. See
+The checked-out `main` branch is currently developing 1.6.0, while the latest published
+wheel is 1.5.0. See
 [current features and release posture](current-features.md) before assuming a command
 or qualification described from `main` is already present in the published wheel.
 
@@ -17,7 +17,8 @@ Prefer to watch first? The 12:04 animated onboarding film produced for 1.3.1,
 [your first greenfield project](../courses/01-greenfield-first-project/01-greenfield-first-project.mp4),
 [using machines you already have](../courses/02-use-your-existing-machines/02-use-your-existing-machines.mp4)
 and
-[adopting an existing project](../courses/03-adopt-an-existing-project/03-adopt-an-existing-project.mp4).
+[adopting an existing project](../courses/03-adopt-an-existing-project/03-adopt-an-existing-project.mp4)
+*(historical CLI note: recorded before `v1.5.0` made `litai onboard adopt` default to in-place native adoption under `litai/`; pass `--profile convert` for the relocating conversion workflow shown in that lesson)*.
 Each has SRT and WebVTT captions.
 
 ## The five-minute mental model
@@ -150,9 +151,11 @@ existing repository does not need every provider's root files. `litai update PAT
 plans framework template updates and `--apply` uses the existing three-way merger,
 retaining custom changes and unresolved conflicts. A changed policy needs renewed
 documentation review. Catalog import, parent changes and framework release
-execution currently refuse this minimal profile. Continue using native build, CI
-and release tooling; contained execution and migration remain separate roadmap
-work.
+execution currently refuse this minimal profile; continue using the host
+repository's native build, CI and release tooling. For derived specification-led
+projects, `litai/` containment and layout migration (`litai project layout plan`
+/ `apply` / `recover` and automatic `litai update` migration) are available under
+[ADR 0071](../decisions/0071-derived-project-litai-directory.md).
 
 For an existing GitHub Actions workflow, an optional native CI contract can live
 inside `repository_policy` in `litai/literate.project.json`:
@@ -668,20 +671,28 @@ contract companion.
 
 ```text
 my-project/
-├── SKILL.md                    agent onboarding authority
-├── literate.project.json       project roots, policies, and exact pins
-├── components/                 behavior and acceptance specifications
-├── flavors/                    OS, language, build, and deployment variation
-├── skills/
-│   ├── specification-to-source/
-│   └── source-to-specification/
-├── workflows/                  ordered lifecycle stages
-├── routing/                    eligible model decisions
-├── docs/                       reviewed explanation and Mermaid diagrams
-├── verification/current.json   one compact current passing state
+├── README.md                         repository landing page
+└── litai/                            contained derived-project authority (ADR 0071)
+    ├── SKILL.md                      agent onboarding authority
+    ├── literate.project.json         project roots, policies, and exact pins
+    ├── components/                   behavior and acceptance specifications
+    ├── flavors/                      OS, language, build, and deployment variation
+    ├── skills/
+    │   ├── specification-to-source/
+    │   └── source-to-specification/
+    ├── workflows/                    ordered lifecycle stages
+    ├── routing/                      eligible model decisions
+    ├── docs/                         reviewed explanation and Mermaid diagrams
+    └── verification/current.json     one compact current passing state
 ```
 
-Create one readable `component.md` under `components/`, put its behavior and measurable
+New derived projects place their framework taxonomy beneath `my-project/litai/`
+by default so repository root files remain clean (`PROJECT-LAYOUT-001`, ADR 0071).
+Legacy root-placed derived projects remain readable and can migrate cleanly with
+`litai project layout plan PATH --migration` / `apply` / `recover` or through
+`litai update PATH`.
+
+Create one readable `component.md` under `litai/components/`, put its behavior and measurable
 acceptance in the Markdown body, declare its variation slots, then resolve target
 Flavors with `litai lock`. Add layered `literate-markdown` documents only when a real
 domain/module/protocol boundary makes the split easier to understand. Review the lock

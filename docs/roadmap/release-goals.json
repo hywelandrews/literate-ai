@@ -577,6 +577,20 @@
         "id": "SUBTRACT-HYGIENE-001"
       }
     ],
+    "1.5.1": [
+      {
+        "id": "LAB-REFRESH-151"
+      },
+      {
+        "id": "COLLATERAL-151"
+      },
+      {
+        "id": "COURSE-REFRESH-151"
+      },
+      {
+        "id": "CONF-SITE-151"
+      }
+    ],
     "1.6.0": [
       {
         "id": "RETAINED-SCALE-LIMITS-001"

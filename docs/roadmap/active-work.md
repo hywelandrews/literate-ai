@@ -1066,6 +1066,63 @@ for `1.3.1`, `1.4.0`, and `1.5.0`.
   - [ ] All five child 1.5.0 work items closed with verified empirical evidence and 7-point vetted before/after measurements.
   - [ ] Measured 1.5.0 cut achieves <=14 calendar days from branch open to qualified candidate (excluding external human review waits), >=50% reduction in ordinary PR and trunk CI runner-hours, <15m median ordinary PR CI wall time, and active-work.md compacted below 250 KB.
 
+## Active 1.5.1 release goals
+
+### [ ] LAB-REFRESH-151 — Rebind progressive visual labs 00-05 to 1.5.x Standard pin and litai/ containment
+
+- **Release target:** 1.5.1
+- **Priority:** P1
+- **Owner:** labs/ curriculum, labs/scripts/, and docs/conference/attendee-setup.md
+- **Direction:** Rebind Labs 00-05 from their historical 1.3.1 Standard distribution identity and legacy root layout to 1.5.x Standard pins and ADR 0071 litai/ derived-project containment.
+- **Conclusion:** Keep the progressively composed multi-Component graphs completed under LAB-AUTHORITY-001 while migrating all six standalone lab projects to 1.5.x Standard distribution pins and litai/ containment, updating build_labs.py, verify_labs.py, labs/README.md, and docs/conference/attendee-setup.md, and qualifying with a fresh 1.5.x wheel plus browser checks.
+- **Depends on:** LAB-AUTHORITY-001, PROJECT-LAYOUT-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [ ] Migrate labs/00 through labs/05 projects to litai/ containment and rebind Standard distribution identity to 1.5.x; update labs/scripts/build_labs.py, labs/scripts/verify_labs.py, labs/README.md, and docs/conference/attendee-setup.md
+- **Evidence:**
+  - [ ] All six labs pass litai project validate, labs/scripts/verify_labs.py, labs/scripts/test_lab_sources.py, real-browser labs/scripts/test_labs_browser.cjs, and fresh installed 1.5.x wheel verification
+
+### [ ] COLLATERAL-151 — Refresh Manager and Engineering Overview document pair for 1.5.1
+
+- **Release target:** 1.5.1
+- **Priority:** P1
+- **Owner:** docs/presentations/literate-ai-manager-overview/ and literate.release.json collateral policy
+- **Direction:** Refresh the Manager and Engineering Overview presentation and companion narrative from the 1.4.0 edition to 1.5.1, pass visual and pair verification, publish in place to Google Workspace, and export-back verify.
+- **Conclusion:** Update docs/presentations/literate-ai-manager-overview/ to cover v1.5.0/1.5.1 capabilities (litai/ containment, native-first adoption, action DAG and LAN caches, native-child transactions, authored graph qualification, tiered CI, restored Windows Tier 3 gate), regenerate .pptx and .docx, complete rendered visual/pair verification, update literate.release.json opt_in_releases when gating 1.5.1, publish in place to the stable Google Workspace IDs, and verify export-back hashes.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [ ] Update overview specifications and builders for 1.5.1; regenerate .pptx and .docx; add 1.5.1 to literate.release.json opt_in_releases when gating 1.5.1; publish in place to Google Workspace and update README.md links/status
+- **Evidence:**
+  - [ ] Regenerated .pptx and .docx pass visual and document-pair verification, Google Workspace in-place publication receipt passes preflight, and export-back verification matches checked-in artifacts
+
+### [ ] COURSE-REFRESH-151 — Refresh short onboarding courses 01 and 03 for 1.5.x containment and native-first adoption
+
+- **Release target:** 1.5.1
+- **Priority:** P2
+- **Owner:** docs/courses/ (01-greenfield-first-project, 03-adopt-an-existing-project)
+- **Direction:** Update short courses 01-greenfield-first-project for litai/ derived-project containment and 03-adopt-an-existing-project for native-first litai onboard adopt vs explicit --profile convert, then rebuild and verify.
+- **Conclusion:** Revise course manifests, scripts, and captions for lessons 01 and 03 so operators see accurate 1.5.x CLI flows (litai onboard create under litai/ and litai onboard adopt native-first vs --profile convert), rebuild MP4/SRT/VTT assets, and pass litai video verify plus human playback review.
+- **Depends on:** PROJECT-LAYOUT-001, ADOPT-CLI-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [ ] Update docs/courses/01-greenfield-first-project.json and docs/courses/03-adopt-an-existing-project.json manifests and dialogue; rebuild MP4, SRT, VTT, and video-result.json receipts; update docs/courses/README.md and docs/user/getting-started.md notes
+- **Evidence:**
+  - [ ] Both rebuilt courses pass litai video verify against their updated manifests, retain verified media receipts, and pass human visual/audio playback review
+
+### [ ] CONF-SITE-151 — Refresh conference evolution deck and conference site/offline kit for 1.5.x
+
+- **Release target:** 1.5.1
+- **Priority:** P2
+- **Owner:** docs/presentations/literate-ai-evolution-conference/ and docs/conference/
+- **Direction:** Refresh the literate-ai-evolution-conference browser deck and the conference website/offline kit (attendee-setup.md, publication.json) to reflect 1.5.x downloads, restored Windows qualification, and refreshed labs.
+- **Conclusion:** Update the HTML5 conference deck specification and PowerPoint compatibility export for 1.5.x, align docs/conference/attendee-setup.md and docs/conference/README.md with v1.5.x downloads and refreshed labs, rebuild the offline kit, and refresh docs/conference/publication.json after site/browser checks.
+- **Depends on:** LAB-REFRESH-151
+- **Completion prerequisites:** LAB-REFRESH-151
+- **Implementation:**
+  - [ ] Update docs/presentations/literate-ai-evolution-conference/ sources, HTML5 deck, and .pptx export; update docs/conference/attendee-setup.md, docs/conference/README.md, and docs/conference/publication.json; rebuild conference site and offline kit
+- **Evidence:**
+  - [ ] HTML5 deck passes verify_html_deck.py and verify_html_browser.mjs; PowerPoint export passes verify_deck.py; conference site and offline kit pass verify_conference_site.py and verify_conference_browser.mjs
 ## Completed 1.3.1 / 1.4.0 / 1.5.0 manifest goals
 
 <a id="test-cache-001-checkpointgate-skip-logic-is-not-dependency-aware-it-only-detects-a-changed-test-file-not-a-changed-dependency"></a>

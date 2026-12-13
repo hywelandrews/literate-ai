@@ -43,9 +43,12 @@ this is a historical qualification limit of that release.
 Literate AI is a release-engineering and SDLC harness for native repository
 delivery and specification-led software. `litai onboard adopt` adopts an
 existing repository in place under `litai/`, preserving native source, build
-tools, tests, and CI without selecting framework publication.
-`litai onboard create` scaffolds a new specification-led project, while
-explicit `litai onboard adopt --profile convert` (or lower-level
+tools, tests, and CI without selecting framework publication (and
+`litai onboard remove` plans or stages clean removal of an unchanged native
+profile). `litai onboard create` scaffolds a new specification-led project
+defaulting to `litai/` derived-project containment (with `litai project layout
+plan` and `litai update` handling migration of legacy root-placed projects),
+while explicit `litai onboard adopt --profile convert` (or lower-level
 `litai init --convert`) wraps an existing tree in the conversion and
 retained-harness workflow. The lower-level `litai init` mutator also remains
 available.
@@ -57,9 +60,9 @@ durable talent.
 ## 1.3.1 onboarding film and conference archive
 
 The following film, slides and conference materials were produced for 1.3.1.
-They remain available as that release's history while 1.4 introductions and
-collateral are prepared. Use the [getting-started guide](docs/user/getting-started.md)
-for current commands.
+They remain available as that release's history while refreshed 1.5.x collateral
+and lab updates are prepared. Use the [getting-started guide](docs/user/getting-started.md)
+for v1.5.0 and development commands.
 
 **[Eight Hours to Make Coffee — watch the 12:04 animated onboarding film](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/eight-hours-to-make-coffee.mp4)**
 
@@ -101,9 +104,9 @@ For the version-aware product surface, read [current features and release postur
 For a playful, visual path through specifications and Component DAGs, open the
 [Literate AI labs](labs/README.md); every generated lab runs as one offline HTML file.
 
-A stakeholder-facing overview is also maintained separately. The 1.2.0 edition was
-published in place and export-back verified against its checked-in presentation and
-narrative at these stable links:
+A stakeholder-facing overview is also maintained separately. The 1.4.0 edition
+(which predates the 1.5.0 additions) was published in place and export-back
+verified against its checked-in presentation and narrative at these stable links:
 [slides](https://docs.google.com/presentation/d/1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE/edit?usp=drivesdk)
 and
 [narrative](https://docs.google.com/document/d/1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA/edit?usp=drivesdk).
@@ -111,8 +114,9 @@ The authoring package is
 [`docs/presentations/literate-ai-manager-overview/`](docs/presentations/literate-ai-manager-overview/).
 The [1.3.1 release briefing](docs/presentations/literate-ai-1.3.1-release-briefing/README.md)
 and [conference evolution deck](docs/presentations/literate-ai-evolution-conference/README.md)
-are historical presentations. The 1.4 release introduction will be linked after
-its source and rendered slides pass the release collateral review.
+are historical presentations. A refreshed 1.5.x edition of the manager overview
+and conference collateral is tracked for 1.5.1 and will be linked once its source
+and rendered artifacts pass collateral review.
 
 ## Adopt, then rebuild
 
@@ -165,7 +169,7 @@ changes cost, not meaning or reconstructability.
 
 Browse the [complete skill catalog](docs/user/skills.md) for development, portable
 code generation, source analysis, documents and presentations, instructional videos,
-OS preparation, testing, packaging and releases. It maps user tasks to all 88
+OS preparation, testing, packaging and releases. It maps user tasks to all 96
 canonical skills and explains which capabilities require selected Flavors or
 separate qualification. The [Google skills assessment](docs/architecture/google-skills-assessment.md)
 compares discovery, composition and useful adaptations.
@@ -228,9 +232,13 @@ cd my-litai-app
 litai project validate
 ```
 
-Initialization creates the complete project taxonomy and an inheritable
+Initialization creates the complete project taxonomy under `litai/` containment
+by default (`litai/literate.project.json`) along with an inheritable
 `samples/hello-component` application. Its defaults are Python, GNU Make, the host OS,
-and pip-wheel packaging.
+and pip-wheel packaging. Legacy root-placed derived projects can plan and apply
+containment migration with `litai project layout plan PATH --migration` or
+`litai update PATH`; native-adopted repositories can plan or stage clean removal
+with `litai onboard remove PATH`.
 Use `litai onboard create PATH --from URL[#REVISION]` to inspect inherited authority from that
 repository's complete ancestor DAG without executing parent repository code.
 Apply the reviewed plan with `--apply --acknowledge`. `litai init` remains the
