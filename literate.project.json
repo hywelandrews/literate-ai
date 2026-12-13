@@ -1,7 +1,7 @@
 {
   "schema": "urn:literate-ai:schema:v2:project-definition",
   "project_id": "literate-ai",
-  "version": "1.5.0",
+  "version": "1.4.0",
   "profile": "canonical",
   "agent_skill": "SKILL.md",
   "component_roots": [
@@ -42,7 +42,7 @@
   "lifecycle_driver": {
     "schema": "urn:literate-ai:schema:v2:project-lifecycle-driver",
     "driver_id": "sample-host-conformance",
-    "version": "1.5.0",
+    "version": "1.4.0",
     "implementation_paths": [
       "scripts/run_samples.py",
       "src/literate_ai",
@@ -68,7 +68,7 @@
     "implementation_identity": {
       "schema": "urn:literate-ai:schema:v1:content-identity",
       "algorithm": "sha256",
-      "digest": "9072996e8f8f71a119e87d2248f327486eb0a8e74b0fdac647f2b7438117afc0"
+      "digest": "ef6515e2951f0fc0bba928a9e39ded582a8da3b7356a380dc77c09be99450790"
     },
     "argv": [
       "{python}",
@@ -144,7 +144,7 @@
   "test_receipt_policy": {
     "schema": "urn:literate-ai:schema:v1:project-test-receipt-policy",
     "suite_id": "sample-host-e2e",
-    "suite_version": "1.5.0",
+    "suite_version": "1.4.0",
     "runner_identity": {
       "schema": "urn:literate-ai:schema:v1:content-identity",
       "algorithm": "sha256",

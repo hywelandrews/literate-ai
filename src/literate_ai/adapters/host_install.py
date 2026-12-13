@@ -1158,7 +1158,7 @@ def _run_bounded_subprocess(
         deadline = time.monotonic() + timeout_seconds
         while True:
             if overflow.is_set() or read_error.is_set():
-                terminate_process_tree(process, ownership)
+                terminate_process_tree(process, ownership=ownership)
                 with suppress(OSError):
                     process.stdout.close()
                 with suppress(OSError):
@@ -1168,7 +1168,7 @@ def _run_bounded_subprocess(
                 return None
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                terminate_process_tree(process, ownership)
+                terminate_process_tree(process, ownership=ownership)
                 with suppress(OSError):
                     process.stdout.close()
                 with suppress(OSError):
@@ -1185,14 +1185,14 @@ def _run_bounded_subprocess(
             remaining = max(0.05, deadline - time.monotonic())
             thread.join(timeout=remaining)
             if thread.is_alive():
-                terminate_process_tree(process, ownership)
+                terminate_process_tree(process, ownership=ownership)
                 return None
         if overflow.is_set() or read_error.is_set():
             return None
         return returncode, bytes(buffers["stdout"]), bytes(buffers["stderr"])
     finally:
         if process.poll() is None:
-            terminate_process_tree(process, ownership)
+            terminate_process_tree(process, ownership=ownership)
         ownership.release()
 
 
