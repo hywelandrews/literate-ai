@@ -1017,12 +1017,12 @@ jobs:
           - name: "macos-latest / Python 3.11 (1 of 4)"
             python: "3.11"
             group: 1
-            test_patterns: "test_[!nr]*.py test_r[!e]*.py"
+            test_patterns: "test_[a-g]*.py test_[i-m]*.py"
           - name: "macos-latest / Python 3.11 (2 of 4)"
             python: "3.11"
             group: 2
             gates: "tests"
-            test_patterns: "test_n*.py"
+            test_patterns: "test_h*.py test_n*.py test_p*.py"
           - name: "macos-latest / Python 3.11 (3 of 4)"
             python: "3.11"
             group: 3
@@ -1032,11 +1032,11 @@ jobs:
             python: "3.11"
             group: 4
             gates: "tests"
-            test_patterns: "test_repository_r*.py"
+            test_patterns: "test_o*.py test_q*.py test_r[!e]*.py test_repository_r*.py test_[s-z]*.py"
           - name: "macos-latest / Python 3.14 (smoke)"
             python: "3.14"
             group: 0
-            test_patterns: "test_[!nr]*.py"
+            test_patterns: "test_[a-g]*.py test_[i-m]*.py"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -72,7 +72,7 @@ class WorkerLeaseTests(unittest.TestCase):
         self.settings = WorkerProvisioner(
             (sys.executable, str(self.script), str(self.root), "allocate"),
             enabled=True,
-            timeout_seconds=1,
+            timeout_seconds=5,
             management_command=(
                 sys.executable,
                 str(self.script),

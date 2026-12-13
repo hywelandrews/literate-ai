@@ -333,6 +333,29 @@ def _wait_for_posix_group_exit(pgid: int, *, timeout: float = 2.0) -> None:
         time.sleep(0.02)
 
 
+def _wait_for_descendants_exit(
+    pgid: int,
+    ownership: ProcessTreeOwnership,
+    *,
+    parent_pid: int | None = None,
+    timeout: float = 5.0,
+) -> None:
+    """Wait until terminated POSIX process-group or Windows Job descendants exit.
+
+    On Windows, TerminateJobObject completes asynchronously while the kernel
+    still holds the terminated process's current working directory handle.
+    Waiting for the Job Object to drain prevents transient WinError 32
+    sharing violations when callers immediately clean up `cwd`.
+    """
+
+    deadline = time.monotonic() + timeout
+    while (
+        _posix_group_has_live_processes(pgid)
+        or ownership.has_live_processes(exclude_pid=parent_pid)
+    ) and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+
 def _has_live_descendants(
     pgid: int,
     ownership: ProcessTreeOwnership,
@@ -1021,6 +1044,9 @@ class StdioIpcSurfaceProbe(IpcSurfaceProbe):
                 terminate_process_tree(
                     process, environment=child_env, ownership=ownership
                 )
+                _wait_for_descendants_exit(
+                    pgid, ownership, parent_pid=process.pid, timeout=5.0
+                )
                 _refuse(
                     "ipc_surface_acceptance.stdio_lingering_child_process",
                     "stdio MCP process left lingering child process(es) alive "
@@ -1041,7 +1067,9 @@ class StdioIpcSurfaceProbe(IpcSurfaceProbe):
                 )
                 with suppress(subprocess.TimeoutExpired, OSError):
                     process.wait(timeout=2.0)
-                _wait_for_posix_group_exit(pgid, timeout=2.0)
+                _wait_for_descendants_exit(
+                    pgid, ownership, parent_pid=process.pid, timeout=5.0
+                )
             ownership.release()
             stdout_reader.join(timeout=1.0)
             stderr_drainer.join(timeout=1.0)

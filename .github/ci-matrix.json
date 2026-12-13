@@ -109,11 +109,25 @@
   },
   {
     "task": "conformance",
-    "name": "ubuntu-latest / Python 3.14",
+    "name": "ubuntu-latest / Python 3.14 (fast-core)",
     "os": "ubuntu-latest",
     "python": "3.14",
-    "group": 0,
+    "group": 1,
     "tier": 3,
+    "shard": "fast-core",
+    "test_patterns": "test_[!nprs]*.py test_r[!e]*.py",
+    "pr": false
+  },
+  {
+    "task": "conformance",
+    "name": "ubuntu-latest / Python 3.14 (slow-integration)",
+    "os": "ubuntu-latest",
+    "python": "3.14",
+    "group": 2,
+    "tier": 3,
+    "shard": "slow-integration",
+    "gates": "tests",
+    "test_patterns": "test_[nps]*.py test_re*.py",
     "pr": false
   },
   {
