@@ -781,6 +781,66 @@ class ProcessTreeTerminationTests(unittest.TestCase):
         self.assertTrue(minimal_job.terminate())
         minimal_kernel32.TerminateJobObject.assert_called_once_with(12, 1)
 
+    def test_windows_job_terminate_waits_for_process_handles_to_signal(self) -> None:
+        class _SyncKernel32:
+            def __init__(self) -> None:
+                self.events: list[tuple[str, object]] = []
+                self.terminated = False
+
+            def QueryInformationJobObject(
+                self, _handle, info_class, info_ptr, _info_len, _ret_len
+            ):
+                if info_class == _processes._JOB_OBJECT_BASIC_PROCESS_ID_LIST_CLASS:
+                    pids = () if self.terminated else (4242, 9999)
+                    struct_obj = info_ptr._obj
+                    struct_obj.NumberOfAssignedProcesses = len(pids)
+                    struct_obj.NumberOfProcessIdsInList = len(pids)
+                    for index, pid in enumerate(pids):
+                        struct_obj.ProcessIdList[index] = pid
+                    return 1
+                if (
+                    info_class
+                    == _processes._JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION_CLASS
+                ):
+                    info_ptr._obj.ActiveProcesses = 0 if self.terminated else 2
+                    return 1
+                return 0
+
+            def OpenProcess(self, access, inherit, pid):
+                self.events.append(("open", (access, inherit, pid)))
+                return 1000 + pid
+
+            def TerminateJobObject(self, handle, exit_code):
+                self.terminated = True
+                self.events.append(("terminate", (handle, exit_code)))
+                return 1
+
+            def WaitForSingleObject(self, handle, timeout_ms):
+                self.events.append(("wait", (handle, timeout_ms >= 0)))
+                return 0
+
+            def CloseHandle(self, handle):
+                self.events.append(("close", handle))
+                return 1
+
+        kernel32 = _SyncKernel32()
+        job = _processes.WindowsProcessTreeJob(77, kernel32=kernel32)
+        ownership = _processes.ProcessTreeOwnership(popen_options={}, job=job)
+        self.assertTrue(ownership.terminate())
+        self.assertEqual(
+            kernel32.events,
+            [
+                ("open", (_processes._PROCESS_SYNCHRONIZE, False, 4242)),
+                ("open", (_processes._PROCESS_SYNCHRONIZE, False, 9999)),
+                ("terminate", (77, 1)),
+                ("wait", (5242, True)),
+                ("wait", (10999, True)),
+                ("close", 5242),
+                ("close", 10999),
+                ("close", 77),
+            ],
+        )
+
 
 class RunWithTreeKillTests(unittest.TestCase):
     """Regression coverage for #79: `subprocess.run(timeout=)` call sites that

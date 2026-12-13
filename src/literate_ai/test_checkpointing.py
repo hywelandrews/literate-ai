@@ -11,6 +11,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -65,6 +66,31 @@ def _run_gate(runner: GateRunner, gate: str, node: EvidenceNode | None) -> int:
     return runner(gate)
 
 
+def _replace_with_windows_retry(
+    temporary: Path,
+    state_path: Path,
+    *,
+    platform_name: str | None = None,
+) -> None:
+    if (os.name if platform_name is None else platform_name) != "nt":
+        os.replace(temporary, state_path)
+        return
+    # On Windows, MoveFileExW fails with ERROR_ACCESS_DENIED (5) or
+    # ERROR_SHARING_VIOLATION (32) when a concurrent reader briefly holds
+    # state_path open without FILE_SHARE_DELETE.
+    deadline = time.monotonic() + 2.0
+    delay = 0.005
+    while True:
+        try:
+            os.replace(temporary, state_path)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.05)
+
+
 def _atomic_write_json(state_path: Path, value: dict[str, object]) -> None:
     state_path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(value, separators=(",", ":"), sort_keys=True) + "\n"
@@ -77,7 +103,7 @@ def _atomic_write_json(state_path: Path, value: dict[str, object]) -> None:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, state_path)
+        _replace_with_windows_retry(temporary, state_path)
     finally:
         temporary.unlink(missing_ok=True)
 
