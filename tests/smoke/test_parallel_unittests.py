@@ -1015,6 +1015,37 @@ raise SystemExit(run_unittest_suite(unittest.TestSuite([test, test]),
                     )
                 self.assertEqual(observed[0], observed[1])
 
+    def test_atomic_write_json_retries_windows_permission_error(self) -> None:
+        from unittest import mock
+
+        from literate_ai import test_checkpointing
+
+        source = self.root / ".state.json.tmp"
+        source.write_text('{"ok":true}\n', encoding="utf-8")
+        target = self.root / "state.json"
+        attempts = 0
+        real_replace = test_checkpointing.os.replace
+
+        def flaky_replace(src, dst):
+            nonlocal attempts
+            attempts += 1
+            if attempts < 3:
+                raise PermissionError(13, "Access is denied")
+            return real_replace(src, dst)
+
+        with (
+            mock.patch.object(
+                test_checkpointing.os, "replace", side_effect=flaky_replace
+            ),
+            mock.patch.object(test_checkpointing.time, "sleep"),
+        ):
+            test_checkpointing._replace_with_windows_retry(
+                source, target, platform_name="nt"
+            )
+
+        self.assertEqual(attempts, 3)
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"ok": True})
+
 
 if __name__ == "__main__":
     unittest.main()

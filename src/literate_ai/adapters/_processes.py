@@ -47,6 +47,7 @@ _PROCESS_ID_LIST_CAPACITY = 64
 _ERROR_MORE_DATA = 234
 _PROCESS_SET_QUOTA = 0x0100
 _PROCESS_TERMINATE = 0x0001
+_PROCESS_SYNCHRONIZE = 0x00100000
 
 
 class _JobObjectBasicAccountingInformation(ctypes.Structure):
@@ -110,9 +111,39 @@ def _windows_kernel32() -> Any | None:
     """Resolve the real `kernel32` without raising on non-Windows hosts."""
 
     try:
-        return ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     except (AttributeError, OSError):
         return None
+    # Configure 64-bit-safe HANDLE signatures on the real Win32 DLL so handles
+    # are never truncated to 32-bit c_int on x64 Windows.
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel32.SetInformationJobObject.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+    ]
+    kernel32.SetInformationJobObject.restype = ctypes.c_int
+    kernel32.QueryInformationJobObject.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+    ]
+    kernel32.QueryInformationJobObject.restype = ctypes.c_int
+    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.AssignProcessToJobObject.restype = ctypes.c_int
+    kernel32.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.TerminateJobObject.restype = ctypes.c_int
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_int
+    return kernel32
 
 
 class WindowsProcessTreeJob:
@@ -204,29 +235,92 @@ class WindowsProcessTreeJob:
             return False
         return bool(queried) and info.ActiveProcesses > 0
 
-    def terminate(self, *, wait_seconds: float = 2.0) -> bool:
+    def _query_assigned_pids(self) -> tuple[int, ...]:
+        if self._closed or not hasattr(self._kernel32, "QueryInformationJobObject"):
+            return ()
+        pid_list = _JobObjectBasicProcessIdList()
+        try:
+            queried = self._kernel32.QueryInformationJobObject(
+                self._handle,
+                _JOB_OBJECT_BASIC_PROCESS_ID_LIST_CLASS,
+                ctypes.byref(pid_list),
+                ctypes.sizeof(pid_list),
+                None,
+            )
+        except OSError:
+            return ()
+        if not queried:
+            return ()
+        count = min(
+            int(pid_list.NumberOfProcessIdsInList),
+            _PROCESS_ID_LIST_CAPACITY,
+        )
+        return tuple(
+            int(pid_list.ProcessIdList[index])
+            for index in range(count)
+            if int(pid_list.ProcessIdList[index]) > 0
+        )
+
+    def _open_synchronize_handles(self, handles: dict[int, Any]) -> None:
+        for pid in self._query_assigned_pids():
+            if pid in handles:
+                continue
+            try:
+                proc_handle = self._kernel32.OpenProcess(
+                    _PROCESS_SYNCHRONIZE, False, pid
+                )
+            except OSError:
+                continue
+            if proc_handle:
+                handles[pid] = proc_handle
+
+    def terminate(self, *, wait_seconds: float = 5.0) -> bool:
         """Kill every process currently in the job, in one atomic call.
 
-        `TerminateJobObject` is asynchronous: wait briefly until `ActiveProcesses`
-        drains to zero so terminated descendants finish NT kernel rundown and
-        release CWD/file handles before callers remove temporary directories.
+        `TerminateJobObject` is asynchronous: `ActiveProcesses` can reach zero
+        before NT kernel rundown (`ObKillProcess`) finishes closing terminated
+        processes' handle tables (including `CurrentDirectory.Handle`). Open
+        `SYNCHRONIZE` handles for the job's assigned PIDs before terminating
+        and wait on each handle with `WaitForSingleObject` so callers removing
+        temporary working directories do not hit transient WinError 32 races.
         """
 
         if self._closed:
             return False
-        try:
-            terminated = self._kernel32.TerminateJobObject(self._handle, 1)
-        except OSError:
-            terminated = 0
-        if (
-            terminated
-            and wait_seconds > 0
+        can_sync_wait = (
+            wait_seconds > 0
             and hasattr(self._kernel32, "QueryInformationJobObject")
-        ):
-            deadline = time.monotonic() + wait_seconds
-            while self.has_active_processes() and time.monotonic() < deadline:
-                time.sleep(0.02)
-        return bool(terminated)
+            and hasattr(self._kernel32, "OpenProcess")
+            and hasattr(self._kernel32, "WaitForSingleObject")
+        )
+        sync_handles: dict[int, Any] = {}
+        if can_sync_wait:
+            self._open_synchronize_handles(sync_handles)
+        try:
+            try:
+                terminated = self._kernel32.TerminateJobObject(self._handle, 1)
+            except OSError:
+                terminated = 0
+            if terminated and wait_seconds > 0:
+                deadline = time.monotonic() + wait_seconds
+                if hasattr(self._kernel32, "QueryInformationJobObject"):
+                    while self.has_active_processes() and time.monotonic() < deadline:
+                        if can_sync_wait:
+                            self._open_synchronize_handles(sync_handles)
+                        time.sleep(0.02)
+                if can_sync_wait:
+                    self._open_synchronize_handles(sync_handles)
+                    for proc_handle in sync_handles.values():
+                        remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
+                        with suppress(OSError):
+                            self._kernel32.WaitForSingleObject(
+                                proc_handle, remaining_ms
+                            )
+            return bool(terminated)
+        finally:
+            for proc_handle in sync_handles.values():
+                with suppress(OSError):
+                    self._kernel32.CloseHandle(proc_handle)
 
     def close(self) -> None:
         if self._closed:
