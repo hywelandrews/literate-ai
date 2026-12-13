@@ -40,6 +40,7 @@ from literate_ai.adapters.directory_artifacts import read_directory_export
 from literate_ai.adapters.lifecycle.native_cargo_shared import (
     shared_cargo_package_directory,
 )
+from literate_ai.adapters.models.coding_cli import CODING_CLIS
 from literate_ai.adapters.project_initialization import (
     FilesystemProjectInitializationAdapter,
     detect_repo_flavors,
@@ -101,6 +102,10 @@ from literate_ai.contracts.retained_cargo_custody import (
     RetainedCargoCustodyPolicy,
     RetainedCargoInputBudget,
     RetainedCargoOwnerBudget,
+)
+from literate_ai.contracts.retained_cargo_native_custody import (
+    RetainedCargoNativeCustodyPolicy,
+    RetainedCargoOutputBudget,
 )
 from literate_ai.contracts.retained_cargo_patches import CargoWorkspaceExpectationV2
 from literate_ai.contracts.retained_cargo_policy import RetainedLibraryGatePolicyV2
@@ -755,16 +760,19 @@ def _create_retained_cargo_consumer(
         *(f"+{selector}" for selector in detect_repo_flavors(root)),
         host_platform_selector(),
     )
-    FilesystemProjectInitializationAdapter(
-        initialization_origin_provider=_test_initialization_origin,
-        standard_binding_provider=lambda: None,
-    ).initialize(
-        root,
-        flavor_selectors=selectors,
-        source_intelligence_provider="none",
-        parent_selection=RepositoryParentSelection.root(),
-        convert=True,
-    )
+    # Adoption runs the legacy Makefile using the process environment. Use
+    # the same tool paths here as during the later retained wrapper checks.
+    with patch.dict(os.environ, env, clear=True):
+        FilesystemProjectInitializationAdapter(
+            initialization_origin_provider=_test_initialization_origin,
+            standard_binding_provider=lambda: None,
+        ).initialize(
+            root,
+            flavor_selectors=selectors,
+            source_intelligence_provider="none",
+            parent_selection=RepositoryParentSelection.root(),
+            convert=True,
+        )
     loaded = load_project(root)
     importer_project_id = loaded.definition.project_id
     implementation = json.loads(
@@ -1023,6 +1031,14 @@ def _create_retained_cargo_consumer(
             tuple(sorted((cargo_id, rustc_id), key=lambda x: x.uri)),
         ),
         custody_policy,
+        # FreeBSD's Rust SDK includes compiler metadata in target-libdir
+        # (~679 MiB). Stream the complete runtime directory plus test artifacts;
+        # keep the ordinary executable, build-output and per-file limits.
+        native_custody=RetainedCargoNativeCustodyPolicy(
+            executables=RetainedCargoOutputBudget(64 * 1024**2, 256 * 1024**2),
+            runtime=RetainedCargoOutputBudget(256 * 1024**2, 1024**3),
+            build_outputs=RetainedCargoOutputBudget(16 * 1024**2, 256 * 1024**2),
+        ),
     )
 
     all_members = tuple(
@@ -1149,6 +1165,96 @@ def _create_retained_cargo_consumer(
     }
 
 
+def _model_free_path(host_path: str, base: Path) -> str:
+    """Keep PATH order, projecting only directories that expose a coding CLI."""
+    entries = []
+    for index, entry in enumerate(host_path.split(os.pathsep)):
+        if not entry:
+            continue
+        if not any(shutil.which(name, path=entry) for name in CODING_CLIS):
+            entries.append(entry)
+            continue
+        filtered = base / f"bin{index}"
+        filtered.mkdir()
+        for tool in Path(entry).absolute().iterdir():
+            # Exclude every Windows launcher suffix, not just the first PATHEXT hit.
+            name = tool.stem if os.name == "nt" else tool.name
+            if (
+                name.casefold() in CODING_CLIS
+                or not tool.is_file()
+                or not os.access(tool, os.X_OK)
+            ):
+                continue
+            link = filtered / tool.name
+            try:
+                link.symlink_to(tool)
+            except OSError as symlink_error:
+                if os.name != "nt":
+                    raise
+                # Preserve file identity even without Windows symlink privileges.
+                try:
+                    link.hardlink_to(tool)
+                except OSError as hardlink_error:
+                    hardlink_error.add_note(
+                        f"Symlinking {tool} also failed: {symlink_error}. "
+                        "Enable symlinks or use a temporary directory on the "
+                        "same volume as the tools."
+                    )
+                    raise
+        entries.append(str(filtered))
+    path = os.pathsep.join(entries)
+    # The legacy Makefile driver invokes `make` literally. Some FreeBSD
+    # installations provide only `gmake`; expose it only inside this fixture.
+    if os.name == "posix" and not shutil.which("make", path=path):
+        gmake = shutil.which("gmake", path=path)
+        if gmake:
+            aliases = base / "make-bin"
+            aliases.mkdir()
+            (aliases / "make").symlink_to(Path(gmake).absolute())
+            return os.pathsep.join((str(aliases), path))
+    return path
+
+
+class ModelFreePathTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "POSIX make alias")
+    def test_gmake_only_host_supports_legacy_makefile(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            tools = base / "tools"
+            tools.mkdir()
+            gmake = tools / "gmake"
+            gmake.touch(mode=0o755)
+            path = _model_free_path(str(tools), base)
+            make = shutil.which("make", path=path)
+            if make is None:
+                self.fail("Missing fixture-local make alias for gmake")
+            self.assertTrue(gmake.samefile(make))
+
+    def test_coding_cli_does_not_hide_colocated_tools(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            shared, fallback = base / "shared", base / "fallback"
+            shared.mkdir()
+            fallback.mkdir()
+            tools = ("cargo", "rustc", "git", "make")
+            suffix = ".cmd" if os.name == "nt" else ""
+            for name in (*tools, CODING_CLIS[0]):
+                executable = shared / (name + suffix)
+                executable.touch(mode=0o755)
+            if os.name == "nt":
+                (shared / (CODING_CLIS[0].upper() + ".EXE")).touch()
+            (fallback / ("cargo" + suffix)).touch(mode=0o755)
+            host_path = os.pathsep.join((str(shared), str(fallback)))
+            self.assertIsNotNone(shutil.which(CODING_CLIS[0], path=host_path))
+            path = _model_free_path(host_path, base)
+            self.assertIsNone(shutil.which(CODING_CLIS[0], path=path))
+            for name in tools:
+                found = shutil.which(name, path=path)
+                if found is None:
+                    self.fail(f"Missing colocated tool: {name}")
+                self.assertTrue((shared / (name + suffix)).samefile(found))
+
+
 class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
     def setUp(self) -> None:
         if shutil.which("cargo") is None or shutil.which("rustc") is None:
@@ -1172,7 +1278,7 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
                     candidate / rustc_name
                 ).is_file():
                     rust_bin_dir = str(candidate)
-        self.host_path = (
+        host_path = (
             f"{rust_bin_dir}{os.pathsep}{host_path}" if rust_bin_dir else host_path
         )
         short_temp_dir = (
@@ -1184,6 +1290,12 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
         )
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
+        # Project once, before toolchain identity captures invocation paths.
+        tool_path = _model_free_path(host_path, self.base)
+        for name in CODING_CLIS:
+            self.assertIsNone(shutil.which(name, path=tool_path), name)
+        for name in ("cargo", "rustc", "git", "make"):
+            self.assertIsNotNone(shutil.which(name, path=tool_path), name)
         self.distribution = _test_distribution()
         self.provider_root = self.base / ("p" if os.name == "nt" else "provider")
         self.provider_root.mkdir()
@@ -1191,7 +1303,7 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
             self.provider_root,
             target_name="host",
             distribution=self.distribution,
-            environment={**os.environ, "PATH": self.host_path},
+            environment={**os.environ, "PATH": tool_path},
         )
 
         def resolver(driver):
@@ -1215,32 +1327,18 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
         self.cargo_home.mkdir()
         self.scratch_parent = self.base / ("s" if os.name == "nt" else "scratch")
         self.scratch_parent.mkdir()
-        self.producer_env = {
-            **os.environ,
-            "PATH": f"{self.cli_dir}{os.pathsep}{self.host_path}",
-            "CODING_CLI": "claude",
-            "CARGO_HOME": str(self.cargo_home),
-            "CARGO_NET_OFFLINE": "true",
-        }
-        # Model-free PATH: strip any coding CLI directory; keep cargo/rustc/git/make.
-        clean_dirs = []
-        for entry in self.host_path.split(os.pathsep):
-            if not entry:
-                continue
-            p = Path(entry)
-            if any(
-                (p / name).exists()
-                for name in ("codex", "claude", "cursor-agent", "opencode")
-            ):
-                continue
-            clean_dirs.append(entry)
         self.model_free_env = {
             **os.environ,
-            "PATH": os.pathsep.join(clean_dirs),
+            "PATH": tool_path,
             "CARGO_HOME": str(self.cargo_home),
             "CARGO_NET_OFFLINE": "true",
         }
         self.model_free_env.pop("CODING_CLI", None)
+        self.producer_env = {
+            **self.model_free_env,
+            "PATH": f"{self.cli_dir}{os.pathsep}{tool_path}",
+            "CODING_CLI": "claude",
+        }
 
     def _provider_flavor_args(self) -> list[str]:
         args = []
