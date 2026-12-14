@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.5.1 - 2026-12-14
+
+[README.md](https://github.com/jordanhubbard/literate-ai/blob/v1.5.1/README.md)
+
 ### Bug Fixes (v1.5.1 Adoption, Update, Migration, and Python 3.15 Compatibility)
 
 - **Python 3.15 binary-wheel support:** Upgrade pinned `PyYAML` from `6.0.3` to `6.0.4` in `pyproject.toml` and `uv.lock` (and update `docs/user/installation.md`), providing published CPython 3.15 binary wheels out of the box.
