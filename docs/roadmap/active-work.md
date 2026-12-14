@@ -1083,19 +1083,19 @@ for `1.3.1`, `1.4.0`, and `1.5.0`.
 - **Evidence:**
   - [x] All 16 bug regressions covered in `tests/smoke/test_v151_adoption_update_regressions.py` and verified green alongside `tests/critical/`, `validate-preflight`, `public-export-check`, roadmap dependency validation, `litai project validate .`, and live end-to-end verification across four real-world downstream repositories.
 
-### [ ] LAB-REFRESH-151 — Rebind progressive visual labs 00-05 to 1.5.x Standard pin and litai/ containment
+### [x] LAB-REFRESH-151 — Refresh labs 00-05 for litai/ containment and expand to 14 labs (00-13) covering 100% of 1.5.0/1.5.1 features
 
 - **Release target:** 1.5.1
 - **Priority:** P1
-- **Owner:** labs/ curriculum, labs/scripts/, and docs/conference/attendee-setup.md
-- **Direction:** Rebind Labs 00-05 from their historical 1.3.1 Standard distribution identity and legacy root layout to 1.5.x Standard pins and ADR 0071 litai/ derived-project containment.
-- **Conclusion:** Keep the progressively composed multi-Component graphs completed under LAB-AUTHORITY-001 while migrating all six standalone lab projects to 1.5.x Standard distribution pins and litai/ containment, updating build_labs.py, verify_labs.py, labs/README.md, and docs/conference/attendee-setup.md, and qualifying with a fresh 1.5.x wheel plus browser checks.
+- **Owner:** labs/ curriculum, labs/scripts/, docs/user/, and docs/conference/attendee-setup.md
+- **Direction:** Migrate Labs 00-05 to ADR 0071 `litai/` derived-project containment and Literate AI 1.5.1 posture, and create Labs 06-13 so every 1.5.0 and 1.5.1 user-facing feature is covered by at least one interactive, self-contained lab with updated documentation and CI verification.
+- **Conclusion:** Migrated all six Track I labs (`00-grumpy-counter` through `05-component-cathedral`, keeping zero obsolete labs and enhancing `00-grumpy-counter` with `litai status`, `litai graph`, and CycloneDX SBOM inspection) to ADR 0071 `litai/` containment (`project/litai/literate.project.json`) and 1.5.1 posture; created eight Track II labs (`06-contained-catalog`, `07-layout-migration-sandbox`, `08-native-adoption-desk`, `09-lineage-update-merge`, `10-native-child-ledger`, `11-authored-qualify-graph`, `12-cargo-typescript-sdk`, `13-workers-tasks-release`) covering 100% of 1.5.0/1.5.1 features; updated `labs/scripts/{build_labs.py,verify_labs.py,test_lab_sources.py,test_labs_browser.cjs}`, `labs/shared/lab-runtime.js`, `labs/README.md` (with complete feature-to-lab coverage matrix), `README.md`, `docs/user/{current-features.md,samples.md}`, `docs/conference/attendee-setup.md`, `.github/workflows/ci.yml`, `docs/development/release-gates.json`, and `scripts/verify_conference_site.py`.
 - **Depends on:** LAB-AUTHORITY-001, PROJECT-LAYOUT-001
 - **Completion prerequisites:** none
 - **Implementation:**
-  - [ ] Migrate labs/00 through labs/05 projects to litai/ containment and rebind Standard distribution identity to 1.5.x; update labs/scripts/build_labs.py, labs/scripts/verify_labs.py, labs/README.md, and docs/conference/attendee-setup.md
+  - [x] Migrate labs/00 through labs/05 projects to ADR 0071 `litai/` containment and 1.5.1 posture; create labs/06 through labs/13 covering every 1.5.0 and 1.5.1 user-facing feature; update `labs/scripts/*`, `labs/shared/lab-runtime.js`, `labs/README.md`, `README.md`, `docs/user/*`, `docs/conference/attendee-setup.md`, `.github/workflows/ci.yml`, and `docs/development/release-gates.json`
 - **Evidence:**
-  - [ ] All six labs pass litai project validate, labs/scripts/verify_labs.py, labs/scripts/test_lab_sources.py, real-browser labs/scripts/test_labs_browser.cjs, and fresh installed 1.5.x wheel verification
+  - [x] All 14 labs (`00`–`13`) pass `litai project validate`, `litai project agent-entrypoints`, `labs/scripts/build_labs.py`, `labs/scripts/verify_labs.py`, `labs/scripts/test_lab_sources.py`, real-browser `labs/scripts/test_labs_browser.cjs`, `labs/scripts/test_lab_media.cjs`, and repository Make preflight / CI policy checks
 
 ### [x] COLLATERAL-151 — Refresh Manager and Engineering Overview document pair for 1.5.1
 

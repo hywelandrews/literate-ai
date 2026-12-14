@@ -12,5 +12,5 @@
     "video"
   ],
   "diagram_kind": "resolved-authority-graph",
-  "graph_source": "project/components/frontend-application/glitch-opera/component.lock.json"
+  "graph_source": "project/litai/components/frontend-application/glitch-opera/component.lock.json"
 }

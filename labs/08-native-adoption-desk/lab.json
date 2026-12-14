@@ -1,0 +1,13 @@
+{
+  "level": "08",
+  "title": "Native Adoption & Removal Desk",
+  "subtitle": "Adopt an existing repo in place without moving a byte, remove cleanly, or opt into --profile convert.",
+  "learning": "Contrast native-first litai onboard adopt (native-project-bootstrap@1, locks.state=not-applicable), litai onboard remove, and explicit --profile convert relocation.",
+  "stage": "Native vs conversion authority split-board",
+  "media": [
+    "html",
+    "math"
+  ],
+  "diagram_kind": "resolved-authority-graph",
+  "graph_source": "project/litai/components/frontend-application/native-adoption-desk/component.lock.json"
+}

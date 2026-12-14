@@ -9,7 +9,7 @@ through Literate AI:
 cd project
 litai doctor
 litai build --update-receipt
-litai run components/frontend-application/impossible-furniture -- --litai-serve 8877
+litai run litai/components/frontend-application/impossible-furniture -- --litai-serve 8877
 ```
 
 Open `http://127.0.0.1:8877/`; Ctrl+C stops the server. A fresh build may invoke
@@ -17,10 +17,10 @@ your configured coding assistant. [Project instructions](project/README.md) cove
 exact accepted-source reuse, explicit retained-source admission and host Flavor
 selection.
 
-Read [the complete specification](project/components/frontend-application/impossible-furniture/component.md),
-[the wireframe projection dependency](project/components/data/wireframe-projection/component.md),
-[the Python chair geometry dependency](project/components/data/chair-geometry/component.md),
-and [the actual lock](project/components/frontend-application/impossible-furniture/component.lock.json).
+Read [the complete specification](project/litai/components/frontend-application/impossible-furniture/component.md),
+[the wireframe projection dependency](project/litai/components/data/wireframe-projection/component.md),
+[the Python chair geometry dependency](project/litai/components/data/chair-geometry/component.md),
+and [the actual lock](project/litai/components/frontend-application/impossible-furniture/component.lock.json).
 The graph resolves a 3-Component transitive chain (`impossible-furniture` ->
 `wireframe-projection` -> `chair-geometry`, 4 `generation`/`build` dependency edges),
 5 selected Flavors (`javascript`, `python`, `macos`, `make`, `zip`), 4 pinned skills,

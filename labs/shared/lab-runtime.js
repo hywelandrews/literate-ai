@@ -38,8 +38,8 @@
     rows.forEach(row => {
       const count = row.items.length;
       if (!count) return;
-      const gap = 8, margin = 12;
-      const w = Math.min(row.maxW, Math.max(66, Math.floor((viewW - margin * 2 - gap * (count - 1)) / count)));
+      const gap = count > 5 ? 6 : 8, margin = count > 5 ? 10 : 12;
+      const w = Math.min(row.maxW, Math.max(54, Math.floor((viewW - margin * 2 - gap * (count - 1)) / count)));
       const total = count * w + (count - 1) * gap;
       const startX = (viewW - total) / 2;
       row.items.forEach((node, idx) => {
@@ -94,16 +94,20 @@
       specification.appendChild(span);
     });
     const harness = config.harness;
+    const manifestPath = harness.manifest_path || 'project/litai/literate.project.json';
+    const receiptPath = harness.receipt_path || 'project/litai/verification/current.json';
+    const inputsRoot = harness.inputs_root || 'project/litai';
+    const layoutNote = harness.layout === 'litai-contained' ? 'ADR 0071 litai/ containment' : 'legacy root layout';
     const receiptText = harness.receipt_present
-      ? 'Read project/verification/current.json for the actual qualification result matching this lock. This preview does not embed or manufacture its receipt. Changing authority makes old evidence stale.'
+      ? `Read ${receiptPath} for the actual qualification result matching this lock. This preview does not embed or manufacture its receipt. Changing authority makes old evidence stale.`
       : 'No current lifecycle receipt is checked in for this multi-Component lock yet. Run litai build --update-receipt on your host to generate, test and independently accept this graph.';
     const contexts = config.canonical ? [
-      ['context', 'Canonical project', `${harness.project} ${harness.version}; framework ${harness.framework_version}. All selected project authority is local.`, 'project/literate.project.json'],
+      ['context', 'Canonical project', `${harness.project} ${harness.version}; framework ${harness.framework_version} (${layoutNote}). All selected project authority is local.`, manifestPath],
       ['authored', 'Resolved Components', `${harness.component_count} actual locked Component(s) and ${harness.dependency_edge_count || 0} dependency edge(s). Graph tiers separate Components, selected Flavors and pinned inputs.`, `Component lock SHA-256 ${harness.lock_sha256}`],
       ['authored', 'Selected Flavors', harness.selected_flavors.join(' · '), 'Exact selections from component.lock.json'],
-      ['shared', 'Pinned authoring inputs', `Workflow: ${(harness.workflows || []).join(', ')}; routing: ${(harness.routing_policies || []).join(', ')}. Select graph nodes or inspect complete source below.`, 'project/skills · project/workflows · project/routing'],
+      ['shared', 'Pinned authoring inputs', `Workflow: ${(harness.workflows || []).join(', ')}; routing: ${(harness.routing_policies || []).join(', ')}. Select graph nodes or inspect complete source below.`, `${inputsRoot}/skills · ${inputsRoot}/workflows · ${inputsRoot}/routing`],
       ['shared', 'Retained source boundary', 'This initial implementation is authored retained input. HTML assembly does not claim model generation. Rebuild must independently validate and accept it.', 'project/retained-input'],
-      [harness.receipt_present ? 'context' : 'unselected', 'Lifecycle evidence', receiptText, 'project/verification/current.json']
+      [harness.receipt_present ? 'context' : 'unselected', 'Lifecycle evidence', receiptText, receiptPath]
     ] : [
       ['authored', 'Language choice', harness.language_selection, 'main.js'],
       ['shared', 'Shared implementation', 'Browser canvas, controls, source inspector and common styling are bundled, authored support.', 'labs/shared/lab-runtime.js · labs/shared/lab.css'],

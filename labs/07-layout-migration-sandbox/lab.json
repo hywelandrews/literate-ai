@@ -1,0 +1,13 @@
+{
+  "level": "07",
+  "title": "Layout Migration Sandbox",
+  "subtitle": "Stream thousands of files into litai/, dodge Cargo target/ hardlinks, and roll back cleanly on fault.",
+  "learning": "Exercise litai project layout plan/apply/recover with positional [path], O(1) SHA-256 streaming past 1,500 files, Cargo target/ hardlink skipping, and atomic rollback.",
+  "stage": "Transactional layout migration conveyor",
+  "media": [
+    "html",
+    "math"
+  ],
+  "diagram_kind": "resolved-authority-graph",
+  "graph_source": "project/litai/components/frontend-application/layout-migration-sandbox/component.lock.json"
+}

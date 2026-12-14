@@ -88,9 +88,9 @@ def main():
                     if name.startswith("labs/") and name.endswith("/index.html")
                 ]
             )
-            != 6
+            != 14
         ):
-            findings.append("offline kit must contain six independent lab HTML files")
+            findings.append("offline kit must contain 14 independent lab HTML files")
         bad = archive.testzip()
         if bad:
             findings.append(f"offline kit has corrupt member: {bad}")

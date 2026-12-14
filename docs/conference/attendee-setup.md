@@ -162,7 +162,16 @@ not establish that its CLI can use the emailed OpenRouter credential. Set
 ## Your first lab session
 
 Start with [Grumpy Counter](https://github.com/jordanhubbard/literate-ai/blob/main/labs/00-grumpy-counter/README.md), then follow the
-numbered lab sequence. Read the specification before changing behavior. Ask your
+14-lab sequence in the [labs curriculum](https://github.com/jordanhubbard/literate-ai/blob/main/labs/README.md):
+Track I (`00`–`05`) covers single- to five-Component composition across math, physics,
+audio, 3D, and video, and Track II (`06`–`13`) covers every Literate AI 1.5.0 and 1.5.1
+feature (ADR 0071 `litai/` containment, layout migration, native-first adoption,
+3-way lineage updates, native-child journals, authored graph qualification, Rust/Cargo +
+sealed TypeScript SDKs, and workers/tasks/release trains). All 14 lab projects use
+ADR 0071 `litai/` containment (`project/litai/literate.project.json`) and validate with
+Literate AI 1.5.1 (`litai project validate` and `litai project agent-entrypoints`).
+
+Read the specification before changing behavior. Ask your
 assistant to explain the Component graph and selected Flavors, then change one
 requirement, regenerate or rebuild through the documented lifecycle, and inspect
 both the running result and its evidence. A pretty page alone is not a passing

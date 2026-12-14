@@ -101,8 +101,9 @@ without flattening every implementation detail into one model context.
 is the maintainer setup for this checkout.
 
 For the version-aware product surface, read [current features and release posture](docs/user/current-features.md).
-For a playful, visual path through specifications and Component DAGs, open the
-[Literate AI labs](labs/README.md); every generated lab runs as one offline HTML file.
+For a playful, visual path through specifications, Component DAGs, and every 1.5.0/1.5.1
+feature, open the 14 [Literate AI labs](labs/README.md); every generated lab uses ADR 0071
+`litai/` containment and runs as one offline HTML file.
 
 A stakeholder-facing overview is also maintained separately. The **1.5.1 edition**
 (covering `v1.5.0` and the `1.5.1` refresh train) was published in place and

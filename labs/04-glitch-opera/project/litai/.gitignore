@@ -1,0 +1,17 @@
+# Framework-owned state below this directory only.
+generated/*
+!generated/committed-source-cache/
+_build/
+logs/
+.litai-venv/
+.litai-locks/
+.litai-cache-locks/
+.component*.write.lock
+/literate.test.json
+/literate.workers.json
+/literate.worker-observations.json
+/codegraph.db
+/codegraph.db-wal
+/codegraph.db-shm
+/codegraph.lock
+/errors.log

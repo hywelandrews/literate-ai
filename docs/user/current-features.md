@@ -57,11 +57,20 @@ manifest. Work on `main` does not retroactively change that release's qualificat
 
 ## Learn by making strange things
 
-The [visual labs](https://github.com/jordanhubbard/literate-ai/blob/main/labs) are six progressively composed, free-standing examples.
-They begin with a single-Component grumpy counter and progress through two- and
-three-Component graphs to a five-Component cathedral combining math, physics, 3D
-projection, music, audio, and video capture across JavaScript and Python Flavors.
+The [visual labs](https://github.com/jordanhubbard/literate-ai/blob/main/labs) are 14 progressively composed, free-standing projects using ADR 0071 `litai/` containment:
+
+- **Track I (`00`–`05`)** begins with a single-Component grumpy counter (plus `litai status`,
+  `litai graph`, and CycloneDX SBOM inspection) and progresses through two- and
+  three-Component graphs to a five-Component cathedral combining math, physics, 3D
+  projection, music, audio, and video capture across JavaScript and Python Flavors.
+- **Track II (`06`–`13`)** covers every 1.5.0 and 1.5.1 user-facing feature: contained
+  catalogs and Python 3.11–3.15 wheels, layout migration and O(1) large-repo streaming,
+  native-first `litai onboard adopt`/`remove`, lineage caching and 3-way `litai update`
+  merge, atomic `litai project native-child` journals, `litai project qualify` bounded
+  repair and HTML receipt trees, Rust/Cargo + sealed TypeScript npm SDK composition,
+  and worker alignment, task queues, action-DAG LAN caching, tiered CI, and release trains.
+
 Each lab exposes its readable specifications, lock-derived authority graph, and
 exact bundled source beside the running artifact. The surrounding-harness panel
 distinguishes retained authoring inputs from actual canonical Components,
-selected Flavors, and lifecycle receipts under LAB-AUTHORITY-001.
+selected Flavors, and lifecycle receipts under `LAB-AUTHORITY-001` and `LAB-REFRESH-151`.

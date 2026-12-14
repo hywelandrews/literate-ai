@@ -1,0 +1,13 @@
+{
+  "level": "09",
+  "title": "Lineage Update, Merge & Rebind Lab",
+  "subtitle": "Auto-merge non-overlapping hunks, skip huge blobs, honor ADR 0049 lineage, and rebind cleanly.",
+  "learning": "Exercise litai update hunk-level 3-way merge, minimal diff3 conflicts, compatibility guards, persistent partial-clone lineage cache, ADR 0049 reparenting, rebind-standard, and HTML tree exploration.",
+  "stage": "Lineage cache, hunk merge & rebind pipeline",
+  "media": [
+    "html",
+    "math"
+  ],
+  "diagram_kind": "resolved-authority-graph",
+  "graph_source": "project/litai/components/frontend-application/lineage-update-merge/component.lock.json"
+}

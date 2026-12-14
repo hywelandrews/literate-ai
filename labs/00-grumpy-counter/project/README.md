@@ -1,11 +1,9 @@
 # Grumpy Counter — canonical lab project
 
 Welcome aboard, Unprompted AI. This project inherits its local catalog from
-[Literate AI 1.3.1](https://github.com/jordanhubbard/literate-ai/releases/tag/v1.3.1),
-source revision `87506c804210c46835723e11d1ca1c6cae0f496c`.
+Literate AI 1.5.1 (ADR 0071 `litai/` derived-project containment).
 All selected authority is included here; no earlier lab or sibling repository is
-needed to resolve it. Use the installed 1.3.1 wheel and browser extra from the
-conference attendee setup guide.
+needed to resolve it. Use the installed 1.5.1 wheel and browser extra from the setup guide, and run `litai project lifecycle rebind-standard` to pin your installed wheel.
 
 ## Build and run
 
@@ -15,7 +13,7 @@ From this directory:
 litai doctor
 litai status
 litai build --update-receipt
-litai run components/frontend-application/grumpy-counter -- --litai-serve 8877
+litai run litai/components/frontend-application/grumpy-counter -- --litai-serve 8877
 ```
 
 Open `http://127.0.0.1:8877/`; Ctrl+C stops the server. The first build can invoke
@@ -26,17 +24,17 @@ lab executable by the harness.
 
 ## Inspect and change authority
 
-Read [the Component](components/frontend-application/grumpy-counter/component.md),
-[its lock](components/frontend-application/grumpy-counter/component.lock.json), and
-[the project manifest](literate.project.json). The initial selection is JavaScript,
+Read [the Component](litai/components/frontend-application/grumpy-counter/component.md),
+[its lock](litai/components/frontend-application/grumpy-counter/component.lock.json), and
+[the project manifest](litai/literate.project.json). The initial selection is JavaScript,
 GNU Make and macOS. The local catalog also contains Linux and Windows Flavors.
 On another host, replace the OS selector in `default_flavor_selectors` in the
 project manifest with `+flavor://literate-ai/os-linux` or
 `+flavor://literate-ai/os-windows`, then run:
 
 ```sh
-litai lock components/frontend-application/grumpy-counter
-litai plan components/frontend-application/grumpy-counter
+litai lock litai/components/frontend-application/grumpy-counter
+litai plan litai/components/frontend-application/grumpy-counter
 litai build --update-receipt
 ```
 
@@ -53,24 +51,24 @@ generator run. To qualify this exact seed on its matching locked host without a
 model call, inspect the public plan:
 
 ```sh
-litai rebuild components/frontend-application/grumpy-counter --retained-source retained-input --retained-source-plan
+litai rebuild litai/components/frontend-application/grumpy-counter --retained-source retained-input --retained-source-plan
 ```
 
 Review its identities and execution scope. Substitute its actual
 `authorization_identity` below after review:
 
 ```sh
-litai rebuild components/frontend-application/grumpy-counter --retained-source retained-input --authorize-retained-source sha256:REPLACE_WITH_REVIEWED_IDENTITY --allow-host-execution --update-receipt
+litai rebuild litai/components/frontend-application/grumpy-counter --retained-source retained-input --authorize-retained-source sha256:REPLACE_WITH_REVIEWED_IDENTITY --allow-host-execution --update-receipt
 litai build --from-accepted-source
-litai run components/frontend-application/grumpy-counter -- --litai-serve 8877
+litai run litai/components/frontend-application/grumpy-counter -- --litai-serve 8877
 ```
 
 This executes generated/authored host code. The acknowledgement is explicit;
 writing a source manifest, test declaration or SBOM alone grants no acceptance.
 After a spec or Flavor change, the old retained seed metadata is stale. Use the
 normal assistant-backed `litai build`, or re-author and review the seed rather
-than copying an old receipt. Only the harness writes `verification/current.json`.
-The independent browser contract is verifier-owned under `verification/acceptance/`.
+than copying an old receipt. Only the harness writes `litai/verification/current.json`.
+The independent browser contract is verifier-owned under `litai/verification/acceptance/`.
 
 This baseline project resolves one application Component (`unprompted/grumpy-counter`)
 with three selected Flavors (`javascript`, `macos`, `make`), two pinned skills, and the

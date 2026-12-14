@@ -9,7 +9,7 @@ through Literate AI:
 cd project
 litai doctor
 litai build --update-receipt
-litai run components/frontend-application/unlicensed-birdsong -- --litai-serve 8877
+litai run litai/components/frontend-application/unlicensed-birdsong -- --litai-serve 8877
 ```
 
 Open `http://127.0.0.1:8877/`; Ctrl+C stops the server. A fresh build may invoke
@@ -17,9 +17,9 @@ your configured coding assistant. [Project instructions](project/README.md) cove
 exact accepted-source reuse, explicit retained-source admission and host Flavor
 selection.
 
-Read [the complete specification](project/components/frontend-application/unlicensed-birdsong/component.md),
-[the pentatonic score dependency](project/components/data/pentatonic-score/component.md),
-and [the actual lock](project/components/frontend-application/unlicensed-birdsong/component.lock.json).
+Read [the complete specification](project/litai/components/frontend-application/unlicensed-birdsong/component.md),
+[the pentatonic score dependency](project/litai/components/data/pentatonic-score/component.md),
+and [the actual lock](project/litai/components/frontend-application/unlicensed-birdsong/component.lock.json).
 The graph resolves 2 locked Components (`unlicensed-birdsong` -> `pentatonic-score`
 over 2 `generation`/`build` dependency edges), 4 selected Flavors (`javascript`,
 `macos`, `make`, `zip`), 3 pinned skills, and the `dev` workflow and routing policy.
