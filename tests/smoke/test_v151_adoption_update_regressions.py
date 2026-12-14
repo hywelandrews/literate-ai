@@ -572,6 +572,61 @@ class GitignoredCargoHardlinkLayoutTests(unittest.TestCase):
         finally:
             fifo.unlink()
 
+    @unittest.skipIf(os.name == "nt", "POSIX hardlink semantics")
+    def test_contained_curated_scope_plan_skips_cargo_incremental_hardlinks(
+        self,
+    ) -> None:
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+
+        contained = self.base / "contained-project"
+        initialize_root(contained, layout=ScaffoldLayout.DERIVED_CONTAINED)
+        # Configure a non-native contained project whose curated component root
+        # contains a retained Cargo implementation with incremental hardlinks.
+        manifest_path = contained / "litai" / "literate.project.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["component_roots"] = ["components"]
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
+
+        impl = contained / "components" / "legacy-project-wrapper" / "implementation"
+        (impl / "src").mkdir(parents=True)
+        (impl / "Cargo.toml").write_text(
+            '[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8"
+        )
+        (impl / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+        gitignore = contained / ".gitignore"
+        existing = gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
+        gitignore.write_text(existing + "\ntarget/\n*.o\n", encoding="utf-8")
+        _git(contained, "init", "-q")
+        _git(contained, "add", ".")
+        _git(
+            contained,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "initial",
+        )
+
+        inc = impl / "target" / "debug" / "incremental" / "crate-1"
+        inc.mkdir(parents=True)
+        obj = inc / "unit.o"
+        obj.write_bytes(b"\x7fELF")
+        os.link(obj, inc / "unit_peer.o")
+
+        report = plan_project_layout(contained)
+        by_path = {member["path"]: member for member in report["members"]}
+        self.assertIn(
+            "components/legacy-project-wrapper/implementation/src/main.rs", by_path
+        )
+        self.assertNotIn(
+            "components/legacy-project-wrapper/implementation/target/debug/incremental/crate-1/unit.o",
+            by_path,
+        )
+
 
 class RepositoryLineageCacheAndPartialCloneTests(unittest.TestCase):
     """Bug 8: canonical .git cache keys + blob-filtered fetches with fallback."""
@@ -596,6 +651,16 @@ class RepositoryLineageCacheAndPartialCloneTests(unittest.TestCase):
                 "ssh://git@github.com/jordanhubbard/literate-ai.git"
             ),
             "ssh://git@github.com/jordanhubbard/literate-ai",
+        )
+        self.assertEqual(
+            canonical_repository_cache_url(
+                "git@GitHub.com:jordanhubbard/literate-ai.git"
+            ),
+            "git@github.com:jordanhubbard/literate-ai",
+        )
+        self.assertEqual(
+            canonical_repository_cache_url("git@github.com:jordanhubbard/literate-ai/"),
+            "git@github.com:jordanhubbard/literate-ai",
         )
         # Local file:// directories with vs without .git remain distinct.
         self.assertNotEqual(
@@ -707,9 +772,21 @@ class RepositoryLineageCacheAndPartialCloneTests(unittest.TestCase):
             run_git(remote, "add", ".")
             run_git(remote, "commit", "-qm", "Add catalog, template, and large media")
             revision = run_git(remote, "rev-parse", "HEAD")
+            media_oid = run_git(remote, "rev-parse", f"{revision}:media/onboarding.mp4")
+
+            from literate_ai.adapters.builders._process import run_bounded_process
+
+            fetch_commands: list[tuple[str, ...]] = []
+
+            def recording_runner(command, **kwargs):
+                if "fetch" in command:
+                    fetch_commands.append(tuple(command))
+                return run_bounded_process(command, **kwargs)
 
             cache_root = temp / "cache"
-            provider = GitRepositorySnapshotProvider(cache_root)
+            provider = GitRepositorySnapshotProvider(
+                cache_root, process_runner=recording_runner
+            )
             pinned = RepositoryParentReference(remote.as_uri(), revision)
 
             lineage = resolve_repository_lineage(
@@ -730,12 +807,21 @@ class RepositoryLineageCacheAndPartialCloneTests(unittest.TestCase):
                 b"# Template AGENTS\n",
             )
 
-            # Verify the 4 MiB media blob was never downloaded into the cache!
+            # Verify no unfiltered --refetch fallback occurred and the 4 MiB media
+            # blob was never downloaded (neither packed nor loose) into the cache!
+            self.assertFalse(any("--refetch" in cmd for cmd in fetch_commands))
             bare = next(cache_root.glob("*.git"))
-            pack_bytes = sum(
-                p.stat().st_size for p in (bare / "objects" / "pack").glob("*.pack")
+            object_bytes = sum(
+                p.stat().st_size for p in (bare / "objects").rglob("*") if p.is_file()
             )
-            self.assertLess(pack_bytes, 256 * 1024)
+            self.assertLess(object_bytes, 256 * 1024)
+            media_check = subprocess.run(
+                ["git", "-C", str(bare), "cat-file", "-e", media_oid],
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(media_check.returncode, 0)
             self.assertEqual(list((bare / "objects" / "pack").glob("*.promisor")), [])
             config_text = (bare / "config").read_text(encoding="utf-8")
             self.assertNotIn("promisor", config_text)

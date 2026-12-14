@@ -395,6 +395,17 @@ def canonical_repository_cache_url(repository_url: str) -> str:
                     parsed.fragment,
                 )
             )
+        if not scheme:
+            scp = _SCP_REPOSITORY.match(repository_url)
+            if scp is not None:
+                scp_path = scp.group("path").rstrip("/")
+                if (
+                    scp_path.endswith(".git")
+                    and not scp_path.endswith("/.git")
+                    and len(scp_path) > 4
+                ):
+                    scp_path = scp_path[:-4]
+                return f"{scp.group('user')}@{scp.group('host').lower()}:{scp_path}"
         return repository_url
     netloc = parsed.netloc
     if "@" in netloc:
@@ -403,7 +414,7 @@ def canonical_repository_cache_url(repository_url: str) -> str:
     else:
         netloc = netloc.lower()
     path = parsed.path.rstrip("/")
-    if path.endswith(".git") and len(path) > 4:
+    if path.endswith(".git") and not path.endswith("/.git") and len(path) > 4:
         path = path[:-4]
     return urlunsplit((scheme, netloc, path, parsed.query, parsed.fragment))
 
@@ -563,6 +574,7 @@ class GitRepositorySnapshotProvider:
                     reference.repository_url,
                     revision,
                     authority_oids.values(),
+                    requested_revision=reference.requested_revision,
                 )
         manifest, prefix = self._manifest_blob(repository, revision)
         parent = self._blob(repository, revision, f"{prefix}{REPOSITORY_PARENT_FILE}")
@@ -1223,6 +1235,8 @@ class GitRepositorySnapshotProvider:
         repository_url: str,
         revision: str,
         oids: Iterable[str],
+        *,
+        requested_revision: str | None = None,
     ) -> None:
         missing = self._missing_blob_oids(repository, oids)
         if not missing:
@@ -1241,17 +1255,19 @@ class GitRepositorySnapshotProvider:
                     "--no-write-fetch-head",
                     "--no-recurse-submodules",
                     "--no-auto-gc",
-                    "--filter=blob:none",
                     "--progress",
                     repository_url,
                     *chunk,
+                    config_options=("fetch.negotiationAlgorithm=noop",),
                 )
             finally:
                 self._strip_promisor_state(repository, repository_url)
-            if fetched.returncode != 0:
+            if fetched.returncode != 0 or self._missing_blob_oids(repository, chunk):
                 self._fetch_unfiltered(
                     repository,
-                    RepositoryParentReference(repository_url, revision),
+                    RepositoryParentReference(
+                        repository_url, requested_revision or revision
+                    ),
                     refetch=True,
                 )
                 return
@@ -1347,6 +1363,7 @@ class GitRepositorySnapshotProvider:
                 "partial clone",
                 "unknown option",
                 "does not support",
+                "not supported",
                 "unsupported",
             )
         ):
@@ -1413,6 +1430,7 @@ class GitRepositorySnapshotProvider:
         *arguments: str,
         input_bytes: bytes | None = None,
         stdout_limit_bytes: int = _MAX_AUTHORITY_BYTES,
+        config_options: tuple[str, ...] = (),
     ) -> BoundedProcessResult:
         executable = shutil.which(self.git_binary)
         if executable is None:
@@ -1460,11 +1478,15 @@ class GitRepositorySnapshotProvider:
             extra_kwargs["input_bytes"] = input_bytes
             extra_kwargs["input_limit_bytes"] = max(64 * 1024, len(input_bytes))
         try:
+            config_args = tuple(
+                part for option in config_options for part in ("-c", option)
+            )
             return self._process_runner(
                 (
                     executable,
                     "-c",
                     f"core.hooksPath={os.devnull}",
+                    *config_args,
                     *local_options,
                     "-C",
                     str(repository),

@@ -268,7 +268,7 @@ def _capture(
     root: Path,
     *,
     selected_scopes: tuple[str, ...] | None = None,
-    skip_gitignored: bool = True,
+    skip_gitignored: bool | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, bytes]]:
     """Bound a no-follow observation, including unknown and special members."""
     if selected_scopes is not None:
@@ -294,11 +294,10 @@ def _capture(
     entry_limit = (
         _MAX_ENTRIES if selected_scopes is not None else _MAX_OBSERVATION_ENTRIES
     )
-    git_ignored = (
-        _git_ignored_entries(root)
-        if selected_scopes is None and skip_gitignored
-        else None
+    effective_skip = (
+        selected_scopes is None if skip_gitignored is None else skip_gitignored
     )
+    git_ignored = _git_ignored_entries(root) if effective_skip else None
     observations: dict[str, dict[str, Any]] = {}
     contents: dict[str, bytes] = {}
     authority_bytes = 0
@@ -337,9 +336,7 @@ def _capture(
                         _fail("path_unsafe", "Git administration is redirected")
                     continue
                 relative = (directory / entry.name).relative_to(root).as_posix()
-                if selected_scopes is None and not _is_protected_observation_path(
-                    relative
-                ):
+                if effective_skip and not _is_protected_observation_path(relative):
                     is_cargo_target = (
                         entry.name == "target"
                         and (directory / "Cargo.toml").is_file()
@@ -644,7 +641,7 @@ def observe_project_layout(start: Path) -> ProjectLayoutObservation:
 
     def capture():
         if curated_scopes is not None:
-            return _capture(root, selected_scopes=curated_scopes)
+            return _capture(root, selected_scopes=curated_scopes, skip_gitignored=True)
         nodes, data = _capture(context.framework_root)
         return (
             {prefix + path: value for path, value in nodes.items()},
