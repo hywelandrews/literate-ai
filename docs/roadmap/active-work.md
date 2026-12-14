@@ -1068,6 +1068,21 @@ for `1.3.1`, `1.4.0`, and `1.5.0`.
 
 ## Active 1.5.1 release goals
 
+### [x] ADOPT-UPDATE-151 — Fix v1.5.0 real-world adoption, litai/ migration, update, lineage fetch, and Python 3.15 PyYAML bugs
+
+- **Release target:** 1.5.1
+- **Priority:** P0
+- **Owner:** adoption, derived layout migration, repository lineage, project update merge/compatibility, and Python 3.15 packaging
+- **Direction:** Resolve all 16 real-world v1.5.0 adoption, `litai/` containment migration, `litai update`, repository-lineage fetch, and Python 3.15 `PyYAML` defects discovered across live multi-repository adoption and upgrade runs before cutting `v1.5.1`.
+- **Conclusion:** Upgraded pinned `PyYAML` to `6.0.4` for CPython 3.15 binary wheels; fixed large-repository layout planning byte limits, file-count limits, nested `.literate/` streaming, and disposable/Cargo `target/` hardlink skipping; added positional `[path]` on `litai project layout`, fixed `litai status` on `native-project-bootstrap@1` and `litai project tracker inspect` manifest paths; upgraded 3-way text merge to hunk-level auto-merge with minimal `diff3` conflicts; introduced persistent `~/.cache/literate-ai/repository-lineage/` caching with canonical URL keying and `--filter=blob:none` batched OID fetches; pre-flighted and atomically rolled back `litai/` layout migration during `litai update --apply`; migrated `update-bases.json`, ADR 0049 predecessor-origin lineage matching, and 1.0/1.1-era `initialization-baseline.json` catalog baselines; added compatibility guards for unreachable upstream-added Markdown docs and unreferenced documentation assets; and preserved contained `litai/` legacy-shim authority, project-owned generation inputs, and `component_flavor_selectors`.
+- **Depends on:** PROJECT-LAYOUT-001, ADOPT-CLI-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Upgrade `PyYAML==6.0.4` in `pyproject.toml`, `uv.lock`, and `docs/user/installation.md` for CPython 3.15 wheel support; fix large-repo layout streaming, gitignored/Cargo `target/` hardlink skipping, positional `[path]` CLI parsing, `litai status` on `native-project-bootstrap@1`, `litai project tracker inspect` manifest paths, and hunk-level 3-way merge / minimal `diff3` conflicts.
+  - [x] Implement `~/.cache/literate-ai/repository-lineage/` persistent caching with canonical URL keying and non-promisor `--filter=blob:none` batched missing-OID fetches, pre-flighted/atomically rolled-back `litai/` layout migration, `update-bases.json` + ADR 0049 + `initialization-baseline.json` catalog recovery, unreachable-doc and unreferenced-asset compatibility guards, and contained `litai/` legacy-shim authority / generation-input / `component_flavor_selectors` preservation.
+- **Evidence:**
+  - [x] All 16 bug regressions covered in `tests/smoke/test_v151_adoption_update_regressions.py` and verified green alongside `tests/critical/`, `validate-preflight`, `public-export-check`, roadmap dependency validation, `litai project validate .`, and live end-to-end verification across four real-world downstream repositories.
+
 ### [ ] LAB-REFRESH-151 — Rebind progressive visual labs 00-05 to 1.5.x Standard pin and litai/ containment
 
 - **Release target:** 1.5.1
