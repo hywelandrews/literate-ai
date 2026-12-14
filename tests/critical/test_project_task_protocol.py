@@ -37,9 +37,11 @@ from literate_ai.contracts.project_tasks import (
     TaskState,
     TaskTimestampSource,
 )
+from literate_ai.documentation import markdown_anchors
 from literate_ai.ports.tasks import ExternalIssueRecord, TaskAdapterRegistry
-from literate_ai.projects import load_project
+from literate_ai.projects import ProjectConfigurationStore, load_project
 from tests.smoke.test_project_reparenting import initialize_root
+from tests.support.fixtures_test_project_agent_development_workflow import _definition
 
 TEST_PROJECT_ID = canonical_identity({"schema": "test/project@1", "name": "proj"}).uri
 
@@ -883,3 +885,129 @@ class ProjectTaskProtocolTests(unittest.TestCase):
             (contained / "litai" / ".literate" / "tasks" / "ledger.json").is_file()
         )
         self.assertFalse((contained / ".literate").exists())
+
+    def test_for_project_discovers_root_contained_and_uninitialized_projects(
+        self,
+    ) -> None:
+        # 1. Root-layout project with literate.project.json (root and subdirectory).
+        root_proj = Path(self.tmp.name).resolve() / "managed-root"
+        root_def = _definition(project_id="managed-root")
+        ProjectConfigurationStore(root_proj).create(root_def)
+        (root_proj / "docs" / "roadmap").mkdir(parents=True)
+        (root_proj / "docs" / "roadmap" / "active-work.md").write_text(
+            _SAMPLE_ROADMAP, encoding="utf-8"
+        )
+        nested_dir = root_proj / "src" / "pkg"
+        nested_dir.mkdir(parents=True)
+
+        for target in (root_proj, nested_dir):
+            service = ProjectTaskService.for_project(target)
+            self.assertEqual(service.context.root, root_proj)
+            self.assertIsNone(service.context.framework_directory)
+            self.assertEqual(service.context.project_identity, root_def.identity.uri)
+            self.assertEqual(
+                service.context.roadmap_relative_path, "docs/roadmap/active-work.md"
+            )
+            queue = service.queue(actor_id="agent-a", now="2026-12-10T10:00:00Z")
+            self.assertEqual(queue.project_identity, root_def.identity.uri)
+            self.assertEqual(queue.backlog_count, 2)
+            self.assertEqual(queue.roadmap_path, "docs/roadmap/active-work.md")
+        self.assertFalse((root_proj / ".literate").exists())
+
+        # 2. Contained litai/ project with litai/literate.project.json.
+        contained_proj = Path(self.tmp.name).resolve() / "managed-contained"
+        contained_def = _definition(
+            project_id="managed-contained", framework_directory="litai"
+        )
+        ProjectConfigurationStore(contained_proj).create(contained_def)
+        (contained_proj / "litai" / "docs" / "roadmap").mkdir(parents=True)
+        (contained_proj / "litai" / "docs" / "roadmap" / "active-work.md").write_text(
+            _SAMPLE_ROADMAP, encoding="utf-8"
+        )
+        contained_sub = contained_proj / "app" / "sub"
+        contained_sub.mkdir(parents=True)
+
+        for target in (contained_proj, contained_proj / "litai", contained_sub):
+            service = ProjectTaskService.for_project(target)
+            self.assertEqual(service.context.root, contained_proj)
+            self.assertEqual(service.context.framework_directory, "litai")
+            self.assertEqual(
+                service.context.project_identity, contained_def.identity.uri
+            )
+            self.assertEqual(
+                service.context.roadmap_relative_path,
+                "litai/docs/roadmap/active-work.md",
+            )
+            queue = service.queue(actor_id="agent-a", now="2026-12-10T10:00:00Z")
+            self.assertEqual(queue.project_identity, contained_def.identity.uri)
+            self.assertEqual(queue.backlog_count, 2)
+        self.assertFalse((contained_proj / ".literate").exists())
+        self.assertFalse((contained_proj / "litai" / ".literate").exists())
+
+        service = ProjectTaskService.for_project(contained_proj)
+        service.set_milestone("1.5.0", actor=self.human, now="2026-12-10T10:01:00Z")
+        self.assertTrue(
+            (contained_proj / "litai" / ".literate" / "tasks" / "ledger.json").is_file()
+        )
+        self.assertFalse((contained_proj / ".literate").exists())
+
+        # 3. Uninitialized directory fallback (root and litai/ roadmap layouts).
+        uninit_root = Path(self.tmp.name).resolve() / "uninit-plain"
+        (uninit_root / "docs" / "roadmap").mkdir(parents=True)
+        (uninit_root / "docs" / "roadmap" / "active-work.md").write_text(
+            _SAMPLE_ROADMAP, encoding="utf-8"
+        )
+        expected_plain_id = canonical_identity(
+            {
+                "schema": "literate-ai/uninitialized-project-root@1",
+                "name": uninit_root.name,
+            }
+        ).uri
+        uninit_service = ProjectTaskService.for_project(uninit_root)
+        self.assertEqual(uninit_service.context.root, uninit_root)
+        self.assertIsNone(uninit_service.context.framework_directory)
+        self.assertEqual(uninit_service.context.project_identity, expected_plain_id)
+        self.assertEqual(
+            uninit_service.context.roadmap_relative_path, "docs/roadmap/active-work.md"
+        )
+
+        uninit_contained = Path(self.tmp.name).resolve() / "uninit-contained"
+        (uninit_contained / "litai" / "docs" / "roadmap").mkdir(parents=True)
+        (uninit_contained / "litai" / "docs" / "roadmap" / "active-work.md").write_text(
+            _SAMPLE_ROADMAP, encoding="utf-8"
+        )
+        expected_contained_id = canonical_identity(
+            {
+                "schema": "literate-ai/uninitialized-project-root@1",
+                "name": uninit_contained.name,
+            }
+        ).uri
+        uninit_c_service = ProjectTaskService.for_project(uninit_contained)
+        self.assertEqual(uninit_c_service.context.root, uninit_contained)
+        self.assertEqual(uninit_c_service.context.framework_directory, "litai")
+        self.assertEqual(
+            uninit_c_service.context.project_identity, expected_contained_id
+        )
+        self.assertEqual(
+            uninit_c_service.context.roadmap_relative_path,
+            "litai/docs/roadmap/active-work.md",
+        )
+
+    def test_parse_roadmap_items_resolves_headings_with_inline_code_spans(
+        self,
+    ) -> None:
+        roadmap = (
+            "# Active work\n\n"
+            "### [x] RELEASE-005 — Make the release gate's execution target "
+            "explicit (`--target github|gitlab|local`)\n\n"
+            "- **Depends on:** none\n"
+            "- **Completion prerequisites:** none\n\n"
+            "### [ ] CODE-001 — Support `litai task queue` inside `litai/` projects\n\n"
+            "- **Depends on:** none\n"
+            "- **Completion prerequisites:** none\n"
+        )
+        items = parse_roadmap_items(roadmap)
+        anchors = markdown_anchors(roadmap)
+        self.assertEqual(set(items), {"RELEASE-005", "CODE-001"})
+        for item in items.values():
+            self.assertIn(item.roadmap_anchor, anchors)

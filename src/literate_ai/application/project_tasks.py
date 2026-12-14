@@ -43,7 +43,7 @@ from literate_ai.contracts.project_tasks import (
     parse_utc_timestamp,
     task_identity,
 )
-from literate_ai.documentation import _slug, markdown_anchors
+from literate_ai.documentation import _blank_inline_code, _slug, markdown_anchors
 from literate_ai.ports.tasks import ExternalIssueRecord
 
 STALE_WARNING_HOURS = 24
@@ -149,7 +149,7 @@ def parse_roadmap_items(
             "~": TaskRoadmapState.IN_PROGRESS,
             "x": TaskRoadmapState.CLOSED,
         }[state_char]
-        heading_line = match.group(0)[4:]
+        heading_line = _blank_inline_code(match.group(0)[4:])
         base_slug = _slug(heading_line)
         count = slug_counts.get(base_slug, 0)
         slug_counts[base_slug] = count + 1
