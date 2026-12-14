@@ -1233,6 +1233,8 @@ def update_project_from_args(args) -> dict[str, Any]:
                 (
                     item.classification
                     in {
+                        ProjectUpdateClassification.UNCHANGED,
+                        ProjectUpdateClassification.ALREADY_CURRENT,
                         ProjectUpdateClassification.LOCAL_ONLY,
                         ProjectUpdateClassification.CONFLICT,
                         ProjectUpdateClassification.PRESERVED_DYNAMIC,

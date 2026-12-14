@@ -1831,5 +1831,475 @@ class Bug13UnreferencedDocumentationAssetTests(unittest.TestCase):
             )
 
 
+class Bug14LegacyInitBaselineCatalogUpgradeTests(unittest.TestCase):
+    """Bug 14: 1.0/1.1 initialization-baseline catalog recovery + conflict safety."""
+
+    def _make_skill(
+        self,
+        name: str,
+        version: str,
+        dep: tuple[str, str, bytes] | None = None,
+        *,
+        extra_note: str = "",
+    ) -> bytes:
+        import hashlib
+
+        text = (
+            REPO_ROOT
+            / "skills"
+            / "specification-to-source"
+            / "repository-layout"
+            / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        text = text.replace('name: "repository-layout"', f'name: "{name}"')
+        text = text.replace('skill_id: "repository-layout"', f'skill_id: "{name}"')
+        text = text.replace('version: "1.1.0"', f'version: "{version}"')
+        if dep is not None:
+            dep_id, dep_ver, dep_bytes = dep
+            dep_digest = hashlib.sha256(dep_bytes).hexdigest()
+            text = text.replace(
+                "dependencies: []",
+                "dependencies:\n"
+                '  - schema: "urn:literate-ai:schema:v1:skill-reference"\n'
+                f'    skill_id: "{dep_id}"\n'
+                f'    version: "{dep_ver}"\n'
+                "    identity:\n"
+                '      schema: "urn:literate-ai:schema:v1:content-identity"\n'
+                '      algorithm: "sha256"\n'
+                f'      digest: "{dep_digest}"',
+            )
+        if extra_note:
+            text = text + f"\n{extra_note}\n"
+        return text.encode("utf-8")
+
+    def _make_legacy_v110_repo(
+        self,
+        root: Path,
+        *,
+        provider_v182: bytes,
+        provider_v185: bytes,
+        elixir_v185: bytes,
+        customize_provider: bool,
+    ):
+        import hashlib
+        from dataclasses import replace
+
+        from literate_ai.adapters.project_initialization import (
+            INITIALIZATION_BASELINE_FILE,
+            INITIALIZATION_ORIGIN_FILE,
+            FilesystemProjectInitializationAdapter,
+        )
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+        from literate_ai.adapters.repository_catalogs import (
+            InheritedCatalogFile,
+            InheritedCatalogItem,
+            InheritedCatalogPlan,
+        )
+        from literate_ai.contracts import (
+            CatalogImportsFile,
+            ContentIdentity,
+            HashAlgorithm,
+            ProjectInitializationBaseline,
+            ProjectInitializationBaselineFile,
+            ProjectInitializationOrigin,
+            RepositoryLineage,
+            RepositoryLineageNode,
+            RepositoryParentReference,
+            RepositoryParentSelection,
+            canonical_json_bytes,
+        )
+
+        # Simulate a 1.1.0-era project initialized from NVIDIA-dev/literate-ai
+        # and reparented to jordanhubbard/literate-ai#release/1.5.x, with NO
+        # `.literate/update-bases.json` and an EMPTY `.literate/imports.json`.
+        legacy_origin = ProjectInitializationOrigin(
+            repository_url="https://github.com/NVIDIA-dev/literate-ai",
+            git_revision="663da09c92546955cc1893d1167a6dca9faa9c5e",
+            distribution_name="literate-ai",
+            distribution_version="1.1.0",
+        )
+        successor_url = "https://github.com/jordanhubbard/literate-ai"
+        selection = RepositoryParentSelection.inherit(
+            (RepositoryParentReference(successor_url, "release/1.5.x"),)
+        )
+        node_11 = RepositoryLineageNode(
+            repository_url=successor_url,
+            requested_revision="release/1.5.x",
+            resolved_revision="1" * 40,
+            project_id="literate-ai",
+            project_identity=ContentIdentity(HashAlgorithm.SHA256, "a" * 64),
+            parent_selection=RepositoryParentSelection.root(),
+            parents=(),
+        )
+        lineage_11 = RepositoryLineage(selection, (node_11,), (node_11.identity,))
+        node_15 = replace(
+            node_11,
+            resolved_revision="5" * 40,
+            project_identity=ContentIdentity(HashAlgorithm.SHA256, "b" * 64),
+        )
+        lineage_15 = RepositoryLineage(selection, (node_15,), (node_15.identity,))
+
+        prov_rel = "skills/specification-to-source/fixture-portable-impl/SKILL.md"
+        elixir_rel = "skills/specification-to-source/fixture-elixir-app/SKILL.md"
+
+        FilesystemProjectInitializationAdapter(
+            standard_binding_provider=lambda: None,
+            initialization_origin_provider=lambda: legacy_origin,
+            repository_lineage_resolver=lambda _: lineage_11,
+            repository_catalog_planner=lambda _: InheritedCatalogPlan(lineage_11, ()),
+        ).initialize(
+            root,
+            source_intelligence_provider="none",
+            empty=True,
+            parent_selection=selection,
+            layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+        )
+
+        # Write v1.8.2 provider skill on disk and record its exact v1.8.2 digest
+        # in `.literate/initialization-baseline.json` (canonical JSON), while
+        # keeping `.literate/imports.json` empty and removing update-bases.json.
+        prov_disk = root / prov_rel
+        prov_disk.parent.mkdir(parents=True, exist_ok=True)
+        prov_disk.write_bytes(
+            provider_v182 + b"\nLocal custom rule.\n"
+            if customize_provider
+            else provider_v182
+        )
+
+        baseline_path = root / INITIALIZATION_BASELINE_FILE
+        baseline = ProjectInitializationBaseline.from_dict(
+            json.loads(baseline_path.read_text(encoding="utf-8"))
+        )
+        origin_path = root / INITIALIZATION_ORIGIN_FILE
+        origin_record = ProjectInitializationOrigin.from_dict(
+            json.loads(origin_path.read_text(encoding="utf-8"))
+        )
+        updated_files = tuple(
+            sorted(
+                (
+                    *(item for item in baseline.files if item.path != prov_rel),
+                    ProjectInitializationBaselineFile(
+                        prov_rel,
+                        len(provider_v182),
+                        ContentIdentity(
+                            HashAlgorithm.SHA256,
+                            hashlib.sha256(provider_v182).hexdigest(),
+                        ),
+                    ),
+                ),
+                key=lambda row: row.path,
+            )
+        )
+        updated_baseline = ProjectInitializationBaseline(
+            origin_identity=origin_record.identity,
+            template_protocol=baseline.template_protocol,
+            files=updated_files,
+            profile=baseline.profile,
+        )
+        baseline_path.write_bytes(
+            canonical_json_bytes(updated_baseline.to_dict()) + b"\n"
+        )
+
+        # Empty imports.json and no update-bases.json (exact 1.1.0 era state).
+        (root / CatalogImportsFile.PATH).write_text(
+            json.dumps(CatalogImportsFile((), ()).to_dict(), indent=2) + "\n",
+            encoding="utf-8",
+        )
+        update_bases_path = root / ".literate" / "update-bases.json"
+        if update_bases_path.exists():
+            update_bases_path.unlink()
+
+        catalog_15 = InheritedCatalogPlan(
+            lineage_15,
+            (
+                InheritedCatalogItem(
+                    "skill",
+                    "specification-to-source/fixture-portable-impl",
+                    node_15,
+                    (InheritedCatalogFile(prov_rel, provider_v185, False),),
+                ),
+                InheritedCatalogItem(
+                    "skill",
+                    "specification-to-source/fixture-elixir-app",
+                    node_15,
+                    (InheritedCatalogFile(elixir_rel, elixir_v185, False),),
+                ),
+            ),
+        )
+        return lineage_15, catalog_15, prov_rel, elixir_rel
+
+    def test_legacy_v110_unmodified_baseline_skill_and_dependent_adopt_cleanly(
+        self,
+    ) -> None:
+        from types import SimpleNamespace
+
+        from literate_ai.adapters.project_validation import validate_project
+        from literate_ai.contracts import CatalogImportsFile
+
+        provider_182 = self._make_skill("fixture-portable-impl", "1.8.2")
+        provider_185 = self._make_skill(
+            "fixture-portable-impl", "1.8.5", extra_note="Updated for 1.5.x."
+        )
+        elixir_185 = self._make_skill(
+            "fixture-elixir-app",
+            "1.0.2",
+            ("fixture-portable-impl", "1.8.5", provider_185),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "kit_sample"
+            lineage_15, catalog_15, prov_rel, elixir_rel = self._make_legacy_v110_repo(
+                root,
+                provider_v182=provider_182,
+                provider_v185=provider_185,
+                elixir_v185=elixir_185,
+                customize_provider=False,
+            )
+
+            with (
+                patch(
+                    "literate_ai.cli.project._repository_fetch_provider",
+                    return_value=SimpleNamespace(
+                        deadline_evidence={"fixture": True},
+                        update_blobs=lambda *_: {},
+                    ),
+                ),
+                patch(
+                    "literate_ai.cli.project.resolve_repository_lineage",
+                    return_value=lineage_15,
+                ),
+                patch(
+                    "literate_ai.cli.project.plan_inherited_catalogs",
+                    return_value=catalog_15,
+                ),
+            ):
+                code, packet = _invoke_cli(
+                    "update", "--apply", "--adopt-added", str(root)
+                )
+
+            self.assertEqual(code, 0, packet)
+            self.assertTrue(packet["ok"], packet)
+            result = packet["result"]
+            self.assertEqual(result["mode"], "applied")
+
+            # Unmodified 1.1.0 baseline skill upgraded atomically with new dependent.
+            self.assertEqual((root / "litai" / prov_rel).read_bytes(), provider_185)
+            self.assertEqual((root / "litai" / elixir_rel).read_bytes(), elixir_185)
+            self.assertIn(
+                f"litai/{prov_rel}", result["repository_lineage"]["applied"]["applied"]
+            )
+            self.assertIn(
+                f"litai/{elixir_rel}",
+                result["repository_lineage"]["applied"]["adopted"],
+            )
+
+            # Non-catalog baseline files absent from parent catalog were NOT removed.
+            self.assertTrue((root / "litai" / "SKILL.md").is_file())
+            self.assertTrue((root / "litai" / "literate.project.json").is_file())
+
+            # Provenance and update-bases are now populated for future updates.
+            updated_imports = json.loads(
+                (root / "litai" / CatalogImportsFile.PATH).read_text(encoding="utf-8")
+            )
+            imported_names = {item["name"] for item in updated_imports["imports"]}
+            self.assertIn(
+                "specification-to-source/fixture-portable-impl", imported_names
+            )
+            self.assertIn("specification-to-source/fixture-elixir-app", imported_names)
+            updated_bases = json.loads(
+                (root / "litai" / ".literate" / "update-bases.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertIn(f"litai/{prov_rel}", updated_bases["catalog"])
+            self.assertIn(f"litai/{elixir_rel}", updated_bases["catalog"])
+            self.assertFalse((root / ".litai-layout-migration-journal").exists())
+
+            validate_project(root, require_authority_review=False)
+
+    def test_genuinely_conflicted_depended_on_skill_never_crashes_validation(
+        self,
+    ) -> None:
+        from types import SimpleNamespace
+
+        from literate_ai.adapters import project_updates
+        from literate_ai.adapters.project_initialization import (
+            FilesystemProjectInitializationAdapter,
+            discover_installed_initialization_origin,
+        )
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+        from literate_ai.adapters.project_validation import validate_project
+        from literate_ai.adapters.repository_updates import (
+            FilesystemRepositoryUpdateAdapter,
+            RepositoryUpdateError,
+        )
+
+        provider_182 = self._make_skill("fixture-portable-impl", "1.8.2")
+        provider_185 = self._make_skill(
+            "fixture-portable-impl", "1.8.5", extra_note="Updated for 1.5.x."
+        )
+        elixir_185 = self._make_skill(
+            "fixture-elixir-app",
+            "1.0.2",
+            ("fixture-portable-impl", "1.8.5", provider_185),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory).resolve()
+
+            # Part A: Parent-lineage catalog conflict on depended-on skill.
+            root = temp / "customized_lineage"
+            lineage_15, catalog_15, prov_rel, elixir_rel = self._make_legacy_v110_repo(
+                root,
+                provider_v182=provider_182,
+                provider_v185=provider_185,
+                elixir_v185=elixir_185,
+                customize_provider=True,
+            )
+            local_custom_provider = (root / prov_rel).read_bytes()
+
+            # 1. `litai update --apply --adopt-added` fails closed BEFORE any catalog
+            #    writes or `validate_project`, rolls back layout migration cleanly, and
+            #    emits an actionable message naming the conflicted dependency.
+            with (
+                patch(
+                    "literate_ai.cli.project._repository_fetch_provider",
+                    return_value=SimpleNamespace(
+                        deadline_evidence={"fixture": True},
+                        update_blobs=lambda *_: {},
+                    ),
+                ),
+                patch(
+                    "literate_ai.cli.project.resolve_repository_lineage",
+                    return_value=lineage_15,
+                ),
+                patch(
+                    "literate_ai.cli.project.plan_inherited_catalogs",
+                    return_value=catalog_15,
+                ),
+                patch(
+                    "literate_ai.cli.project.validate_project",
+                    side_effect=AssertionError(
+                        "incompatible catalog update reached validate_project"
+                    ),
+                ),
+            ):
+                code, packet = _invoke_cli(
+                    "update", "--apply", "--adopt-added", str(root)
+                )
+
+            self.assertNotEqual(code, 0)
+            self.assertFalse(packet["ok"])
+            self.assertEqual(
+                packet["error"]["code"], "project.skill_dependency_identity_mismatch"
+            )
+            self.assertIn(f"litai/{prov_rel}", packet["error"]["message"])
+            self.assertIn("--take-upstream", packet["error"]["message"])
+            self.assertFalse((root / "litai").exists())
+            self.assertFalse((root / ".litai-layout-migration-journal").exists())
+            self.assertEqual((root / prov_rel).read_bytes(), local_custom_provider)
+
+            # 2. Direct `FilesystemRepositoryUpdateAdapter.apply(..., adopt_added=True)`
+            #    also fails closed BEFORE writing files or calling `validate_project`.
+            adapter = FilesystemRepositoryUpdateAdapter(
+                lineage_resolver=lambda _: lineage_15,
+                catalog_planner=lambda _: catalog_15,
+            )
+            planned = adapter.plan(root)
+            with (
+                patch(
+                    "literate_ai.adapters.repository_updates.validate_project",
+                    side_effect=AssertionError(
+                        "direct apply wrote incompatible skills before validate_project"
+                    ),
+                ),
+                self.assertRaises(RepositoryUpdateError) as raised,
+            ):
+                adapter.apply(root, planned, adopt_added=True)
+            self.assertEqual(
+                raised.exception.code, "project.skill_dependency_identity_mismatch"
+            )
+            self.assertEqual((root / prov_rel).read_bytes(), local_custom_provider)
+            self.assertFalse((root / elixir_rel).exists())
+
+            # 3. `litai update --apply` (without `--adopt-added`) preserves the
+            #    customized skill, applies safe updates, and passes `validate_project`.
+            with (
+                patch(
+                    "literate_ai.cli.project._repository_fetch_provider",
+                    return_value=SimpleNamespace(
+                        deadline_evidence={"fixture": True},
+                        update_blobs=lambda *_: {},
+                    ),
+                ),
+                patch(
+                    "literate_ai.cli.project.resolve_repository_lineage",
+                    return_value=lineage_15,
+                ),
+                patch(
+                    "literate_ai.cli.project.plan_inherited_catalogs",
+                    return_value=catalog_15,
+                ),
+            ):
+                safe_code, safe_packet = _invoke_cli("update", "--apply", str(root))
+
+            self.assertEqual(safe_code, 0, safe_packet)
+            self.assertTrue(safe_packet["ok"], safe_packet)
+            self.assertEqual(
+                (root / "litai" / prov_rel).read_bytes(), local_custom_provider
+            )
+            self.assertFalse((root / "litai" / elixir_rel).exists())
+            validate_project(root, require_authority_review=False)
+
+            # Part B: Framework-template addition when depended-on skill is locally
+            # customized (no parent lineage) holds back dependent skill cleanly.
+            fw_root = temp / "customized_framework"
+            installed_origin = discover_installed_initialization_origin()
+            FilesystemProjectInitializationAdapter(
+                standard_binding_provider=lambda: None,
+                initialization_origin_provider=lambda: installed_origin,
+            ).initialize(
+                fw_root,
+                source_intelligence_provider="none",
+                empty=True,
+                layout=ScaffoldLayout.DERIVED_CONTAINED,
+            )
+            fw_prov = f"litai/{prov_rel}"
+            fw_elixir = f"litai/{elixir_rel}"
+            (fw_root / fw_prov).parent.mkdir(parents=True, exist_ok=True)
+            (fw_root / fw_prov).write_bytes(provider_182 + b"\nLocal custom rule.\n")
+
+            orig_template = project_updates._upstream_template
+
+            def patched_template(paths, **kwargs):
+                return orig_template(paths, **kwargs) | {
+                    fw_prov: provider_185,
+                    fw_elixir: elixir_185,
+                }
+
+            with (
+                patch.object(
+                    project_updates, "_upstream_template", side_effect=patched_template
+                ),
+                patch(
+                    "literate_ai.adapters.project_update_apply._upstream_template",
+                    side_effect=patched_template,
+                ),
+            ):
+                fw_code, fw_packet = _invoke_cli(
+                    "update", "--apply", "--adopt-added", str(fw_root)
+                )
+
+            self.assertEqual(fw_code, 0, fw_packet)
+            self.assertTrue(fw_packet["ok"], fw_packet)
+            refused = fw_packet["result"]["framework"]["applied"]["refused"]
+            self.assertIn(fw_elixir, refused.get("dependency-incompatible", []))
+            self.assertFalse((fw_root / fw_elixir).exists())
+            self.assertIn(
+                b"Local custom rule.", (fw_root / fw_prov).read_bytes()
+            )
+            validate_project(fw_root, require_authority_review=False)
+
+
 if __name__ == "__main__":
     unittest.main()

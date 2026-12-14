@@ -180,7 +180,20 @@ def classify_skill_compatibility(
                 None,
             )
             if selected is None:
-                raise ProjectUpdateError(exc.code, exc.message) from exc
+                message = exc.message
+                if (
+                    exc.code == "project.skill_dependency_identity_mismatch"
+                    and len(exc.catalog_paths) >= 2
+                    and exc.catalog_paths[0] in relevant_overrides
+                    and exc.catalog_paths[1] not in relevant_overrides
+                ):
+                    message = (
+                        f"{exc.message} ({exc.catalog_paths[0]} depends on upstream "
+                        f"{exc.catalog_paths[1]}, which is held at its local version; "
+                        f"resolve the conflict or pass --take-upstream "
+                        f"{exc.catalog_paths[1]}, or re-run without --adopt-added)"
+                    )
+                raise ProjectUpdateError(exc.code, message) from exc
             blocked[selected] = (exc.code, exc.message)
     return tuple(replace(item, compatibility=blocked.get(item.path)) for item in files)
 

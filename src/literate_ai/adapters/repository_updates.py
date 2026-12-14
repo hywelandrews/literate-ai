@@ -21,6 +21,8 @@ from literate_ai.contracts import (
     CatalogImportSource,
     ContentIdentity,
     HashAlgorithm,
+    ProjectInitializationBaseline,
+    ProjectInitializationOrigin,
     ProjectUpdateClassification,
     ProjectUpdateFile,
     RepositoryLineage,
@@ -160,6 +162,72 @@ def _previous_inherited_files(
                     f"inherited catalog provenance repeats a path: {file.path}",
                 )
             result[file.path] = identity
+    return result
+
+
+def _initialization_baseline_catalog_files(
+    root: Path,
+    previous: RepositoryLineage,
+    prospective: RepositoryLineage,
+    upstream: dict[str, ContentIdentity],
+    bases,
+) -> dict[str, ContentIdentity]:
+    """Recover unmodified catalog baselines from initialization provenance.
+
+    1.0/1.1-era projects initialized catalog skills, flavors, workflows, and
+    routing directly from the framework template and recorded their digests in
+    `.literate/initialization-baseline.json` while leaving `.literate/imports.json`
+    empty and without `.literate/update-bases.json`. When the recorded
+    initialization origin continues into the active repository lineage, those
+    verified baseline digests (overlaid with any recorded framework update
+    bases) let `litai update` classify unmodified inherited catalog files as
+    `upstream-only` instead of false `conflict`s, while still protecting every
+    locally customized file and never triggering removals for paths absent from
+    the prospective parent catalog.
+    """
+    from .initialized_records import _read_contract_at
+    from .project_initialization import (
+        INITIALIZATION_BASELINE_FILE,
+        INITIALIZATION_ORIGIN_FILE,
+    )
+    from .project_updates import ProjectUpdateError
+
+    framework_root = ProjectConfigurationStore.context(root).framework_root
+    origin_path = framework_root / INITIALIZATION_ORIGIN_FILE
+    baseline_path = framework_root / INITIALIZATION_BASELINE_FILE
+    if not origin_path.is_file() or not baseline_path.is_file():
+        return {}
+    try:
+        origin = _read_contract_at(
+            framework_root, INITIALIZATION_ORIGIN_FILE, ProjectInitializationOrigin
+        )
+        init_baseline = _read_contract_at(
+            framework_root,
+            INITIALIZATION_BASELINE_FILE,
+            ProjectInitializationBaseline,
+        )
+    except ProjectUpdateError:
+        return {}
+    if (
+        init_baseline.origin_identity != origin.identity
+        or init_baseline.profile == "native"
+    ):
+        return {}
+    if not any(
+        repository_origin_continues(origin.repository_url, node.repository_url)
+        and node.project_id == origin.distribution_name
+        for lineage in (previous, prospective)
+        for node in lineage.nodes
+    ):
+        return {}
+    result: dict[str, ContentIdentity] = {
+        item.path: item.identity
+        for item in init_baseline.files
+        if item.path in upstream
+    }
+    for path, identity in bases.identities("framework").items():
+        if path in upstream:
+            result[path] = identity
     return result
 
 
@@ -553,9 +621,12 @@ class FilesystemRepositoryUpdateAdapter:
         from .update_merge import UpdateBases, enrich_merge, recover_bases
 
         bases = UpdateBases(project.root)
-        baseline = _previous_inherited_files(project.root, previous)
-        baseline.update(bases.identities("catalog"))
         upstream = _prospective_files(catalogs)
+        baseline = _initialization_baseline_catalog_files(
+            project.root, previous, prospective, upstream, bases
+        )
+        baseline.update(_previous_inherited_files(project.root, previous))
+        baseline.update(bases.identities("catalog"))
         paths = tuple(sorted(set(baseline) | set(upstream)))
         local = {path: _local_identity(project.root, path) for path in paths}
         retired_local = _retired_local_authority_paths(
@@ -774,6 +845,14 @@ class FilesystemRepositoryUpdateAdapter:
                 "repository_update.provenance_invalid",
                 "repository update provenance could not be prepared",
             ) from exc
+        if finalizer is None:
+            from .project_update_compatibility import require_selected_skill_closure
+            from .project_updates import ProjectUpdateError
+
+            try:
+                require_selected_skill_closure(project.root, write_content)
+            except ProjectUpdateError as exc:
+                raise RepositoryUpdateError(exc.code, exc.message) from exc
         from literate_ai.application.roadmap_dependencies import RoadmapDependencyError
 
         from .roadmap_dependencies import require_project_roadmap_acyclic
