@@ -406,5 +406,412 @@ class ThreeWayMergeAndConflictHunkTests(unittest.TestCase):
         self.assertIn("Read and follow `SKILL.md`.\n", diff[:first_marker])
 
 
+class GitignoredCargoHardlinkLayoutTests(unittest.TestCase):
+    """Bug 7: gitignored/Cargo build outputs (and hardlinks) must not crash planning."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.template = Path(temporary.name).resolve() / "template"
+        initialize_root(cls.template, layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE)
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name).resolve()
+        self.root = self.base / "project"
+        shutil.copytree(self.template, self.root)
+
+    def _init_git(self) -> None:
+        _git(self.root, "init", "-q")
+        _git(self.root, "add", ".")
+        _git(
+            self.root,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "initial",
+        )
+
+    @unittest.skipIf(os.name == "nt", "POSIX hardlink/symlink/FIFO semantics")
+    def test_layout_plan_skips_gitignored_cargo_incremental_hardlinks(self) -> None:
+        impl = self.root / "components" / "legacy-project-wrapper" / "implementation"
+        (impl / "src").mkdir(parents=True)
+        (impl / "Cargo.toml").write_text(
+            '[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8"
+        )
+        (impl / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+        gitignore = self.root / ".gitignore"
+        existing_ignore = (
+            gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
+        )
+        gitignore.write_text(
+            existing_ignore + "\ntarget/\n*.o\n",
+            encoding="utf-8",
+        )
+        self._init_git()
+
+        # Reproduce Cargo's rustc incremental hardlinked *.o artifacts under target/
+        inc = impl / "target" / "debug" / "incremental" / "wgpu_hal-123" / "s-abc"
+        inc.mkdir(parents=True)
+        obj_a = inc / "0780qpp9slfho1yu18asog1vw.o"
+        obj_b = inc / "0780qpp9slfho1yu18asog1vw.peer.o"
+        obj_a.write_bytes(b"\x7fELFobject")
+        os.link(obj_a, obj_b)
+        self.assertEqual(obj_a.lstat().st_nlink, 2)
+
+        # Also add a gitignored loose hardlinked *.o file outside target/
+        loose_a = impl / "scratch.o"
+        loose_b = impl / "scratch_peer.o"
+        loose_a.write_bytes(b"loose")
+        os.link(loose_a, loose_b)
+
+        report = plan_project_layout(self.root)
+        by_path = {member["path"]: member for member in report["members"]}
+        self.assertIn(
+            "components/legacy-project-wrapper/implementation/src/main.rs", by_path
+        )
+        self.assertNotIn(
+            "components/legacy-project-wrapper/implementation/target/debug/incremental/wgpu_hal-123/s-abc/0780qpp9slfho1yu18asog1vw.o",
+            by_path,
+        )
+        self.assertNotIn(
+            "components/legacy-project-wrapper/implementation/scratch.o", by_path
+        )
+
+        # Both `litai project layout plan` and `--migration` must succeed cleanly.
+        plan_code, plan_packet = _invoke_cli(
+            "project", "layout", "plan", str(self.root)
+        )
+        self.assertIn(plan_code, (0, 1), plan_packet)
+        self.assertTrue(plan_packet["ok"])
+
+        mig_code, mig_packet = _invoke_cli(
+            "project", "layout", "plan", "--migration", str(self.root)
+        )
+        self.assertEqual(mig_code, 0, mig_packet)
+        self.assertTrue(mig_packet["ok"])
+
+    @unittest.skipIf(os.name == "nt", "POSIX hardlink semantics")
+    def test_layout_plan_skips_cargo_target_even_outside_git_repo(self) -> None:
+        impl = self.root / "components" / "wrap" / "impl"
+        (impl / "src").mkdir(parents=True)
+        (impl / "Cargo.toml").write_text(
+            '[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8"
+        )
+        (impl / "src" / "lib.rs").write_text("pub fn ok() {}\n", encoding="utf-8")
+        inc = impl / "target" / "debug" / "incremental"
+        inc.mkdir(parents=True)
+        obj_a = inc / "unit.o"
+        obj_a.write_bytes(b"obj")
+        os.link(obj_a, inc / "unit_peer.o")
+
+        report = plan_project_layout(self.root)
+        by_path = {member["path"]: member for member in report["members"]}
+        self.assertIn("components/wrap/impl/src/lib.rs", by_path)
+        self.assertNotIn(
+            "components/wrap/impl/target/debug/incremental/unit.o", by_path
+        )
+
+    @unittest.skipIf(os.name == "nt", "POSIX hardlink/symlink/FIFO semantics")
+    def test_security_controls_fail_closed_on_tracked_hardlinks_symlinks_and_fifos(
+        self,
+    ) -> None:
+        gitignore = self.root / ".gitignore"
+        existing_ignore = (
+            gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
+        )
+        gitignore.write_text(
+            existing_ignore + "\ntarget/\nignored.fifo\n.literate/\n",
+            encoding="utf-8",
+        )
+        tracked = self.root / "tracked.txt"
+        tracked.write_text("tracked\n", encoding="utf-8")
+        self._init_git()
+
+        # 1. Protected framework paths (.literate/) are NEVER skipped if gitignored.
+        report = plan_project_layout(self.root)
+        by_path = {member["path"]: member for member in report["members"]}
+        self.assertIn(".literate/initialization-origin.json", by_path)
+
+        # 2. Tracked (non-ignored) hardlink still fails closed.
+        peer = self.root / "tracked_hardlink.txt"
+        os.link(tracked, peer)
+        try:
+            with self.assertRaises(ProjectLayoutPlanError) as raised:
+                plan_project_layout(self.root)
+            self.assertEqual(raised.exception.code, "project.layout.path_unsafe")
+        finally:
+            peer.unlink()
+
+        # 3. Symlink at a gitignored directory path still fails closed.
+        outside = self.base / "outside"
+        outside.mkdir()
+        target_link = self.root / "target"
+        target_link.symlink_to(outside)
+        try:
+            with self.assertRaises(ProjectLayoutPlanError) as raised:
+                plan_project_layout(self.root)
+            self.assertEqual(raised.exception.code, "project.layout.path_unsafe")
+        finally:
+            target_link.unlink()
+
+        # 4. FIFO at a gitignored file path still fails closed.
+        fifo = self.root / "ignored.fifo"
+        os.mkfifo(fifo)
+        try:
+            with self.assertRaises(ProjectLayoutPlanError) as raised:
+                plan_project_layout(self.root)
+            self.assertEqual(raised.exception.code, "project.layout.path_unsafe")
+        finally:
+            fifo.unlink()
+
+
+class RepositoryLineageCacheAndPartialCloneTests(unittest.TestCase):
+    """Bug 8: canonical .git cache keys + blob-filtered fetches with fallback."""
+
+    def test_canonical_repository_cache_url_unifies_git_suffix_and_slash(self) -> None:
+        from literate_ai.adapters.repository_lineage import (
+            canonical_repository_cache_url,
+        )
+
+        expected_https = "https://github.com/jordanhubbard/literate-ai"
+        for variant in (
+            "https://github.com/jordanhubbard/literate-ai",
+            "https://github.com/jordanhubbard/literate-ai.git",
+            "https://github.com/jordanhubbard/literate-ai/",
+            "https://github.com/jordanhubbard/literate-ai.git/",
+            "HTTPS://GitHub.COM/jordanhubbard/literate-ai.git",
+        ):
+            self.assertEqual(canonical_repository_cache_url(variant), expected_https)
+
+        self.assertEqual(
+            canonical_repository_cache_url(
+                "ssh://git@github.com/jordanhubbard/literate-ai.git"
+            ),
+            "ssh://git@github.com/jordanhubbard/literate-ai",
+        )
+        # Local file:// directories with vs without .git remain distinct.
+        self.assertNotEqual(
+            canonical_repository_cache_url("file:///tmp/repo"),
+            canonical_repository_cache_url("file:///tmp/repo.git"),
+        )
+        self.assertEqual(
+            canonical_repository_cache_url("file:///tmp/repo/"),
+            "file:///tmp/repo",
+        )
+
+    def test_dot_git_and_non_dot_git_urls_share_one_bare_cache_repo(self) -> None:
+        from literate_ai.adapters.builders._process import run_bounded_process
+        from literate_ai.adapters.repository_lineage import (
+            GitRepositorySnapshotProvider,
+        )
+        from literate_ai.contracts import (
+            RepositoryParentReference,
+            RepositoryParentSelection,
+        )
+        from tests.e2e.test_repository_lineage_git_adapter import create_repository
+
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory).resolve()
+            remote = create_repository(temp, "parent", RepositoryParentSelection.root())
+            remote_uri = remote.as_uri()
+            cache_root = temp / "cache"
+            commands: list[tuple[str, ...]] = []
+
+            def translating_runner(command, **kwargs):
+                rewritten = tuple(
+                    part.replace(
+                        "https://example.test/org/literate-ai.git", remote_uri
+                    ).replace("https://example.test/org/literate-ai", remote_uri)
+                    for part in command
+                )
+                commands.append(rewritten)
+                return run_bounded_process(rewritten, **kwargs)
+
+            provider = GitRepositorySnapshotProvider(
+                cache_root, process_runner=translating_runner
+            )
+            with_git = provider.resolve(
+                RepositoryParentReference(
+                    "https://example.test/org/literate-ai.git", "HEAD"
+                )
+            )
+            self.assertEqual(
+                with_git.reference.repository_url,
+                "https://example.test/org/literate-ai.git",
+            )
+            self.assertEqual(len(list(cache_root.glob("*.git"))), 1)
+
+            commands.clear()
+            without_git = provider.resolve(
+                RepositoryParentReference(
+                    "https://example.test/org/literate-ai", "HEAD"
+                )
+            )
+            self.assertEqual(
+                without_git.reference.repository_url,
+                "https://example.test/org/literate-ai",
+            )
+            self.assertEqual(without_git.resolved_revision, with_git.resolved_revision)
+            # Still exactly one bare cache repo and zero extra git fetch calls.
+            self.assertEqual(len(list(cache_root.glob("*.git"))), 1)
+            self.assertEqual([cmd for cmd in commands if "fetch" in cmd], [])
+
+    def test_partial_clone_skips_large_unrelated_blobs_and_stays_non_promisor(
+        self,
+    ) -> None:
+        from literate_ai.adapters.repository_lineage import (
+            GitRepositorySnapshotProvider,
+        )
+        from literate_ai.application.repository_lineage import (
+            resolve_repository_lineage,
+        )
+        from literate_ai.contracts import (
+            RepositoryParentReference,
+            RepositoryParentSelection,
+        )
+        from tests.e2e.test_repository_lineage_git_adapter import (
+            create_repository,
+        )
+        from tests.e2e.test_repository_lineage_git_adapter import (
+            git as run_git,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory).resolve()
+            remote = create_repository(temp, "parent", RepositoryParentSelection.root())
+            run_git(remote, "config", "uploadpack.allowFilter", "true")
+
+            flavor = remote / "flavors" / "example" / "flavor.md"
+            flavor.parent.mkdir(parents=True)
+            flavor.write_text("# Example Flavor\n", encoding="utf-8")
+
+            template_file = (
+                remote / "src" / "literate_ai" / "project_template" / "AGENTS.md"
+            )
+            template_file.parent.mkdir(parents=True)
+            template_file.write_text("# Template AGENTS\n", encoding="utf-8")
+
+            # 4 MiB incompressible unrelated binary (simulating onboarding MP4)
+            media = remote / "media" / "onboarding.mp4"
+            media.parent.mkdir(parents=True)
+            media.write_bytes(os.urandom(4 * 1024 * 1024))
+
+            run_git(remote, "add", ".")
+            run_git(remote, "commit", "-qm", "Add catalog, template, and large media")
+            revision = run_git(remote, "rev-parse", "HEAD")
+
+            cache_root = temp / "cache"
+            provider = GitRepositorySnapshotProvider(cache_root)
+            pinned = RepositoryParentReference(remote.as_uri(), revision)
+
+            lineage = resolve_repository_lineage(
+                RepositoryParentSelection.inherit((pinned,)), provider
+            )
+            node = lineage.nodes[0]
+            catalog = provider.catalog(node)
+            self.assertEqual(len(catalog.files), 1)
+            self.assertEqual(catalog.files[0].path, "flavors/example/flavor.md")
+            self.assertEqual(catalog.files[0].content, b"# Example Flavor\n")
+
+            # update_blobs fetches only the requested template file, not media/*.mp4
+            blobs = provider.update_blobs(
+                pinned, ("src/literate_ai/project_template/AGENTS.md",)
+            )
+            self.assertEqual(
+                blobs["src/literate_ai/project_template/AGENTS.md"],
+                b"# Template AGENTS\n",
+            )
+
+            # Verify the 4 MiB media blob was never downloaded into the cache!
+            bare = next(cache_root.glob("*.git"))
+            pack_bytes = sum(
+                p.stat().st_size for p in (bare / "objects" / "pack").glob("*.pack")
+            )
+            self.assertLess(pack_bytes, 256 * 1024)
+            self.assertEqual(list((bare / "objects" / "pack").glob("*.promisor")), [])
+            config_text = (bare / "config").read_text(encoding="utf-8")
+            self.assertNotIn("promisor", config_text)
+            self.assertNotIn("partialclone", config_text)
+
+            # Cached authority + catalog remain 100% readable offline after remote loss.
+            unavailable = temp / "unavailable"
+            remote.rename(unavailable)
+            try:
+                self.assertEqual(provider.resolve(pinned).resolved_revision, revision)
+                offline_catalog = provider.catalog(node)
+                self.assertEqual(
+                    offline_catalog.files[0].content, b"# Example Flavor\n"
+                )
+            finally:
+                unavailable.rename(remote)
+
+    def test_partial_clone_falls_back_cleanly_when_remote_rejects_filter(self) -> None:
+        from literate_ai.adapters.builders._process import (
+            BoundedProcessResult,
+            run_bounded_process,
+        )
+        from literate_ai.adapters.repository_lineage import (
+            GitRepositorySnapshotProvider,
+        )
+        from literate_ai.application.repository_lineage import (
+            resolve_repository_lineage,
+        )
+        from literate_ai.contracts import (
+            RepositoryParentReference,
+            RepositoryParentSelection,
+        )
+        from tests.e2e.test_repository_lineage_git_adapter import (
+            create_repository,
+        )
+        from tests.e2e.test_repository_lineage_git_adapter import (
+            git as run_git,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory).resolve()
+            remote = create_repository(temp, "parent", RepositoryParentSelection.root())
+            flavor = remote / "flavors" / "example" / "flavor.md"
+            flavor.parent.mkdir(parents=True)
+            flavor.write_text("# Fallback Flavor\n", encoding="utf-8")
+            run_git(remote, "add", ".")
+            run_git(remote, "commit", "-qm", "Add flavor")
+            revision = run_git(remote, "rev-parse", "HEAD")
+
+            rejected_filters = 0
+
+            def filter_rejecting_runner(command, **kwargs):
+                nonlocal rejected_filters
+                if "fetch" in command and any(
+                    arg.startswith("--filter=") for arg in command
+                ):
+                    rejected_filters += 1
+                    return BoundedProcessResult(
+                        returncode=128,
+                        stdout=b"",
+                        stderr=b"fatal: server does not support --filter\n",
+                        elapsed_seconds=0.01,
+                    )
+                return run_bounded_process(command, **kwargs)
+
+            provider = GitRepositorySnapshotProvider(
+                temp / "cache", process_runner=filter_rejecting_runner
+            )
+            pinned = RepositoryParentReference(remote.as_uri(), revision)
+            lineage = resolve_repository_lineage(
+                RepositoryParentSelection.inherit((pinned,)), provider
+            )
+            catalog = provider.catalog(lineage.nodes[0])
+            self.assertEqual(rejected_filters, 1)
+            self.assertEqual(catalog.files[0].content, b"# Fallback Flavor\n")
+
+
 if __name__ == "__main__":
     unittest.main()

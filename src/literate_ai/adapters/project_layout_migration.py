@@ -556,7 +556,7 @@ def _require_framework_git_boundary(root: Path, directory: Path) -> None:
 
 def _inspect(root: Path, path: Path, files: dict) -> None:
     _require_framework_git_boundary(root, path)
-    observed, _ = _capture(path)
+    observed, _ = _capture(path, skip_gitignored=False)
     if any(
         Path(name).name == ".git" or item["kind"] == "git-boundary"
         for name, item in observed.items()

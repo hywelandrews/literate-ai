@@ -115,10 +115,160 @@ def _stamp(value: os.stat_result) -> tuple[int, ...]:
     )
 
 
+def _is_protected_observation_path(relative: str) -> bool:
+    """Return True for authority, coordination, or root-integration paths.
+
+    Protected paths are never skipped even when listed in `.gitignore`.
+    """
+    if (
+        relative == "literate.project.json"
+        or relative == ".literate"
+        or relative.startswith(".literate/")
+        or relative == "litai"
+        or relative.startswith("litai/")
+        or relative in _SHARED
+        or any(shared.startswith(relative + "/") for shared in _SHARED)
+    ):
+        return True
+    basename = relative.rsplit("/", 1)[-1]
+    return (
+        (basename.startswith(".component.") and basename.endswith(".write.lock"))
+        or basename
+        in {
+            "component.lock.json",
+            "component.resolution-audit.json",
+            "literate.release.json",
+            "literate.test.json",
+            "literate.workers.json",
+        }
+        or (
+            basename.startswith("component.resolution-audit.")
+            and basename.endswith(".json")
+        )
+    )
+
+
+def _git_environment() -> dict[str, str]:
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+    environment.update(
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_OPTIONAL_LOCKS="0",
+        GIT_ALLOW_PROTOCOL="",
+        GIT_NO_LAZY_FETCH="1",
+        GIT_NO_REPLACE_OBJECTS="1",
+    )
+    return environment
+
+
+def _has_safe_git_marker(root: Path) -> bool:
+    original_device = _directory_device(root)
+    for ancestor in (root, *root.parents):
+        # The sanitized Git environment uses its default mount boundary.
+        # An ancestor outside that discovery namespace cannot supply authority.
+        if _directory_device(ancestor) != original_device:
+            break
+        try:
+            marker = (ancestor / ".git").lstat()
+        except FileNotFoundError:
+            continue
+        if stat_is_link_or_reparse(marker) or not (
+            stat.S_ISREG(marker.st_mode) or stat.S_ISDIR(marker.st_mode)
+        ):
+            _fail("git_unavailable", "Git administration is redirected or unsafe")
+        return True
+    return False
+
+
+def _git_ignored_entries(
+    root: Path,
+) -> tuple[frozenset[str], frozenset[str]] | None:
+    """Return untracked gitignored `(dirs, files)` relative to `root`, or None."""
+    if not _has_safe_git_marker(root):
+        return None
+    process = run_bounded_process(
+        [
+            "git",
+            "--no-optional-locks",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "-C",
+            str(root),
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ],
+        cwd=root,
+        environment=_git_environment(),
+        timeout_seconds=15,
+        stdout_limit_bytes=16 * 1024 * 1024,
+        stderr_limit_bytes=8192,
+        error_prefix="layout_git",
+        trace=False,
+        terminate_descendants=True,
+    )
+    if process.returncode != 0:
+        return None
+    ignored_dirs: set[str] = set()
+    ignored_files: set[str] = set()
+    for raw in process.stdout.split(b"\0"):
+        if not raw:
+            continue
+        try:
+            entry = raw.decode("utf-8", errors="strict")
+        except UnicodeDecodeError:
+            continue
+        if entry.endswith("/"):
+            relative = entry.rstrip("/")
+            if relative and not _is_protected_observation_path(relative):
+                ignored_dirs.add(relative)
+        elif not _is_protected_observation_path(entry):
+            ignored_files.add(entry)
+    return frozenset(ignored_dirs), frozenset(ignored_files)
+
+
+def _git_has_tracked_files(root: Path, relative: str) -> bool:
+    process = run_bounded_process(
+        [
+            "git",
+            "--no-optional-locks",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+            "-C",
+            str(root),
+            "ls-files",
+            "-z",
+            "--",
+            relative,
+        ],
+        cwd=root,
+        environment=_git_environment(),
+        timeout_seconds=15,
+        stdout_limit_bytes=64 * 1024,
+        stderr_limit_bytes=8192,
+        error_prefix="layout_git",
+        trace=False,
+        terminate_descendants=True,
+    )
+    if process.returncode != 0:
+        return True
+    return bool(process.stdout)
+
+
 def _capture(
     root: Path,
     *,
     selected_scopes: tuple[str, ...] | None = None,
+    skip_gitignored: bool = True,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, bytes]]:
     """Bound a no-follow observation, including unknown and special members."""
     if selected_scopes is not None:
@@ -133,19 +283,25 @@ def _capture(
             for scope in selected_scopes
         )
 
-    def retains_content(relative: str) -> bool:
+    def is_required_authority(relative: str) -> bool:
         return (
             selected_scopes is not None
-            or relative == "literate.project.json"
-            or relative == CatalogImportsFile.PATH
-            or relative.startswith(".literate/")
+            or relative in {"literate.project.json", "litai/literate.project.json"}
+            or relative in {CatalogImportsFile.PATH, "litai/" + CatalogImportsFile.PATH}
+            or relative.startswith((".literate/", "litai/.literate/"))
         )
 
     entry_limit = (
         _MAX_ENTRIES if selected_scopes is not None else _MAX_OBSERVATION_ENTRIES
     )
+    git_ignored = (
+        _git_ignored_entries(root)
+        if selected_scopes is None and skip_gitignored
+        else None
+    )
     observations: dict[str, dict[str, Any]] = {}
     contents: dict[str, bytes] = {}
+    authority_bytes = 0
     retained_bytes = 0
     streamed_bytes = 0
     device = root.lstat().st_dev
@@ -181,18 +337,47 @@ def _capture(
                         _fail("path_unsafe", "Git administration is redirected")
                     continue
                 relative = (directory / entry.name).relative_to(root).as_posix()
-                if (
-                    selected_scopes is None
-                    and entry.name in _DISPOSABLE_OBSERVATION_DIRS
+                if selected_scopes is None and not _is_protected_observation_path(
+                    relative
                 ):
-                    entry_stat = entry.stat(follow_symlinks=False)
-                    if stat_is_link_or_reparse(entry_stat):
-                        _fail(
-                            "path_unsafe",
-                            f"containment member is redirected: {relative}",
+                    is_cargo_target = (
+                        entry.name == "target"
+                        and (directory / "Cargo.toml").is_file()
+                        and not (directory / "Cargo.toml").is_symlink()
+                        and (
+                            git_ignored is None
+                            or relative in git_ignored[0]
+                            or not _git_has_tracked_files(root, relative)
                         )
-                    if stat.S_ISDIR(entry_stat.st_mode):
-                        continue
+                    )
+                    if (
+                        entry.name in _DISPOSABLE_OBSERVATION_DIRS
+                        or (git_ignored is not None and relative in git_ignored[0])
+                        or is_cargo_target
+                    ):
+                        entry_stat = (directory / entry.name).lstat()
+                        if (
+                            stat_is_link_or_reparse(entry_stat)
+                            or entry_stat.st_dev != device
+                        ):
+                            _fail(
+                                "path_unsafe",
+                                f"containment member is redirected: {relative}",
+                            )
+                        if stat.S_ISDIR(entry_stat.st_mode):
+                            continue
+                    elif git_ignored is not None and relative in git_ignored[1]:
+                        entry_stat = (directory / entry.name).lstat()
+                        if (
+                            stat_is_link_or_reparse(entry_stat)
+                            or entry_stat.st_dev != device
+                        ):
+                            _fail(
+                                "path_unsafe",
+                                f"containment member is redirected: {relative}",
+                            )
+                        if stat.S_ISREG(entry_stat.st_mode):
+                            continue
                 if selected(relative):
                     children.append(entry.name)
         for name in sorted(children):
@@ -210,11 +395,15 @@ def _capture(
             if stat.S_ISDIR(named.st_mode):
                 pending.append(path)
             elif stat.S_ISREG(named.st_mode) and named.st_nlink == 1:
-                retain = retains_content(relative)
-                file_limit = _MAX_FILE_BYTES if retain else _MAX_STREAM_FILE_BYTES
+                required = is_required_authority(relative)
+                retain = required or (
+                    named.st_size <= _MAX_FILE_BYTES
+                    and retained_bytes + named.st_size <= _MAX_TOTAL_BYTES
+                )
+                file_limit = _MAX_FILE_BYTES if required else _MAX_STREAM_FILE_BYTES
                 if (
                     named.st_size > file_limit
-                    or (retain and retained_bytes + named.st_size > _MAX_TOTAL_BYTES)
+                    or (required and authority_bytes + named.st_size > _MAX_TOTAL_BYTES)
                     or streamed_bytes + named.st_size > _MAX_STREAM_TOTAL_BYTES
                 ):
                     _fail("byte_limit", "containment observation exceeds byte limit")
@@ -291,13 +480,20 @@ def _capture(
                     os.close(fd)
                 streamed_bytes += read_bytes
                 if content is not None:
+                    if required:
+                        authority_bytes += read_bytes
                     retained_bytes += read_bytes
                     contents[relative] = content
-                record.update(
-                    size=read_bytes,
-                    identity="sha256:" + digest,
-                    authority_reviewed=authority_reviewed,
-                )
+                    record.update(
+                        size=read_bytes,
+                        identity="sha256:" + digest,
+                    )
+                else:
+                    record.update(
+                        size=read_bytes,
+                        identity="sha256:" + digest,
+                        authority_reviewed=authority_reviewed,
+                    )
             else:
                 _fail("path_unsafe", f"unsupported member topology: {relative}")
             observations[relative] = record
@@ -338,36 +534,9 @@ def _git_state(root: Path) -> dict[str, str] | None:
     # nested in a larger repository; absence of a local marker is not absence
     # of index authority. Refuse an unreadable/redirected marker, rather than
     # treating failed discovery as an unversioned project.
-    marker_found = False
-    original_device = _directory_device(root)
-    for ancestor in (root, *root.parents):
-        # The sanitized Git environment below uses its default mount boundary.
-        # An ancestor outside that discovery namespace cannot supply authority.
-        if _directory_device(ancestor) != original_device:
-            break
-        try:
-            marker = (ancestor / ".git").lstat()
-        except FileNotFoundError:
-            continue
-        if stat_is_link_or_reparse(marker) or not (
-            stat.S_ISREG(marker.st_mode) or stat.S_ISDIR(marker.st_mode)
-        ):
-            _fail("git_unavailable", "Git administration is redirected or unsafe")
-        marker_found = True
-        break
-    if not marker_found:
+    if not _has_safe_git_marker(root):
         return None
-    environment = {
-        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
-    }
-    environment.update(
-        GIT_CONFIG_GLOBAL=os.devnull,
-        GIT_CONFIG_NOSYSTEM="1",
-        GIT_OPTIONAL_LOCKS="0",
-        GIT_ALLOW_PROTOCOL="",
-        GIT_NO_LAZY_FETCH="1",
-        GIT_NO_REPLACE_OBJECTS="1",
-    )
+    environment = _git_environment()
     result = {}
     for label, arguments in (
         ("head", ["rev-parse", "--verify", "HEAD"]),
