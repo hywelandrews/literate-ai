@@ -104,9 +104,10 @@ For the version-aware product surface, read [current features and release postur
 For a playful, visual path through specifications and Component DAGs, open the
 [Literate AI labs](labs/README.md); every generated lab runs as one offline HTML file.
 
-A stakeholder-facing overview is also maintained separately. The 1.4.0 edition
-(which predates the 1.5.0 additions) was published in place and export-back
-verified against its checked-in presentation and narrative at these stable links:
+A stakeholder-facing overview is also maintained separately. The **1.5.1 edition**
+(covering `v1.5.0` and the `1.5.1` refresh train) was published in place and
+export-back verified against its checked-in presentation and narrative at these
+stable links:
 [slides](https://docs.google.com/presentation/d/1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE/edit?usp=drivesdk)
 and
 [narrative](https://docs.google.com/document/d/1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA/edit?usp=drivesdk).
@@ -114,9 +115,7 @@ The authoring package is
 [`docs/presentations/literate-ai-manager-overview/`](docs/presentations/literate-ai-manager-overview/).
 The [1.3.1 release briefing](docs/presentations/literate-ai-1.3.1-release-briefing/README.md)
 and [conference evolution deck](docs/presentations/literate-ai-evolution-conference/README.md)
-are historical presentations. A refreshed 1.5.x edition of the manager overview
-and conference collateral is tracked for 1.5.1 and will be linked once its source
-and rendered artifacts pass collateral review.
+remain historical presentations from the 1.3.1 conference archive.
 
 ## Adopt, then rebuild
 

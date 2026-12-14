@@ -1,6 +1,6 @@
 # QA ledger
 
-## 2026-12-14 1.5.1 containment, native-first adoption, atomic composition, and tiered-scale edition locally verified; Google Workspace publication pending
+## 2026-12-14 1.5.1 containment, native-first adoption, atomic composition, and tiered-scale edition published
 
 - Refreshed the Manager and Engineering Overview document pair (`deck-specification.md`,
   `narrative-specification.md`, `prompts/deck-authoring-prompt.md`, `build_deck.py`,
@@ -45,9 +45,22 @@
   `sha256:6434c595de10cecbcac39c55631550cd814d245d745d53bcb48f9ff4f84d6a9a`, confirming
   `can_edit`/`can_download`/`can_share` and `nvidia.com` domain reader + owner-only access
   on both stable resources (`1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE` v45 and
-  `1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA` v54). External Google Workspace in-place
-  publication and export-back verification remain pending explicit external-write
-  authorization.
+  `1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA` v54).
+- Following explicit external-write authorization, in-place publication from exact source
+  revision `b742c003d642a7dc32dc62e6ae01dbeb1abe3fcc` completed cleanly
+  (`complete: true`). Export-back matched 26 slides, 26 notes pages, and 73 narrative
+  headings:
+  - Presentation (`1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE`, remote version `48`):
+    `1562846` bytes, `sha256:e7a1b2e8d62265b035df4f5daec94b556de5e048e37e9dc1724cebd6cbb0437a`
+  - Narrative (`1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA`, remote version `57`, titled
+    `Literate-AI — Application Foundry Narrative (1.5.1 edition)`):
+    `25029` bytes, `sha256:4842f16c35b3918723f0d1d5943d0fcb279647c1e75da0cfffc042f5ec7a692b`
+  - Complete release-bound publication receipt identity:
+    `sha256:3b11a5e1b9657611bfdf3be249668bf1b72f6bad63d036eaaade172524e14c72`
+  - Post-publish read-only preflight identity:
+    `sha256:418301783e16f7e64086cab6db74c51fff6b64c5b354dc5b0cab72d8c898a798` (`ready: true`,
+    confirming `nvidia.com` domain reader with `allowFileDiscovery: false` + user owner
+    only on both resources).
 
 ## 2026-12-08 1.4.0 runtime-isolation, native-repair, and qualification-diagnostics edition published
 

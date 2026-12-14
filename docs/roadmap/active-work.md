@@ -1097,19 +1097,19 @@ for `1.3.1`, `1.4.0`, and `1.5.0`.
 - **Evidence:**
   - [ ] All six labs pass litai project validate, labs/scripts/verify_labs.py, labs/scripts/test_lab_sources.py, real-browser labs/scripts/test_labs_browser.cjs, and fresh installed 1.5.x wheel verification
 
-### [ ] COLLATERAL-151 — Refresh Manager and Engineering Overview document pair for 1.5.1
+### [x] COLLATERAL-151 — Refresh Manager and Engineering Overview document pair for 1.5.1
 
 - **Release target:** 1.5.1
 - **Priority:** P1
 - **Owner:** docs/presentations/literate-ai-manager-overview/ and literate.release.json collateral policy
 - **Direction:** Refresh the Manager and Engineering Overview presentation and companion narrative from the 1.4.0 edition to 1.5.1, pass visual and pair verification, publish in place to Google Workspace, and export-back verify.
-- **Conclusion:** Update docs/presentations/literate-ai-manager-overview/ to cover v1.5.0/1.5.1 capabilities (litai/ containment, native-first adoption, action DAG and LAN caches, native-child transactions, authored graph qualification, tiered CI, restored Windows Tier 3 gate), regenerate .pptx and .docx, complete rendered visual/pair verification, update literate.release.json opt_in_releases when gating 1.5.1, publish in place to the stable Google Workspace IDs, and verify export-back hashes.
+- **Conclusion:** Updated `docs/presentations/literate-ai-manager-overview/` to cover v1.5.0/1.5.1 capabilities (`litai/` containment, `litai project layout`, native-first adoption, atomic `native-child`, `litai project qualify`, Rust/Cargo & TypeScript npm SDK packages, canonicalized partial-clone lineage fetches with hunk-level 3-way merge, `litai worker align` + LAN cache, tiered CI with 28/28 Linux/macOS/Windows Tier 3 green, Python 3.11–3.15 wheel support, and labs 00–13), regenerated `.pptx` (`sha256:bb77bb578932392ea91f080843dbff20a3e4ae424b8e58f89210c433537da6eb`) and `.docx` (`sha256:e66b2d168dba997154add6bd7b585fa42a368c2d8cf147403d28ce8615680ba5`), opted `"1.5.1"` into `literate.release.json` `collateral[0].opt_in_releases`, published in place to the stable Google Workspace IDs from source revision `b742c003d642a7dc32dc62e6ae01dbeb1abe3fcc`, verified export-back structure/hashes and `nvidia.com` domain-reader + owner-only permissions, and updated `README.md`, `current-deliverables.md`, and `qa-ledger.md`.
 - **Depends on:** none
 - **Completion prerequisites:** none
 - **Implementation:**
-  - [ ] Update overview specifications and builders for 1.5.1; regenerate .pptx and .docx; add 1.5.1 to literate.release.json opt_in_releases when gating 1.5.1; publish in place to Google Workspace and update README.md links/status *(local 1.5.1 refresh, visual QA, 11/11 document-pair acceptance, `opt_in_releases` update, and read-only Google Workspace preflight completed on `feat/v151-collateral-refresh`; pending external Google Workspace publish + export-back verification)*
+  - [x] Update overview specifications and builders for 1.5.1; regenerate .pptx and .docx; add 1.5.1 to literate.release.json opt_in_releases when gating 1.5.1; publish in place to Google Workspace and update README.md links/status
 - **Evidence:**
-  - [ ] Regenerated .pptx and .docx pass visual and document-pair verification, Google Workspace in-place publication receipt passes preflight, and export-back verification matches checked-in artifacts *(local acceptance 11/11, rendered visual QA, and read-only preflight `sha256:6434c595de10...` passed; external publish + export-back verification pending explicit authorization)*
+  - [x] Regenerated `.pptx` and `.docx` pass visual QA and 11/11 document-pair acceptance (`_build/literate-ai-manager-overview/acceptance.json`: 26 slides, 26 notes, 73 headings, 0 escapes/overlaps); Google Workspace in-place publication receipt `sha256:3b11a5e1b9657611bfdf3be249668bf1b72f6bad63d036eaaade172524e14c72` (`complete: true`) updated Slides `1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE` (v48, export-back 26 slides / 26 notes, `sha256:e7a1b2e8d62265b035df4f5daec94b556de5e048e37e9dc1724cebd6cbb0437a`) and Docs `1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA` (v57, export-back 73 headings, `sha256:4842f16c35b3918723f0d1d5943d0fcb279647c1e75da0cfffc042f5ec7a692b`); post-publish preflight `sha256:418301783e16f7e64086cab6db74c51fff6b64c5b354dc5b0cab72d8c898a798` confirmed `ready: true` and `nvidia.com` domain reader + owner-only access.
 
 ### [ ] COURSE-REFRESH-151 — Refresh short onboarding courses 01 and 03 for 1.5.x containment and native-first adoption
 
