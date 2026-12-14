@@ -5,12 +5,10 @@ linked roadmap documents. Follow `skills/agent/record-user-directed-work/SKILL.m
 before implementing substantive user direction. Check an item only when its evidence is
 recorded; Git preserves prior states.
 
-**Current development posture:** `1.4.0` converges on `release/1.4.x` (latest published
-release: `1.3.1`), while `1.5.0` release-velocity and pruning work runs in parallel
-under [VELOCITY-001](#x-velocity-001-bound-release-cycles-through-tiered-on-demand-qualification-upstream-pruning-and-subtraction-hygiene)
-and [1.5.0 velocity and pruning plan](1.5-velocity-and-pruning.md).
-[`release-goals.json`](release-goals.json) remains the canonical release-goal manifest
-for `1.3.1`, `1.4.0`, and `1.5.0`.
+**Current development posture:** `1.5.0` is published on `release/1.5.x` (preparing
+`1.5.1`), and `main` develops `1.6.0` (with deferred post-1.5.0 backlog and platform
+work tracked below). [`release-goals.json`](release-goals.json) remains the canonical
+release-goal manifest across release lines.
 
 **Historical archives (`docs/history/roadmap/`):**
 - [Completed 1.3.1 / 1.4.0 / 1.5.0 manifest evidence](../history/roadmap/completed-1.3-1.4-manifest-evidence.md)
