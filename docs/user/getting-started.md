@@ -18,7 +18,7 @@ Prefer to watch first? The 12:04 animated onboarding film produced for 1.3.1,
 [using machines you already have](../courses/02-use-your-existing-machines/02-use-your-existing-machines.mp4)
 and
 [adopting an existing project](../courses/03-adopt-an-existing-project/03-adopt-an-existing-project.mp4)
-*(historical CLI note: recorded before `v1.5.0` made `litai onboard adopt` default to in-place native adoption under `litai/`; pass `--profile convert` for the relocating conversion workflow shown in that lesson)*.
+*(lessons 01 and 03 are refreshed for `v1.5.1`: `litai/` containment via `litai onboard create`, Python 3.11–3.15 wheels, native-first `litai onboard adopt` with `locks.state: not-applicable`, explicit `--profile convert`, and `litai project layout` migration)*.
 Each has SRT and WebVTT captions.
 
 ## The five-minute mental model

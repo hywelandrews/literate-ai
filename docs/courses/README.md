@@ -5,11 +5,13 @@
 **[Watch or download: Eight Hours to Make Coffee.](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/eight-hours-to-make-coffee.mp4)**
 
 This film was produced for 1.3.1 and remains available as that release's
-historical onboarding archive. For current `v1.5.0` commands, use the
-[getting-started guide](../user/getting-started.md) and
-[version-aware feature map](../user/current-features.md). Short-lesson refreshes
-for `1.5.x` (`litai/` containment and native-first `litai onboard adopt`) are
-tracked under `COURSE-REFRESH-151`.
+historical onboarding archive. For current `v1.5.1` commands, use the
+[getting-started guide](../user/getting-started.md),
+[version-aware feature map](../user/current-features.md), and the refreshed
+short onboarding lessons below (`01-greenfield-first-project` and
+`03-adopt-an-existing-project`, updated under `COURSE-REFRESH-151` for `litai/`
+containment, native-first `litai onboard adopt`, explicit `--profile convert`,
+and `litai project layout` migration).
 
 Sam, a skeptical C++/Make engineer, defends an eight-hour CI loop while LitAI moves
 useful feedback earlier without weakening required CI, independent review, native
@@ -38,13 +40,19 @@ bound to the published replacement's exact media hashes.
 
 The superseded 1.2 film, [Settle the Argument. Before CI.](https://github.com/jordanhubbard/literate-ai/raw/v1.2.0/media/courses/sam-meets-literate-ai/video/sam-meets-literate-ai-settle-the-argument.mp4), remains available with its [chapter timestamps](play/CHAPTERS.md).
 
-The cuts below are superseded creative drafts, not the recommended viewing path.
+The earlier creative drafts above are superseded by the 1.3.1 continuous film.
 The [creative brief](creative-brief.md) and [accepted audition package](preview/README.md)
 record how the project-owned story evolved without prescribing a cast to children.
 
+## Short onboarding lessons (v1.5.1 refreshed: 01 and 03)
+
 Three short lessons pair LitAI, a female guide, with Sam, a skeptical C++/Make
 engineer. Each includes two-voice narration, embedded English subtitles, and
-downloadable SRT/WebVTT captions.
+downloadable SRT/WebVTT captions. Lessons `01-greenfield-first-project` and
+`03-adopt-an-existing-project` are refreshed for `v1.5.1` (`litai/` containment,
+`litai onboard create`, Python 3.11–3.15 binary wheels, native-first
+`litai onboard adopt` with `locks.state: not-applicable`, explicit
+`--profile convert`, and `litai project layout` migration).
 The original [character artwork prompts](assets/PROMPTS.md) are retained with
 the owned PNG assets: [LitAI](assets/litai-guide.png) and [Sam](assets/sam-engineer.png).
 

@@ -2,6 +2,7 @@
   "schema": "literate-ai/video-course@1",
   "id": "01-greenfield-first-project",
   "title": "Your first greenfield project",
+  "audio_bitrate_kbps": 64,
   "speakers": {
     "litai": {
       "name": "LitAI",
@@ -22,7 +23,7 @@
     {
       "title": "The outcome",
       "points": [
-        "Create a project from reviewed intent",
+        "Create a contained litai/ project from intent",
         "Generate, test, and run a real starter app",
         "Real session excerpts; edited transcript replay"
       ],
@@ -34,7 +35,7 @@
         },
         {
           "speaker": "litai",
-          "text": "In this course, we create a new Literate AI project and prove that its starter application runs. The specification is durable authority; generated source is disposable output. These are edited transcript replays of real sessions, not raw screen recordings. Remote-worker steps are a walkthrough."
+          "text": "In this course, we create a new Literate AI project under default litai/ containment and prove that its starter application runs. The specification is durable authority; generated source is disposable output. These are edited transcript replays of real sessions, not raw screen recordings. Remote-worker steps are a walkthrough."
         }
       ]
     },
@@ -60,37 +61,38 @@
     {
       "title": "Preflight",
       "points": [
-        "Python 3.11+, Git, authenticated coding CLI",
+        "Python 3.11-3.15 binary wheels, Git, coding CLI",
         "Install a published wheel in a virtual environment",
         "Doctor checks the host before project work"
       ],
       "terminal": [
         "$ python3 -m venv .venv",
         "$ . .venv/bin/activate",
+        "$ python -m pip install literate_ai-1.5.1-py3-none-any.whl",
         "$ litai doctor"
       ],
       "dialogue": [
         {
           "speaker": "litai",
-          "text": "Start with Python, Git, and an authenticated coding CLI. Install a published Literate AI wheel in a virtual environment, then run litai doctor. Resolve reported blockers before requesting generation."
+          "text": "Start with Python 3.11 through 3.15, where published binary wheels cover every pinned runtime dependency out of the box, plus Git and an authenticated coding CLI. Install the published Literate AI wheel in a virtual environment, then run litai doctor. Resolve reported blockers before requesting generation."
         }
       ]
     },
     {
       "title": "Inspect the create plan",
       "points": [
-        "Read-only first: inspect project type and Flavors",
+        "Read-only first: inspect type, Flavors, litai/ layout",
         "Choose a fresh path and meaningful project ID"
       ],
       "terminal": [
         "$ litai onboard create my-project \\",
         "    --type application --project-id my-project",
-        "ok: true  |  writes: false"
+        "ok: true  |  writes: false  |  framework: litai/"
       ],
       "dialogue": [
         {
           "speaker": "litai",
-          "text": "The first onboard create command is read-only. Review its proposed project type, target Flavors, blockers, and plan identity. No project tree is written yet."
+          "text": "The first onboard create command is read-only. Review its proposed project type, target Flavors, default litai/ containment, blockers, and plan identity. No project tree is written yet."
         }
       ]
     },
@@ -98,7 +100,8 @@
       "title": "Apply what you reviewed",
       "points": [
         "Acknowledgement makes the mutation explicit",
-        "Recheck plan identity if the inputs may change"
+        "Framework files live under litai/; root stays clean",
+        "Pass --expect-plan to fail closed if inputs change"
       ],
       "terminal": [
         "$ litai onboard create my-project \\",
@@ -108,26 +111,27 @@
       "dialogue": [
         {
           "speaker": "litai",
-          "text": "Apply the reviewed plan with explicit acknowledgement. For automation or a long pause between planning and applying, use the printed plan identity to fail closed if the plan has changed."
+          "text": "Apply the reviewed plan with explicit acknowledgement. New derived projects place their framework authority under the litai directory by default so the repository root stays clean. For automation or a pause between planning and applying, pass expect-plan with the printed plan identity to fail closed if the plan has changed."
         }
       ]
     },
     {
       "title": "Inspect the new tree",
       "points": [
-        "PROJECT.md defines project goals",
-        "SKILL.md onboards coding agents",
-        "The starter Component is executable"
+        "litai/literate.project.json holds project policy",
+        "litai/SKILL.md and litai/docs/ guide agents and team",
+        "litai/samples/hello-component is executable"
       ],
       "terminal": [
         "$ cd my-project",
         "$ litai status",
-        "$ litai project validate"
+        "$ litai project validate",
+        "# locks: current (1)  |  authority: litai/"
       ],
       "dialogue": [
         {
           "speaker": "litai",
-          "text": "The scaffold contains project goals, agent onboarding, catalog entries, and an executable hello Component. Status shows the next step; project validate checks authored structure without claiming that an application has been built."
+          "text": "Inside the new repository, framework authority lives under litai/. You get litai/literate.project.json for project policy, litai/SKILL.md for agent onboarding, litai/docs/ for project documentation, and an executable starter under litai/samples/hello-component. Status reports current locks and the next step; project validate checks authored structure without claiming that an application has been built."
         }
       ]
     },
@@ -139,12 +143,12 @@
       ],
       "terminal": [
         "$ litai lock --check",
-        "$ litai plan samples/hello-component"
+        "$ litai plan litai/samples/hello-component"
       ],
       "dialogue": [
         {
           "speaker": "litai",
-          "text": "A lock binds the exact specification and selected Flavors. Planning exposes the recipe before a coding agent generates source. If either check fails, fix the authored inputs rather than bypassing the gate."
+          "text": "A lock binds the exact specification and selected Flavors. Planning litai/samples/hello-component exposes the recipe before a coding agent generates source. If either check fails, fix the authored inputs rather than bypassing the gate."
         }
       ]
     },
@@ -155,7 +159,7 @@
         "Host execution requires explicit acknowledgement"
       ],
       "terminal": [
-        "$ litai rebuild samples/hello-component \\",
+        "$ litai rebuild litai/samples/hello-component \\",
         "    --project . --allow-host-execution \\",
         "    --update-receipt"
       ],
@@ -245,7 +249,7 @@
       ],
       "terminal": [
         "$ litai verify",
-        "$ litai package build samples/hello-component \\",
+        "$ litai package build litai/samples/hello-component \\",
         "    --target host --allow-host-execution"
       ],
       "dialogue": [
@@ -262,7 +266,7 @@
     {
       "title": "Your next change",
       "points": [
-        "Edit observable requirements in the Component",
+        "Edit observable requirements under litai/components/",
         "Re-lock, plan, rebuild, and verify",
         "Do not hand-edit generated source as authority"
       ],
@@ -270,7 +274,7 @@
       "dialogue": [
         {
           "speaker": "litai",
-          "text": "For the next feature, change the Component specification and repeat the evidence loop. Avoid treating generated source as the durable design. The project becomes easier to review because intent, target choices, and proof stay separate."
+          "text": "For the next feature, change the Component specification under litai/ and repeat the evidence loop. Avoid treating generated source as the durable design. The project becomes easier to review because intent, target choices, and proof stay separate."
         }
       ]
     },
@@ -283,8 +287,14 @@
       ],
       "terminal": [],
       "dialogue": [
-        {"speaker": "sam", "text": "If Agentis can organize the work, why do I need all these extra gates?"},
-        {"speaker": "litai", "text": "Because organizing a task is not proof that its product is correct. This is the division of responsibility we want with Agentis: it coordinates work, while I keep specifications, exact build inputs, tests, packaging, and release evidence explicit. You have spent years on the code and too little thought on what actually ships. These gates make that missing work visible. This course proves the local harness; it does not claim an Agentis deployment."}
+        {
+          "speaker": "sam",
+          "text": "If Agentis can organize the work, why do I need all these extra gates?"
+        },
+        {
+          "speaker": "litai",
+          "text": "Because organizing a task is not proof that its product is correct. This is the division of responsibility we want with Agentis: it coordinates work, while I keep specifications, exact build inputs, tests, packaging, and release evidence explicit. You have spent years on the code and too little thought on what actually ships. These gates make that missing work visible. This course proves the local harness; it does not claim an Agentis deployment."
+        }
       ]
     }
   ]

@@ -286,3 +286,20 @@ class MeasuredBuildTests(unittest.TestCase):
         with self.assertRaises(VideoError) as raised:
             self.build_replacing_second_clip(short)
         self.assertEqual(raised.exception.code, MEDIA_DURATION)
+
+    def test_concat_clip_span_accounts_for_bounded_audio_overhang(self):
+        overhang = self.root / "overhang.mp4"
+        # Audio slightly outlasts video (like AAC 1024-sample framing past 24fps).
+        _film(overhang, video_seconds=1.0, audio_seconds=1.04)
+        clip_duration = video_courses._measure_clip(overhang, 1.0)
+        span = video_courses._concat_clip_span(overhang, clip_duration)
+        self.assertGreater(span, clip_duration)
+        self.assertLessEqual(span - clip_duration, video_courses._CLIP_TOLERANCE)
+        # Out-of-tolerance or invalid container durations are never trusted.
+        with patch.object(
+            video_courses, "_probe", return_value={"format": {"duration": "99.0"}}
+        ):
+            self.assertEqual(
+                video_courses._concat_clip_span(overhang, clip_duration), clip_duration
+            )
+

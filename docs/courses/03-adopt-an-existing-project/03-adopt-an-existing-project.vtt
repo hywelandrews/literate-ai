@@ -1,144 +1,179 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:04.134
-Sam: You're going to rewrite a popular C plus plus library
+00:00:00.000 --> 00:00:04.250
+Sam: You're going to move my whole C plus plus repo and rewrite it
 automatically?
 
-00:00:04.292 --> 00:00:07.819
-LitAI: This course shows phased adoption of an existing repository.
+00:00:04.417 --> 00:00:04.830
+LitAI: No.
 
-00:00:07.969 --> 00:00:14.831
-LitAI: The goal is useful evidence now, with no fiction that old
-source instantly becomes specification-led or safe to discard.
+00:00:05.000 --> 00:00:14.146
+LitAI: In Literate AI 1.5, default adoption preserves your existing
+source, build tools, and CI right where they are inside a minimal
+litai/ profile.
 
-00:00:14.981 --> 00:00:19.728
+00:00:14.296 --> 00:00:19.336
+LitAI: When you want retained-harness conversion instead, opt in
+explicitly with profile convert.
+
+00:00:19.504 --> 00:00:24.077
 LitAI: These are edited transcript replays of real sessions, not raw
 screen recordings.
 
-00:00:19.898 --> 00:00:22.030
-LitAI: Remote-worker steps are a walkthrough.
+00:00:24.227 --> 00:00:27.819
+Sam: I already have Make, CMake, and GitHub Actions.
 
-00:00:22.190 --> 00:00:27.244
-LitAI: Before converting, preserve a recovery point and identify any
-sensitive material.
+00:00:27.977 --> 00:00:29.836
+Sam: What does default adopt touch?
 
-00:00:27.398 --> 00:00:34.979
-LitAI: Conversion is a real repository mutation, so inspect the plan
-first and authorize the apply only after reviewing its effects.
+00:00:29.986 --> 00:00:33.706
+LitAI: Nothing on the first call, and only litai/ after you
+acknowledge it.
 
-00:00:35.148 --> 00:00:37.579
-Sam: I already have a Makefile and CMake.
+00:00:33.861 --> 00:00:37.920
+LitAI: Read-only onboard adopt defaults to native-project-bootstrap@1.
 
-00:00:37.731 --> 00:00:39.069
-Sam: What will you discover?
+00:00:38.070 --> 00:00:46.937
+LitAI: It prints the exact plan identity and lists any external files
+before writing anything, defaulting to none unless you explicitly opt
+into a provider delegate.
 
-00:00:39.231 --> 00:00:49.027
-LitAI: Our actual demo uses TinyXML2, a public C plus plus XML parser,
-pinned at Git commit 8224e427.
+00:00:47.087 --> 00:00:50.346
+LitAI: Apply the reviewed plan with acknowledgement and expect-plan.
 
-00:00:49.190 --> 00:00:56.116
-LitAI: Read-only adopt detected C plus plus, Python, CMake, CTest, and
-no catalog gaps.
+00:00:50.504 --> 00:00:56.963
+LitAI: Your source files, Makefile, and CI stay untouched while
+framework metadata lives cleanly under litai/.
 
-00:00:56.273 --> 00:00:59.509
-LitAI: It also proposed the source moves before writing anything.
+00:00:57.129 --> 00:01:07.527
+LitAI: Running litai status confirms stage original, original-source
+release authority, and locks state not-applicable, because a native
+profile has no generated Component locks yet.
 
-00:00:59.659 --> 00:01:03.894
-LitAI: After acknowledgement, the harness wraps the tree and records
-what it preserved.
+00:01:07.677 --> 00:01:12.998
+LitAI: Validate structure with litai project validate, or revert
+cleanly with litai onboard remove.
 
-00:01:04.044 --> 00:01:05.623
-LitAI: The first stage is wrapped.
+00:01:13.148 --> 00:01:15.658
+Sam: When would I actually pass profile convert?
 
-00:01:05.794 --> 00:01:11.642
-LitAI: Original source remains release authority; the new
-specification surface is not yet a replacement.
+00:01:15.815 --> 00:01:21.061
+LitAI: Choose profile convert only when you explicitly want the
+generation and retained-harness profile.
 
-00:01:11.794 --> 00:01:18.853
+00:01:21.211 --> 00:01:36.254
+LitAI: Our TinyXML2 demo at Git commit 8224e427 used conversion: read-
+only planning detected C plus plus, Python, CMake, CTest, and no
+catalog gaps before proposing source moves.
+
+00:01:36.419 --> 00:01:41.489
+LitAI: After acknowledgement, it enters stage wrapped while original
+source remains release authority.
+
+00:01:41.639 --> 00:01:48.524
 LitAI: The conversion harness actually ran TinyXML2's existing CMake
 build and CTest command in disposable custody.
 
-00:01:19.003 --> 00:01:23.415
+00:01:48.681 --> 00:01:52.919
 LitAI: The library and xmltest built, and CTest reported one passing
 test.
 
-00:01:23.565 --> 00:01:27.371
+00:01:53.069 --> 00:01:56.701
 LitAI: This preserves a concrete baseline, not just a diagram.
 
-00:01:27.523 --> 00:01:28.963
+00:01:56.861 --> 00:01:58.126
 Sam: CTest passed.
 
-00:01:29.113 --> 00:01:31.089
+00:01:58.277 --> 00:02:00.079
 Sam: Why won't you mark it retained?
 
-00:01:31.239 --> 00:01:38.039
+00:02:00.236 --> 00:02:06.861
 LitAI: Our first retained run failed even though CTest passed: the old
 parser did not recognize the newer all-passed summary.
 
-00:01:38.198 --> 00:01:44.086
+00:02:07.027 --> 00:02:12.742
 LitAI: We fixed the framework adapter and tested both summary formats,
 including zero and unknown counts.
 
-00:01:44.239 --> 00:01:48.756
+00:02:12.902 --> 00:02:17.245
 LitAI: The real TinyXML2 rerun now produces an exact one-test receipt.
 
-00:01:48.906 --> 00:01:51.206
+00:02:17.402 --> 00:02:19.528
 Sam: Couldn't you just ignore that counting error?
 
-00:01:51.364 --> 00:01:53.410
+00:02:19.694 --> 00:02:21.566
 LitAI: We did not ignore the counting error.
 
-00:01:53.573 --> 00:02:03.101
+00:02:21.736 --> 00:02:31.090
 LitAI: After fixing it, we reran the actual CMake and CTest harness,
 published its finalized receipt, and advanced TinyXML2 from wrapped to
 retained.
 
-00:02:03.251 --> 00:02:05.756
+00:02:31.240 --> 00:02:33.570
 LitAI: Original source remains release authority.
 
-00:02:05.918 --> 00:02:10.645
+00:02:33.740 --> 00:02:38.293
 LitAI: We have not claimed drafted, qualified, or specification-led
 shipping.
 
-00:02:10.795 --> 00:02:17.199
+00:02:38.448 --> 00:02:43.153
+Sam: What if I already created or converted a project before litai/
+containment existed?
+
+00:02:43.323 --> 00:02:46.300
+LitAI: Older root-placed managed repositories stay readable.
+
+00:02:46.450 --> 00:02:56.481
+LitAI: To move their framework files into litai/, run read-only litai
+project layout plan with the migration flag, review every proposed
+move, and apply with the plan identity and
+
+00:02:56.631 --> 00:02:57.475
+LitAI: acknowledgement.
+
+00:02:57.631 --> 00:03:04.543
+LitAI: Migration is transactional with explicit recovery, and litai
+update can pre-flight and roll it back atomically on failure.
+
+00:03:04.693 --> 00:03:10.923
 LitAI: Next, derive candidate specifications from the existing source,
 then review them as product intent.
 
-00:02:17.349 --> 00:02:19.437
+00:03:11.073 --> 00:03:12.987
 LitAI: This is a draft, not proof.
 
-00:02:19.599 --> 00:02:25.420
+00:03:13.157 --> 00:03:18.803
 LitAI: Move one Component boundary at a time and keep the original
 implementation available for parity checks.
 
-00:02:25.570 --> 00:02:30.049
+00:03:18.953 --> 00:03:23.246
 LitAI: Qualification compares clean regenerations against the retained
 baseline.
 
-00:02:30.199 --> 00:02:33.806
+00:03:23.412 --> 00:03:26.844
 LitAI: Historical clean runs alone do not transfer release authority.
 
-00:02:33.956 --> 00:02:40.288
+00:03:26.995 --> 00:03:33.153
 LitAI: Only current, trusted lifecycle evidence bound to the exact
 lock can authorize specification authority.
 
-00:02:40.456 --> 00:02:49.895
-LitAI: The first benefits arrive before any rewrite: a visible
-baseline, explicit catalog gaps, and a precise explanation when test
-evidence is incomplete.
+00:03:33.303 --> 00:03:40.213
+LitAI: With native-first adoption, you gain contained project policy
+and agent guidance immediately without touching your build system.
 
-00:02:50.045 --> 00:02:55.479
-LitAI: Teams can review intent and agent changes without losing the
-ability to run the old application.
+00:03:40.363 --> 00:03:50.856
+LitAI: If you later opt into profile convert, you get a visible
+baseline, explicit catalog gaps, and precise test evidence without
+losing the ability to run the old application.
 
-00:02:55.629 --> 00:02:59.100
+00:03:51.006 --> 00:03:54.292
 Sam: So when do I actually get to ship from the specification?
 
-00:02:59.254 --> 00:03:05.044
+00:03:54.442 --> 00:04:00.058
 LitAI: Adoption is not an automatic source-to-specification rewrite,
 nor a promise of instant speedups.
 
-00:03:05.212 --> 00:03:13.862
+00:04:00.208 --> 00:04:08.683
 LitAI: The pragmatic path is to retain working behavior, build
 evidence one boundary at a time, and promote authority only when the
 independent gates pass.

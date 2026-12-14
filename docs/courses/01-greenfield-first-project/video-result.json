@@ -1,21 +1,22 @@
 {
   "schema": "literate-ai/video-course-result@1",
   "course_id": "01-greenfield-first-project",
-  "source_identity": "4b22e0556a74c565cfff3e25262af00f366083aa3ffc5ba3c0fb06a334145a1e",
-  "renderer_sha256": "2829e12b4d5694b97858fee6dcbd61bf2974cf84c21c56b7721c0b5168bdeebf",
+  "source_identity": "407a11f6094827ba61d0b9948bf6dbf2a6a8e008135300a1ffaee383adc5339d",
+  "renderer_sha256": "6df00740f1ca5633abe06631ca6598b2a2d1c4240d702ac06da0c90677922a5e",
   "font_sha256": "525979822591a3447cfc49d943d6f7683508e25543407871c0ed8fed05fd2bd9",
   "narration_backend": "say",
-  "duration_seconds": 268.19987,
-  "caption_count": 59,
+  "duration_seconds": 289.207601,
+  "caption_count": 62,
+  "embed_subtitles": true,
   "publication_authorized": false,
   "artifacts": {
-    "01-greenfield-first-project.mp4": "a86c87d6ccc66b09ce68f58c4456886c5c3cbaeb605560c313b86c33edbd2dd3",
-    "01-greenfield-first-project.srt": "3569094fe337a4eaec7a219e67939b5c77c28154b85d1dc656bc7bf0cbc60131",
-    "01-greenfield-first-project.vtt": "99e4fac7fb437fe634f5392498dab9b1d287f849a8964b3f34192e9b6627b4ef"
+    "01-greenfield-first-project.mp4": "4ee421ce3d3c5f8a07e144bd837d13ac05eedca00c746bc77d9512ef3b658ea6",
+    "01-greenfield-first-project.srt": "f3bc8ecb8747046db5b78aa91a157f955a884a20d7c1a8193f67956f92ee6ef9",
+    "01-greenfield-first-project.vtt": "d5f71f2805b4ae8301edc886343aca6c179108fe403ded77a6fd259c3c42e608"
   },
   "tools": {
-    "ffmpeg": "ffmpeg version 9.0.1 Copyright (c) 2000-2026 the FFmpeg developers",
-    "ffprobe": "ffprobe version 9.0.1 Copyright (c) 2007-2026 the FFmpeg developers",
-    "magick": "Version: ImageMagick 7.1.2-31 Q16-HDRI aarch64 8309dc92a:20260903 https://imagemagick.org"
+    "ffmpeg": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "ffprobe": "ffprobe version 9.1 Copyright (c) 2007-2026 the FFmpeg developers",
+    "magick": "Version: ImageMagick 7.1.2-36 Q16-HDRI aarch64 983df25e4:20261116 https://imagemagick.org"
   }
 }
