@@ -269,6 +269,7 @@ def _capture(
     *,
     selected_scopes: tuple[str, ...] | None = None,
     skip_gitignored: bool | None = None,
+    stream_scopes: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, dict[str, Any]], dict[str, bytes]]:
     """Bound a no-follow observation, including unknown and special members."""
     if selected_scopes is not None:
@@ -283,13 +284,25 @@ def _capture(
             for scope in selected_scopes
         )
 
-    def is_required_authority(relative: str) -> bool:
-        return (
-            selected_scopes is not None
-            or relative in {"literate.project.json", "litai/literate.project.json"}
-            or relative in {CatalogImportsFile.PATH, "litai/" + CatalogImportsFile.PATH}
-            or relative.startswith((".literate/", "litai/.literate/"))
+    def in_stream_scope(relative: str) -> bool:
+        return bool(stream_scopes) and any(
+            relative == scope or relative.startswith(scope + "/")
+            for scope in stream_scopes
         )
+
+    def is_required_authority(relative: str) -> bool:
+        if relative in {"literate.project.json", "litai/literate.project.json"}:
+            return True
+        for meta_prefix in (".literate/", "litai/.literate/"):
+            if relative.startswith(meta_prefix):
+                # Direct top-level producer records under `.literate/<record>` are
+                # required authority (bounded by `_MAX_FILE_BYTES` and
+                # `_MAX_TOTAL_BYTES`). Nested historical archive trees such as
+                # `.literate/retained-scope-refresh/` or `.literate/pilots/` are
+                # observed via O(1)-memory streaming SHA-256 without counting
+                # against the 64 MiB in-memory authority budget.
+                return "/" not in relative[len(meta_prefix) :]
+        return selected_scopes is not None and not in_stream_scope(relative)
 
     entry_limit = (
         _MAX_ENTRIES if selected_scopes is not None else _MAX_OBSERVATION_ENTRIES
@@ -641,7 +654,12 @@ def observe_project_layout(start: Path) -> ProjectLayoutObservation:
 
     def capture():
         if curated_scopes is not None:
-            return _capture(root, selected_scopes=curated_scopes, skip_gitignored=True)
+            return _capture(
+                root,
+                selected_scopes=curated_scopes,
+                skip_gitignored=True,
+                stream_scopes=protected_application,
+            )
         nodes, data = _capture(context.framework_root)
         return (
             {prefix + path: value for path, value in nodes.items()},

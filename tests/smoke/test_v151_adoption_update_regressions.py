@@ -899,5 +899,661 @@ class RepositoryLineageCacheAndPartialCloneTests(unittest.TestCase):
             self.assertEqual(catalog.files[0].content, b"# Fallback Flavor\n")
 
 
+class Bug9NestedMetadataArchiveByteLimitTests(unittest.TestCase):
+    """Bug 9: nested .literate archives stream without hitting the 64 MiB cap."""
+
+    def test_nested_literate_archives_do_not_trip_authority_byte_limit(self) -> None:
+        from literate_ai.adapters import project_layout_planning as plp
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "project"
+            initialize_root(root, layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE)
+
+            # Nested historical archive under `.literate/retained-scope-refresh/`
+            # totaling more than the patched authority cap (simulating RemoteDesktop's
+            # 81 MiB of retained-scope-refresh snapshots without writing 81 MiB in CI).
+            archive_dir = root / ".literate" / "retained-scope-refresh"
+            archive_dir.mkdir(parents=True)
+            chunk = b'{"snapshot": "' + b"a" * 600_000 + b'"}\n'
+            for idx in range(5):
+                (archive_dir / f"snap_{idx:02d}.json").write_bytes(chunk)
+
+            # Tracked application assets also exceeding the patched cap
+            assets = root / "captures"
+            assets.mkdir()
+            for idx in range(4):
+                (assets / f"frame_{idx}.bin").write_bytes(b"Z" * 600_000)
+
+            cap = 2 * 1024 * 1024
+            with patch.object(plp, "_MAX_TOTAL_BYTES", cap):
+                report = plan_project_layout(root)
+
+            members = {m["path"]: m for m in report["members"]}
+            self.assertIn(".literate/retained-scope-refresh/snap_00.json", members)
+            self.assertEqual(
+                members[".literate/retained-scope-refresh/snap_00.json"]["size"],
+                len(chunk),
+            )
+            self.assertIn("captures/frame_0.bin", members)
+
+            # Direct top-level producer records exceeding the cap STILL fail closed.
+            (root / ".literate" / "direct-huge-record.json").write_bytes(
+                b"{" + b" " * (cap + 64 * 1024) + b"}"
+            )
+            with (
+                patch.object(plp, "_MAX_TOTAL_BYTES", cap),
+                self.assertRaises(ProjectLayoutPlanError) as raised,
+            ):
+                plan_project_layout(root)
+            self.assertEqual(raised.exception.code, "project.layout.byte_limit")
+
+    def test_contained_curated_scope_streams_nested_archives_and_retained_source(
+        self,
+    ) -> None:
+        from literate_ai.adapters import project_layout_planning as plp
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "project"
+            initialize_root(root, layout=ScaffoldLayout.DERIVED_CONTAINED)
+
+            archive_dir = root / "litai" / ".literate" / "retained-scope-refresh"
+            archive_dir.mkdir(parents=True)
+            for idx in range(5):
+                (archive_dir / f"snap_{idx:02d}.json").write_bytes(
+                    b'{"snapshot": "' + b"b" * 600_000 + b'"}\n'
+                )
+
+            with patch.object(plp, "_MAX_TOTAL_BYTES", 2 * 1024 * 1024):
+                report = plan_project_layout(root)
+
+            members = {m["path"]: m for m in report["members"]}
+            self.assertIn(
+                "litai/.literate/retained-scope-refresh/snap_00.json", members
+            )
+
+
+class Bug10LegacyUpgradeBootstrapReachabilityTests(unittest.TestCase):
+    """Bug 10: legacy 1.2.x -> 1.5.x upgrade with --apply --adopt-added."""
+
+    def _make_legacy_v120_repo(self, root: Path, *, customize_onboarding: bool) -> None:
+        import base64
+        import hashlib
+
+        from literate_ai.adapters.project_initialization import (
+            FilesystemProjectInitializationAdapter,
+            discover_installed_initialization_origin,
+        )
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+
+        installed_origin = discover_installed_initialization_origin()
+        FilesystemProjectInitializationAdapter(
+            standard_binding_provider=lambda: None,
+            initialization_origin_provider=lambda: installed_origin,
+        ).initialize(
+            root,
+            source_intelligence_provider="none",
+            empty=True,
+            layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+        )
+        # Simulate an older 1.2.0 repo where docs/user/bootstrap.md did not yet exist
+        # and SKILL.md + docs/README.md did not yet link bootstrap.md.
+        bootstrap = root / "docs" / "user" / "bootstrap.md"
+        if bootstrap.exists():
+            bootstrap.unlink()
+
+        old_skill_v120 = (
+            b"---\n"
+            b"name: literate-ai\n"
+            b"description: Legacy 1.2.0 onboarding skill.\n"
+            b"metadata:\n"
+            b"  author: Test\n"
+            b"---\n\n"
+            b"# Literate AI\n\n"
+            b"Start with the [project guide](docs/README.md).\n"
+            b"Follow `skills/agent/SKILL.md` for agent skills.\n"
+        )
+        old_readme_v120 = (
+            b"# Project guide\n\n"
+            b"Start with [getting started](user/getting-started.md).\n"
+            b"See [active work](roadmap/active-work.md).\n"
+            b"See [framework flow](user/framework-flow.md), "
+            b"[project map](user/project-layout.md), "
+            b"[specifications](user/specifications.md), "
+            b"[models](user/models-and-generation.md), "
+            b"[test matrix](user/test-matrix.md), "
+            b"[security](user/security.md), "
+            b"[skill boundaries](architecture/skills.md), "
+            b"[learning loop](architecture/authority-learning-loop.md), "
+            b"[mission map](architecture/mission-specification-composition.md), "
+            b"and [traceability](architecture/design-traceability.md).\n"
+        )
+
+        if customize_onboarding:
+            # Genuinely diverge BOTH SKILL.md and docs/README.md from their 1.2.0 base
+            # in overlapping lines so both classify as CONFLICT against 1.5.x.
+            (root / "SKILL.md").write_bytes(
+                old_skill_v120.replace(
+                    b"# Literate AI\n\n",
+                    b"# Custom Project Onboarding\n\nCustom local rules.\n\n",
+                )
+            )
+            (root / "docs" / "README.md").write_bytes(
+                old_readme_v120.replace(
+                    b"# Project guide\n\n",
+                    b"# Custom Product Guide\n\nLocal architecture notes.\n\n",
+                )
+            )
+        else:
+            (root / "SKILL.md").write_bytes(old_skill_v120)
+            (root / "docs" / "README.md").write_bytes(old_readme_v120)
+
+        # Remove docs/user/bootstrap.md from initialization-baseline.json and record
+        # older 1.0.0 digests there, while `.literate/update-bases.json` records the
+        # 1.2.0 framework bases (matching a repo previously updated from 1.0 -> 1.2).
+        baseline_path = root / ".literate" / "initialization-baseline.json"
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        baseline["files"] = [
+            row
+            for row in baseline["files"]
+            if row["path"] != "docs/user/bootstrap.md"
+        ]
+        for row in baseline["files"]:
+            if row["path"] in {"SKILL.md", "docs/README.md"}:
+                row["identity"]["digest"] = "1" * 64
+        baseline_path.write_text(
+            json.dumps(baseline, indent=2) + "\n", encoding="utf-8"
+        )
+
+        skill_uri = "sha256:" + hashlib.sha256(old_skill_v120).hexdigest()
+        readme_uri = "sha256:" + hashlib.sha256(old_readme_v120).hexdigest()
+        bases_payload = {
+            "schema": "literate-ai/update-bases@1",
+            "framework": {
+                "SKILL.md": skill_uri,
+                "docs/README.md": readme_uri,
+            },
+            "catalog": {},
+            "sources": {},
+            "blobs": (
+                {}
+                if customize_onboarding
+                else {
+                    skill_uri: base64.b64encode(old_skill_v120).decode("ascii"),
+                    readme_uri: base64.b64encode(old_readme_v120).decode("ascii"),
+                }
+            ),
+        }
+        (root / ".literate" / "update-bases.json").write_text(
+            json.dumps(bases_payload, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def test_legacy_unmodified_v120_upgrade_updates_skill_and_adopts_bootstrap(
+        self,
+    ) -> None:
+        from literate_ai.adapters.project_validation import validate_project
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "lertx"
+            self._make_legacy_v120_repo(root, customize_onboarding=False)
+
+            code, packet = _invoke_cli("update", "--apply", "--adopt-added", str(root))
+            self.assertEqual(code, 0, packet)
+            self.assertTrue(packet["ok"], packet)
+            result = packet["result"]
+            self.assertEqual(result["mode"], "applied")
+            self.assertTrue(
+                (root / "litai" / "docs" / "user" / "bootstrap.md").is_file()
+            )
+            self.assertIn(
+                "docs/user/bootstrap.md",
+                (root / "litai" / "SKILL.md").read_text(encoding="utf-8"),
+            )
+            self.assertIn(
+                "litai/docs/user/bootstrap.md",
+                result["framework"]["applied"]["adopted"],
+            )
+            # update-bases.json top-level framework map was migrated to litai/ keys.
+            migrated_bases = json.loads(
+                (root / "litai" / ".literate" / "update-bases.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertIn("litai/SKILL.md", migrated_bases["framework"])
+            self.assertNotIn("SKILL.md", migrated_bases["framework"])
+            validate_project(root, require_authority_review=False)
+
+    def test_conflicted_onboarding_holds_back_unreachable_bootstrap_addition(
+        self,
+    ) -> None:
+        from literate_ai.adapters.project_validation import validate_project
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "custom_repo"
+            self._make_legacy_v120_repo(root, customize_onboarding=True)
+
+            code, packet = _invoke_cli("update", "--apply", "--adopt-added", str(root))
+            self.assertEqual(code, 0, packet)
+            self.assertTrue(packet["ok"], packet)
+            result = packet["result"]
+            self.assertEqual(result["mode"], "applied")
+            # Bootstrap doc is cleanly refused instead of crashing validation.
+            refused = result["framework"]["applied"]["refused"]
+            self.assertIn(
+                "litai/docs/user/bootstrap.md",
+                refused.get("documentation-unreachable", []),
+            )
+            self.assertFalse(
+                (root / "litai" / "docs" / "user" / "bootstrap.md").exists()
+            )
+            # Custom local onboarding text is preserved intact.
+            self.assertIn(
+                "Custom Project Onboarding",
+                (root / "litai" / "SKILL.md").read_text(encoding="utf-8"),
+            )
+            validate_project(root, require_authority_review=False)
+
+
+class Bug11AtomicLayoutMigrationPreFlightAndRollbackTests(unittest.TestCase):
+    """Bug 11: pre-flight before layout migration and atomic rollback on failure."""
+
+    def _init_committed_parent_and_legacy_child(
+        self, temp: Path
+    ) -> tuple[Path, Path, str]:
+        from literate_ai.adapters.project_initialization import (
+            FilesystemProjectInitializationAdapter,
+            discover_installed_initialization_origin,
+        )
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+        from literate_ai.adapters.repository_lineage import repository_parent_reference
+        from literate_ai.contracts import RepositoryParentSelection
+
+        parent = temp / "parent"
+        child = temp / "child"
+        origin_val = discover_installed_initialization_origin()
+
+        FilesystemProjectInitializationAdapter(
+            standard_binding_provider=lambda: None,
+            initialization_origin_provider=lambda: origin_val,
+        ).initialize(
+            parent,
+            source_intelligence_provider="none",
+            empty=True,
+            layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+        )
+        _git(parent, "init", "-q")
+        _git(parent, "config", "user.name", "Test")
+        _git(parent, "config", "user.email", "test@example.com")
+        _git(parent, "add", ".")
+        _git(parent, "commit", "-qm", "Initial parent")
+        parent_rev = subprocess.run(
+            ["git", "-C", str(parent), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+        FilesystemProjectInitializationAdapter(
+            standard_binding_provider=lambda: None,
+            initialization_origin_provider=lambda: origin_val,
+        ).initialize(
+            child,
+            source_intelligence_provider="none",
+            empty=True,
+            parent_selection=RepositoryParentSelection.inherit(
+                (repository_parent_reference(f"{parent}#{parent_rev}"),)
+            ),
+            layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+        )
+        (child / "app.py").write_text("APP = 1\n", encoding="utf-8")
+        _git(child, "init", "-q")
+        _git(child, "config", "user.name", "Test")
+        _git(child, "config", "user.email", "test@example.com")
+        _git(child, "add", ".")
+        _git(child, "commit", "-qm", "Initial legacy child")
+        return parent, child, parent_rev
+
+    def _git_status(self, root: Path) -> str:
+        return subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def test_fetch_failure_never_runs_layout_migration_or_dirties_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory).resolve()
+            with patch.dict(os.environ, {"OBJ_DIR": str(temp / "objects")}):
+                _parent, child, _rev = self._init_committed_parent_and_legacy_child(
+                    temp
+                )
+                self.assertEqual(self._git_status(child), "")
+
+                code, packet = _invoke_cli(
+                    "update",
+                    "--follow-ref",
+                    "release/does-not-exist",
+                    "--apply",
+                    str(child),
+                )
+                self.assertNotEqual(code, 0)
+                self.assertFalse(packet["ok"])
+                self.assertEqual(
+                    packet["error"]["code"], "repository_lineage.fetch_failed"
+                )
+                self.assertFalse((child / "litai").exists())
+                self.assertFalse(
+                    (child / ".litai-layout-migration-journal").exists()
+                )
+                self.assertEqual(self._git_status(child), "")
+
+    def test_post_migration_validation_failure_rolls_back_layout_migration(
+        self,
+    ) -> None:
+        from literate_ai.adapters.project_validation import ProjectValidationError
+
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory).resolve()
+            with patch.dict(os.environ, {"OBJ_DIR": str(temp / "objects")}):
+                _parent, child, _rev = self._init_committed_parent_and_legacy_child(
+                    temp
+                )
+                before_manifest = (child / "literate.project.json").read_bytes()
+                before_agents = (child / "AGENTS.md").read_bytes()
+                self.assertEqual(self._git_status(child), "")
+
+                with patch(
+                    "literate_ai.cli.project.validate_project",
+                    side_effect=ProjectValidationError(
+                        "project.documentation_unreachable",
+                        "simulated post-migration validation failure",
+                    ),
+                ):
+                    code, packet = _invoke_cli(
+                        "update", "--apply", "--adopt-added", str(child)
+                    )
+
+                self.assertNotEqual(code, 0)
+                self.assertFalse(packet["ok"])
+                self.assertEqual(
+                    packet["error"]["code"], "repository_update.validation_failed"
+                )
+                self.assertFalse((child / "litai").exists())
+                self.assertFalse(
+                    (child / ".litai-layout-migration-journal").exists()
+                )
+                self.assertEqual(
+                    (child / "literate.project.json").read_bytes(), before_manifest
+                )
+                self.assertEqual((child / "AGENTS.md").read_bytes(), before_agents)
+                self.assertEqual(self._git_status(child), "")
+
+
+class Bug12PredecessorOriginSkillDependencyUpgradeTests(unittest.TestCase):
+    """Bug 12: predecessor NVIDIA-dev origin + update-bases catalog migration."""
+
+    def test_predecessor_origin_skill_and_dependent_upgrade_atomically(self) -> None:
+        import base64
+        import hashlib
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        from literate_ai.adapters.project_initialization import (
+            FilesystemProjectInitializationAdapter,
+            discover_installed_initialization_origin,
+        )
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+        from literate_ai.adapters.repository_catalogs import (
+            InheritedCatalogFile,
+            InheritedCatalogItem,
+            InheritedCatalogPlan,
+        )
+        from literate_ai.contracts import (
+            CatalogImport,
+            CatalogImportFile,
+            CatalogImportsFile,
+            CatalogImportSource,
+            ContentIdentity,
+            HashAlgorithm,
+            RepositoryLineage,
+            RepositoryLineageNode,
+            RepositoryParentReference,
+            RepositoryParentSelection,
+        )
+
+        def make_skill(
+            name: str, version: str, dep: tuple[str, str, bytes] | None = None
+        ) -> bytes:
+            text = (
+                REPO_ROOT
+                / "skills"
+                / "specification-to-source"
+                / "repository-layout"
+                / "SKILL.md"
+            ).read_text(encoding="utf-8")
+            text = text.replace('name: "repository-layout"', f'name: "{name}"')
+            text = text.replace('skill_id: "repository-layout"', f'skill_id: "{name}"')
+            text = text.replace('version: "1.1.0"', f'version: "{version}"')
+            if dep is not None:
+                dep_id, dep_ver, dep_bytes = dep
+                dep_digest = hashlib.sha256(dep_bytes).hexdigest()
+                text = text.replace(
+                    "dependencies: []",
+                    "dependencies:\n"
+                    '  - schema: "urn:literate-ai:schema:v1:skill-reference"\n'
+                    f'    skill_id: "{dep_id}"\n'
+                    f'    version: "{dep_ver}"\n'
+                    "    identity:\n"
+                    '      schema: "urn:literate-ai:schema:v1:content-identity"\n'
+                    '      algorithm: "sha256"\n'
+                    f'      digest: "{dep_digest}"',
+                )
+            return text.encode("utf-8")
+
+        provider_184 = make_skill("fixture-portable-impl", "1.8.4")
+        provider_185 = make_skill("fixture-portable-impl", "1.8.5")
+        consumer_184 = make_skill(
+            "fixture-elixir-app",
+            "1.0.2",
+            ("fixture-portable-impl", "1.8.4", provider_184),
+        )
+        consumer_185 = make_skill(
+            "fixture-elixir-app",
+            "1.0.2",
+            ("fixture-portable-impl", "1.8.5", provider_185),
+        )
+
+        repo_url = "https://github.com/jordanhubbard/literate-ai"
+        selection = RepositoryParentSelection.inherit(
+            (RepositoryParentReference(repo_url, "release/1.2.x"),)
+        )
+        node_12 = RepositoryLineageNode(
+            repository_url=repo_url,
+            requested_revision="release/1.2.x",
+            resolved_revision="2" * 40,
+            project_id="literate-ai",
+            project_identity=ContentIdentity(HashAlgorithm.SHA256, "a" * 64),
+            parent_selection=RepositoryParentSelection.root(),
+            parents=(),
+        )
+        lineage_12 = RepositoryLineage(selection, (node_12,), (node_12.identity,))
+
+        node_15 = replace(
+            node_12,
+            resolved_revision="5" * 40,
+            project_identity=ContentIdentity(HashAlgorithm.SHA256, "b" * 64),
+        )
+        lineage_15 = RepositoryLineage(selection, (node_15,), (node_15.identity,))
+
+        prov_rel = "skills/specification-to-source/fixture-portable-impl/SKILL.md"
+        cons_rel = "skills/specification-to-source/fixture-elixir-app/SKILL.md"
+
+        catalog_12 = InheritedCatalogPlan(
+            lineage_12,
+            (
+                InheritedCatalogItem(
+                    "skill",
+                    "specification-to-source/fixture-portable-impl",
+                    node_12,
+                    (InheritedCatalogFile(prov_rel, provider_184, False),),
+                ),
+                InheritedCatalogItem(
+                    "skill",
+                    "specification-to-source/fixture-elixir-app",
+                    node_12,
+                    (InheritedCatalogFile(cons_rel, consumer_184, False),),
+                ),
+            ),
+        )
+        catalog_15 = InheritedCatalogPlan(
+            lineage_15,
+            (
+                InheritedCatalogItem(
+                    "skill",
+                    "specification-to-source/fixture-portable-impl",
+                    node_15,
+                    (InheritedCatalogFile(prov_rel, provider_185, False),),
+                ),
+                InheritedCatalogItem(
+                    "skill",
+                    "specification-to-source/fixture-elixir-app",
+                    node_15,
+                    (InheritedCatalogFile(cons_rel, consumer_185, False),),
+                ),
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "remotedesktop"
+            prev_origin = discover_installed_initialization_origin()
+            FilesystemProjectInitializationAdapter(
+                standard_binding_provider=lambda: None,
+                initialization_origin_provider=lambda: prev_origin,
+                repository_lineage_resolver=lambda _: lineage_12,
+                repository_catalog_planner=lambda _: catalog_12,
+            ).initialize(
+                root,
+                source_intelligence_provider="none",
+                empty=True,
+                parent_selection=selection,
+                layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+            )
+
+            # Reproduce RemoteDesktop's exact state: the depended-on skill still
+            # carries the pre-ADR-0049 `NVIDIA-dev/literate-ai.git` source ref and
+            # an older digest in `.literate/imports.json`, while
+            # `.literate/update-bases.json` holds the current 1.8.4 digest.
+            imports = CatalogImportsFile.load(root)
+            predecessor_source = CatalogImportSource(
+                ref="git:ssh://git@github.com/NVIDIA-dev/literate-ai.git@" + "e" * 40,
+                project_id="literate-ai",
+                project_identity="sha256:" + "9" * 64,
+                transitive_ancestors=(),
+            )
+            rewritten_imports = []
+            for item in imports.imports:
+                if item.name == "specification-to-source/fixture-portable-impl":
+                    rewritten_imports.append(
+                        CatalogImport(
+                            kind=item.kind,
+                            name=item.name,
+                            source=predecessor_source,
+                            copied_at=item.copied_at,
+                            files=(
+                                CatalogImportFile(
+                                    path=prov_rel,
+                                    identity="sha256:" + "3" * 64,
+                                ),
+                            ),
+                        )
+                    )
+                else:
+                    rewritten_imports.append(item)
+            (root / CatalogImportsFile.PATH).write_text(
+                json.dumps(
+                    CatalogImportsFile(
+                        tuple(rewritten_imports), imports.decisions
+                    ).to_dict(),
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            prov_uri = "sha256:" + hashlib.sha256(provider_184).hexdigest()
+            cons_uri = "sha256:" + hashlib.sha256(consumer_184).hexdigest()
+            (root / ".literate" / "update-bases.json").write_text(
+                json.dumps(
+                    {
+                        "schema": "literate-ai/update-bases@1",
+                        "framework": {},
+                        "catalog": {
+                            prov_rel: prov_uri,
+                            cons_rel: cons_uri,
+                        },
+                        "sources": {
+                            prov_rel: f"git:{repo_url}@{'2' * 40}",
+                            cons_rel: f"git:{repo_url}@{'2' * 40}",
+                        },
+                        "blobs": {
+                            prov_uri: base64.b64encode(provider_184).decode("ascii"),
+                            cons_uri: base64.b64encode(consumer_184).decode("ascii"),
+                        },
+                    },
+                    sort_keys=True,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            with (
+                patch(
+                    "literate_ai.cli.project._repository_fetch_provider",
+                    return_value=SimpleNamespace(
+                        deadline_evidence={"fixture": True},
+                        update_blobs=lambda *_: {},
+                    ),
+                ),
+                patch(
+                    "literate_ai.cli.project.resolve_repository_lineage",
+                    return_value=lineage_15,
+                ),
+                patch(
+                    "literate_ai.cli.project.plan_inherited_catalogs",
+                    return_value=catalog_15,
+                ),
+            ):
+                code, packet = _invoke_cli(
+                    "update", "--apply", "--adopt-added", str(root)
+                )
+
+            self.assertEqual(code, 0, packet)
+            self.assertTrue(packet["ok"], packet)
+            self.assertEqual(packet["result"]["mode"], "applied")
+            self.assertEqual((root / "litai" / prov_rel).read_bytes(), provider_185)
+            self.assertEqual((root / "litai" / cons_rel).read_bytes(), consumer_185)
+
+            # Stale NVIDIA-dev provenance was healed to jordanhubbard/literate-ai.
+            updated_imports = json.loads(
+                (root / "litai" / CatalogImportsFile.PATH).read_text(encoding="utf-8")
+            )
+            for item in updated_imports["imports"]:
+                self.assertNotIn("NVIDIA-dev", item["source"]["ref"])
+
+            # update-bases.json remapped catalog and sources keys to litai/.
+            updated_bases = json.loads(
+                (root / "litai" / ".literate" / "update-bases.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertIn(f"litai/{prov_rel}", updated_bases["catalog"])
+            self.assertIn(f"litai/{cons_rel}", updated_bases["catalog"])
+            self.assertFalse((root / ".litai-layout-migration-journal").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

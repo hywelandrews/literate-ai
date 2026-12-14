@@ -716,10 +716,21 @@ class FilesystemProjectUpdateAdapter:
             upstream_content,
             framework_directory=project.definition.framework_directory,
         )
-        from .project_update_compatibility import classify_skill_compatibility
+        from .project_update_compatibility import (
+            classify_documentation_compatibility,
+            classify_skill_compatibility,
+        )
 
         if check_compatibility:
             files = classify_skill_compatibility(
+                project,
+                files,
+                upstream_content,
+                catalog_overrides=self._catalog_overrides,
+                adopt_added=self._adopt_added,
+                resolutions=self._resolutions,
+            )
+            files = classify_documentation_compatibility(
                 project,
                 files,
                 upstream_content,

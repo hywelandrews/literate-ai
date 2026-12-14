@@ -539,32 +539,50 @@ def _rewrite_update_bases(
     moved_files: set[str],
     migrated_unmodified_content: dict[str, bytes],
 ) -> bytes:
+    import base64
+
     data = json.loads(raw.decode("utf-8"))
+
+    def _remap_mapping(mapping: dict[str, Any]) -> dict[str, Any]:
+        remapped: dict[str, Any] = {}
+        for path, value in mapping.items():
+            new_path = (
+                f"litai/{path}"
+                if not path.startswith("litai/") and path in moved_files
+                else path
+            )
+            remapped[new_path] = value
+        return remapped
+
+    # Canonical `literate-ai/update-bases@1` stores `framework`, `catalog`,
+    # `sources`, and `blobs` as top-level mappings. Remap all three path maps
+    # so post-migration `litai update` retains exact three-way merge baselines
+    # for both framework templates and inherited catalogs.
+    for mapping_name in ("framework", "catalog", "sources"):
+        mapping = data.get(mapping_name)
+        if isinstance(mapping, dict):
+            data[mapping_name] = _remap_mapping(mapping)
+
+    # Also support any legacy nested `scopes` structure defensively.
     scopes = data.get("scopes")
     if isinstance(scopes, dict):
         for scope_name in ("framework", "catalog"):
             mapping = scopes.get(scope_name)
-            if not isinstance(mapping, dict):
-                continue
-            remapped: dict[str, str] = {}
-            for path, identity in mapping.items():
-                new_path = (
-                    f"litai/{path}"
-                    if not path.startswith("litai/") and path in moved_files
-                    else path
-                )
-                remapped[new_path] = identity
-            scopes[scope_name] = remapped
-        framework_scope = scopes.get("framework")
-        blobs = data.get("blobs")
-        if isinstance(framework_scope, dict) and isinstance(blobs, dict):
-            import base64
+            if isinstance(mapping, dict):
+                scopes[scope_name] = _remap_mapping(mapping)
 
-            for dest_path, content in migrated_unmodified_content.items():
-                uri = _sha256_uri(content)
-                framework_scope[dest_path] = uri
-                blobs[uri] = base64.b64encode(content).decode("ascii")
-    return canonical_json_bytes(data) + b"\n"
+    blobs = data.get("blobs")
+    framework_scope = data.get("framework")
+    if not isinstance(framework_scope, dict) and isinstance(scopes, dict):
+        framework_scope = scopes.get("framework")
+    if isinstance(framework_scope, dict) and isinstance(blobs, dict):
+        for dest_path, content in migrated_unmodified_content.items():
+            if dest_path.startswith((".literate/", "litai/.literate/")):
+                continue
+            uri = _sha256_uri(content)
+            framework_scope[dest_path] = uri
+            blobs[uri] = base64.b64encode(content).decode("ascii")
+    return (json.dumps(data, sort_keys=True, indent=2) + "\n").encode("utf-8")
 
 
 def _find_migration_journal_root(selected: Path) -> Path | None:
@@ -836,6 +854,33 @@ def _prepare_migration_bundle(
         original_bytes[rel] = raw
         original_modes[rel] = stat.S_IMODE(os.lstat(src).st_mode)
 
+    # Build the effective pre-migration framework baseline by overlaying
+    # `.literate/update-bases.json["framework"]` onto initialization-baseline.json,
+    # matching `FilesystemProjectUpdateAdapter.plan()`. Otherwise a file updated
+    # by an earlier `litai update` (e.g. 1.0 -> 1.2) whose bytes match its latest
+    # framework base would not be recognized as unmodified during relocation and
+    # would falsely turn into a conflict after path-token rewriting.
+    effective_framework_baseline: dict[str, str] = {
+        path: item.identity.uri for path, item in baseline_by_path.items()
+    }
+    if ".literate/update-bases.json" in original_bytes:
+        try:
+            existing_bases = json.loads(
+                original_bytes[".literate/update-bases.json"].decode("utf-8")
+            )
+            if isinstance(existing_bases, dict):
+                fw_map = existing_bases.get("framework")
+                if not isinstance(fw_map, dict) and isinstance(
+                    existing_bases.get("scopes"), dict
+                ):
+                    fw_map = existing_bases["scopes"].get("framework")
+                if isinstance(fw_map, dict):
+                    for base_path, base_uri in fw_map.items():
+                        if isinstance(base_path, str) and isinstance(base_uri, str):
+                            effective_framework_baseline[base_path] = base_uri
+        except (UnicodeDecodeError, ValueError):
+            pass
+
     # 1. Rewrite regular moved files (except baseline & update-bases, handled below).
     new_definition = _rewrite_project_definition(
         definition, moved_dirs_set, moved_files_set
@@ -866,10 +911,10 @@ def _prepare_migration_bundle(
                 updated_text = _rewrite_runtime_path_tokens(updated_text, token_map)
                 rewritten = updated_text.encode("utf-8")
         staged_bytes[dest] = rewritten
-        entry = baseline_by_path.get(rel)
+        expected_uri = effective_framework_baseline.get(rel)
         if (
-            entry is not None
-            and _sha256_uri(raw) == entry.identity.uri
+            expected_uri is not None
+            and _sha256_uri(raw) == expected_uri
             and rewritten != raw
         ):
             migrated_unmodified_content[dest] = rewritten
@@ -881,8 +926,8 @@ def _prepare_migration_bundle(
         path = root.joinpath(*PurePosixPath(delegate).parts)
         raw = path.read_bytes()
         mode = stat.S_IMODE(os.lstat(path).st_mode)
-        entry = baseline_by_path.get(delegate)
-        is_unmodified = entry is not None and _sha256_uri(raw) == entry.identity.uri
+        expected_uri = effective_framework_baseline.get(delegate)
+        is_unmodified = expected_uri is not None and _sha256_uri(raw) == expected_uri
         rewritten = _rewrite_root_delegate(
             delegate,
             raw,
@@ -1033,6 +1078,7 @@ def apply_derived_layout_migration(
     *,
     acknowledge: bool,
     fault_hook: Callable[[str, Path], None] | None = None,
+    retain_journal: bool = False,
 ) -> dict[str, Any]:
     """Execute the transactional journaled migration into `<project>/litai/`."""
     if not acknowledge:
@@ -1147,13 +1193,27 @@ def apply_derived_layout_migration(
                 _refresh_migrated_authority_review(root)
             _renew_migrated_component_locks(root)
 
-            # Phase E: Mark complete and remove journal cleanly.
-            journal_record["state"] = "completed"
-            _atomic_write_bytes(
-                journal / "journal.json",
-                canonical_json_bytes(journal_record) + b"\n",
+            # Phase E: Refresh expected litai files after Phase D hooks and
+            # either retain the journal for an enclosing `litai update --apply`
+            # transaction or commit and remove it cleanly.
+            journal_record["expected_litai_files"] = sorted(
+                item.relative_to(root).as_posix()
+                for item in (root / "litai").rglob("*")
+                if item.is_file() and not item.is_symlink()
             )
-            shutil.rmtree(journal)
+            if retain_journal:
+                journal_record["state"] = "staged_for_update"
+                _atomic_write_bytes(
+                    journal / "journal.json",
+                    canonical_json_bytes(journal_record) + b"\n",
+                )
+            else:
+                journal_record["state"] = "completed"
+                _atomic_write_bytes(
+                    journal / "journal.json",
+                    canonical_json_bytes(journal_record) + b"\n",
+                )
+                shutil.rmtree(journal)
         except BaseException as exc:
             if isinstance(exc, ProjectLayoutPlanError):
                 suffix = exc.code.removeprefix("project.layout.")
@@ -1402,13 +1462,146 @@ def recover_derived_layout_migration(
     }
 
 
+def commit_derived_layout_migration_journal(selected: Path, expected: str) -> None:
+    """Finalize and remove a journal retained for an enclosing update transaction."""
+    root = Path(selected).resolve()
+    require_safe_directory(root)
+    journal = _journal_dir(root)
+    journal_file = journal / "journal.json"
+    if not journal_file.is_file() or journal.is_symlink() or journal_file.is_symlink():
+        _fail("journal_missing", "no staged derived layout migration journal exists")
+    with ProjectConfigurationStore.layout_lock(root):
+        try:
+            record = json.loads(journal_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            _fail("journal_invalid", f"migration journal is unreadable: {exc}")
+        if record.get("schema") != DERIVED_JOURNAL_SCHEMA:
+            _fail("journal_invalid", "unsupported derived migration journal schema")
+        if record.get("project_root") != str(root):
+            _fail("recovery_conflict", "migration journal belongs to another directory")
+        if str(record.get("plan_identity", "")) != expected:
+            _fail(
+                "plan_stale", "staged migration journal does not match plan identity"
+            )
+        record["state"] = "completed"
+        _atomic_write_bytes(
+            journal_file,
+            canonical_json_bytes(record) + b"\n",
+        )
+        shutil.rmtree(journal)
+
+
+def rollback_derived_layout_migration_journal(
+    selected: Path, expected: str
+) -> dict[str, Any]:
+    """Roll back a staged derived layout migration after an enclosing update fails.
+
+    Because the enclosing `litai update --apply` transaction created `litai/`
+    in-process (after verifying `litai/` did not exist), rolling back restores
+    every original file and root delegate from the retained journal and removes
+    the newly created `litai/` tree and journal so the repository returns clean.
+    """
+    root = Path(selected).resolve()
+    require_safe_directory(root)
+    journal = _journal_dir(root)
+    journal_file = journal / "journal.json"
+    if not journal_file.is_file() or journal.is_symlink() or journal_file.is_symlink():
+        _fail("journal_missing", "no staged derived layout migration journal exists")
+    with ProjectConfigurationStore.layout_lock(root):
+        try:
+            record = json.loads(journal_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            _fail("journal_invalid", f"migration journal is unreadable: {exc}")
+        if record.get("schema") != DERIVED_JOURNAL_SCHEMA:
+            _fail("journal_invalid", "unsupported derived migration journal schema")
+        if record.get("project_root") != str(root):
+            _fail("recovery_conflict", "migration journal belongs to another directory")
+        if str(record.get("plan_identity", "")) != expected:
+            _fail(
+                "plan_stale", "staged migration journal does not match plan identity"
+            )
+        if record.get("state") != "staged_for_update":
+            _fail(
+                "recovery_conflict",
+                "migration journal is not staged for an active update rollback",
+            )
+        litai_dir = root / "litai"
+        if os.path.lexists(litai_dir):
+            st = os.lstat(litai_dir)
+            if stat_is_link_or_reparse(st) or not stat.S_ISDIR(st.st_mode):
+                _fail(
+                    "recovery_conflict",
+                    "litai/ is no longer a regular directory during rollback",
+                )
+        originals_root = journal / "originals"
+        if originals_root.is_dir():
+            for move in record.get("moves", ()):
+                rel = move["source"]
+                backup = originals_root.joinpath(*PurePosixPath(rel).parts)
+                if not backup.is_file():
+                    continue
+                target = root.joinpath(*PurePosixPath(rel).parts)
+                if os.path.lexists(target):
+                    st = os.lstat(target)
+                    if (
+                        stat_is_link_or_reparse(st)
+                        or not stat.S_ISREG(st.st_mode)
+                        or target.read_bytes() != backup.read_bytes()
+                    ):
+                        _fail(
+                            "recovery_conflict",
+                            "foreign file at restore target refuses rollback: "
+                            f"{rel}",
+                        )
+        for rel_dir in record.get("directories", ()):
+            root.joinpath(*PurePosixPath(rel_dir).parts).mkdir(
+                parents=True, exist_ok=True
+            )
+        restored_files: list[str] = []
+        if originals_root.is_dir():
+            for move in record.get("moves", ()):
+                rel = move["source"]
+                backup = originals_root.joinpath(*PurePosixPath(rel).parts)
+                if not backup.is_file():
+                    continue
+                target = root.joinpath(*PurePosixPath(rel).parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(backup, target)
+                restored_files.append(rel)
+        backups_root = journal / "backups"
+        restored_delegates: list[str] = []
+        if backups_root.is_dir():
+            for edit in record.get("root_edits", ()):
+                rel = edit["path"]
+                backup = backups_root.joinpath(*PurePosixPath(rel).parts)
+                if not backup.is_file():
+                    continue
+                target = root.joinpath(*PurePosixPath(rel).parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                mode = stat.S_IMODE(os.lstat(backup).st_mode)
+                _atomic_write_bytes(target, backup.read_bytes(), mode=mode)
+                restored_delegates.append(rel)
+        if litai_dir.is_dir():
+            shutil.rmtree(litai_dir)
+        shutil.rmtree(journal)
+    return {
+        **record.get("plan", {}),
+        "writes": True,
+        "rolled_back": True,
+        "restored_files": sorted(restored_files),
+        "restored_delegates": sorted(restored_delegates),
+    }
+
+
 __all__ = [
     "DERIVED_JOURNAL_DIRNAME",
     "DERIVED_JOURNAL_SCHEMA",
     "DERIVED_MIGRATION_SCHEMA",
     "apply_derived_layout_migration",
+    "commit_derived_layout_migration_journal",
     "has_derived_migration_journal",
     "is_legacy_derived_root_project",
     "plan_derived_layout_migration",
     "recover_derived_layout_migration",
+    "rollback_derived_layout_migration_journal",
 ]

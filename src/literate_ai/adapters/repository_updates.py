@@ -37,6 +37,7 @@ from literate_ai.projects import (
     contained_catalog_coordinates,
     discover_project,
 )
+from literate_ai.repository_urls import repository_origin_continues
 
 from .catalog_import import CatalogImportError, read_contained_catalog_imports
 from .project_update_apply import _write_exact
@@ -106,7 +107,8 @@ def _source_belongs_to_lineage(
     if not separator or not repository_url or not revision:
         return False
     return any(
-        node.repository_url == repository_url and node.project_id == source.project_id
+        repository_origin_continues(repository_url, node.repository_url)
+        and node.project_id == source.project_id
         for node in lineage.nodes
     )
 
