@@ -404,8 +404,17 @@ def _rewrite_project_definition(
     policy = definition.repository_policy
     work_queue = _prefix_file(policy.work_queue)
     sample_roots = tuple(_prefix_root(item) for item in policy.sample_component_roots)
+    default_component = (
+        _prefix_root(policy.default_component)
+        if policy.default_component is not None
+        and not policy.default_component.startswith("component://")
+        else policy.default_component
+    )
     new_policy = replace(
-        policy, work_queue=work_queue, sample_component_roots=sample_roots
+        policy,
+        work_queue=work_queue,
+        sample_component_roots=sample_roots,
+        default_component=default_component,
     )
 
     source_cache = definition.source_cache
@@ -432,7 +441,9 @@ def _rewrite_project_definition(
         )
 
     test_receipt = (
-        definition.test_receipt
+        None
+        if definition.test_receipt is None
+        else definition.test_receipt
         if definition.test_receipt.startswith("litai/")
         else f"litai/{definition.test_receipt}"
     )
@@ -442,6 +453,10 @@ def _rewrite_project_definition(
         else f"litai/{definition.log_dir}"
     )
     agent_skill = _prefix_file(definition.agent_skill)
+    component_flavor_selectors = {
+        _prefix_root(component_path): selectors
+        for component_path, selectors in definition.component_flavor_selectors.items()
+    }
 
     return replace(
         definition,
@@ -456,6 +471,7 @@ def _rewrite_project_definition(
         documentation_roots=tuple(
             _prefix_root(r) for r in definition.documentation_roots
         ),
+        component_flavor_selectors=component_flavor_selectors,
         test_receipt=test_receipt,
         log_dir=log_dir,
         repository_policy=new_policy,
@@ -689,9 +705,10 @@ def _prepare_migration_bundle(
         for entry in getattr(definition, field):
             if not entry.startswith("litai/"):
                 candidate_dirs.add(entry)
-    receipt_parent = PurePosixPath(definition.test_receipt).parent.as_posix()
-    if receipt_parent not in {"", "."} and not receipt_parent.startswith("litai/"):
-        candidate_dirs.add(receipt_parent)
+    if definition.test_receipt is not None:
+        receipt_parent = PurePosixPath(definition.test_receipt).parent.as_posix()
+        if receipt_parent not in {"", "."} and not receipt_parent.startswith("litai/"):
+            candidate_dirs.add(receipt_parent)
     if (
         definition.log_dir
         and not definition.log_dir.startswith("litai/")
@@ -1480,9 +1497,7 @@ def commit_derived_layout_migration_journal(selected: Path, expected: str) -> No
         if record.get("project_root") != str(root):
             _fail("recovery_conflict", "migration journal belongs to another directory")
         if str(record.get("plan_identity", "")) != expected:
-            _fail(
-                "plan_stale", "staged migration journal does not match plan identity"
-            )
+            _fail("plan_stale", "staged migration journal does not match plan identity")
         record["state"] = "completed"
         _atomic_write_bytes(
             journal_file,
@@ -1517,9 +1532,7 @@ def rollback_derived_layout_migration_journal(
         if record.get("project_root") != str(root):
             _fail("recovery_conflict", "migration journal belongs to another directory")
         if str(record.get("plan_identity", "")) != expected:
-            _fail(
-                "plan_stale", "staged migration journal does not match plan identity"
-            )
+            _fail("plan_stale", "staged migration journal does not match plan identity")
         if record.get("state") != "staged_for_update":
             _fail(
                 "recovery_conflict",
@@ -1550,8 +1563,7 @@ def rollback_derived_layout_migration_journal(
                     ):
                         _fail(
                             "recovery_conflict",
-                            "foreign file at restore target refuses rollback: "
-                            f"{rel}",
+                            f"foreign file at restore target refuses rollback: {rel}",
                         )
         for rel_dir in record.get("directories", ()):
             root.joinpath(*PurePosixPath(rel_dir).parts).mkdir(

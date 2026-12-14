@@ -2295,10 +2295,361 @@ class Bug14LegacyInitBaselineCatalogUpgradeTests(unittest.TestCase):
             refused = fw_packet["result"]["framework"]["applied"]["refused"]
             self.assertIn(fw_elixir, refused.get("dependency-incompatible", []))
             self.assertFalse((fw_root / fw_elixir).exists())
-            self.assertIn(
-                b"Local custom rule.", (fw_root / fw_prov).read_bytes()
-            )
+            self.assertIn(b"Local custom rule.", (fw_root / fw_prov).read_bytes())
             validate_project(fw_root, require_authority_review=False)
+
+
+class Bug15And16ConvertedLegacyShimContainedUpdateTests(unittest.TestCase):
+    """Bugs 15 & 16: contained litai/ migration + update preserves shim & inputs."""
+
+    def _make_converted_legacy_root_project(
+        self,
+        root: Path,
+        *,
+        customize_wrapper_component: bool,
+        add_custom_component: bool = False,
+    ) -> None:
+        import hashlib
+
+        from literate_ai.adapters.component_lock_application import (
+            update_component_lock,
+        )
+        from literate_ai.adapters.harness_inventory import legacy_shim_authority
+        from literate_ai.adapters.project_initialization import (
+            INITIALIZATION_BASELINE_FILE,
+            INITIALIZATION_ORIGIN_FILE,
+            FilesystemProjectInitializationAdapter,
+            discover_installed_initialization_origin,
+        )
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+        from literate_ai.contracts import (
+            ContentIdentity,
+            HashAlgorithm,
+            ProjectInitializationBaseline,
+            ProjectInitializationBaselineFile,
+            ProjectInitializationOrigin,
+            canonical_json_bytes,
+        )
+
+        installed_origin = discover_installed_initialization_origin()
+        FilesystemProjectInitializationAdapter(
+            standard_binding_provider=lambda: None,
+            initialization_origin_provider=lambda: installed_origin,
+        ).initialize(
+            root,
+            flavor_selectors=(
+                "+flavor://literate-ai/lang-python",
+                "+flavor://literate-ai/os-macos",
+                "+flavor://literate-ai/build-make",
+            ),
+            source_intelligence_provider="none",
+            empty=True,
+            layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+        )
+
+        # Replace build-make with the legacy shim build Flavor in defaults
+        # (matching `litai init --convert`) and add optional per-component selectors.
+        manifest_path = root / "literate.project.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        default_selectors = [
+            selector
+            for selector in manifest.get("default_flavor_selectors", [])
+            if selector != "+flavor://literate-ai/build-make"
+        ]
+        if "+flavor://legacy-adoption/build-legacy-shim" not in default_selectors:
+            default_selectors.append("+flavor://legacy-adoption/build-legacy-shim")
+        manifest["default_flavor_selectors"] = default_selectors
+        if add_custom_component:
+            manifest["component_flavor_selectors"] = {
+                "components/sample-ext": [
+                    "-flavor://legacy-adoption/build-legacy-shim",
+                    "+flavor://literate-ai/build-make",
+                ]
+            }
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
+
+        # Materialize retained implementation + conversion evidence + shim authority.
+        impl_dir = root / "components" / "legacy-project-wrapper" / "implementation"
+        impl_dir.mkdir(parents=True, exist_ok=True)
+        (impl_dir / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
+        (root / ".literate" / "harness-inventory.json").write_text(
+            json.dumps({"schema": "literate-ai/harness-inventory@1", "commands": {}})
+            + "\n",
+            encoding="utf-8",
+        )
+        (root / ".literate" / "legacy-lift-shift.json").write_text(
+            json.dumps(
+                {
+                    "schema": "literate-ai/legacy-lift-shift@1",
+                    "state": "passed",
+                    "implementation_directory": (
+                        "components/legacy-project-wrapper/implementation"
+                    ),
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (root / "litai.harness.mk").write_text("build:\n\t@true\n", encoding="utf-8")
+
+        shim_files = legacy_shim_authority(
+            {"commands": {}, "stages": []},
+            {"phases": []},
+            wrapper_component="components/legacy-project-wrapper",
+        )
+        baseline_entries: dict[str, bytes] = {}
+        for rel, content in shim_files.items():
+            raw = content.encode("utf-8")
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(raw)
+            baseline_entries[rel] = raw
+
+        # Optionally add a second project-owned Component referencing a local skill
+        # whose URI uses root-relative `skills/...` and whose digest is in baseline.
+        if add_custom_component:
+            custom_skill_rel = "skills/specification-to-source/custom-ext/SKILL.md"
+            custom_skill_text = (
+                REPO_ROOT
+                / "skills"
+                / "specification-to-source"
+                / "repository-layout"
+                / "SKILL.md"
+            ).read_text(encoding="utf-8")
+            custom_skill_text = custom_skill_text.replace(
+                'name: "repository-layout"', 'name: "custom-ext"'
+            ).replace('skill_id: "repository-layout"', 'skill_id: "custom-ext"')
+            custom_skill_bytes = custom_skill_text.encode("utf-8")
+            (root / custom_skill_rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / custom_skill_rel).write_bytes(custom_skill_bytes)
+            baseline_entries[custom_skill_rel] = custom_skill_bytes
+
+            custom_comp_rel = "components/sample-ext/component.md"
+            custom_comp_text = (
+                "---\n"
+                "namespace: custom-ext\n"
+                "version: 1.0.0\n"
+                "display_name: Custom Extension\n"
+                "profiles:\n"
+                "  - application\n"
+                "sample: false\n"
+                "provides:\n"
+                "  - name: custom.ext\n"
+                "    version: 1.0.0\n"
+                "requires: []\n"
+                "authoring_inputs:\n"
+                "  - kind: specification-to-source-skill\n"
+                f"    uri: {custom_skill_rel}\n"
+                "workflow_definition: workflows/legacy-adoption/workflow.md\n"
+                "routing_policy: routing/legacy-adoption.json\n"
+                "flavor_slots: []\n"
+                "entrypoints: []\n"
+                "acceptance_contracts: []\n"
+                "source_dependencies: []\n"
+                "---\n"
+                "# Custom Extension\n\n"
+                "Local extension Component referencing a project-owned skill.\n"
+            )
+            (root / custom_comp_rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / custom_comp_rel).write_text(custom_comp_text, encoding="utf-8")
+
+        # Generate a real committed component.lock.json for legacy-project-wrapper.
+        wrapper_root = root / "components" / "legacy-project-wrapper"
+        update_component_lock(wrapper_root, target_name="host")
+        lock_rel = "components/legacy-project-wrapper/component.lock.json"
+        audit_rel = (
+            "components/legacy-project-wrapper/component.resolution-audit.host.json"
+        )
+        baseline_entries[lock_rel] = (root / lock_rel).read_bytes()
+        baseline_entries[audit_rel] = (root / audit_rel).read_bytes()
+
+        # Record all shim + lock files in initialization-baseline.json, matching
+        # `litai init --convert` on RemoteDesktop and kit-sample-extensions-internal.
+        baseline_path = root / INITIALIZATION_BASELINE_FILE
+        origin_path = root / INITIALIZATION_ORIGIN_FILE
+        baseline = ProjectInitializationBaseline.from_dict(
+            json.loads(baseline_path.read_text(encoding="utf-8"))
+        )
+        origin_record = ProjectInitializationOrigin.from_dict(
+            json.loads(origin_path.read_text(encoding="utf-8"))
+        )
+        by_path = {item.path: item for item in baseline.files}
+        for rel, raw in baseline_entries.items():
+            by_path[rel] = ProjectInitializationBaselineFile(
+                rel,
+                len(raw),
+                ContentIdentity(HashAlgorithm.SHA256, hashlib.sha256(raw).hexdigest()),
+            )
+        updated_baseline = ProjectInitializationBaseline(
+            origin_identity=origin_record.identity,
+            template_protocol=baseline.template_protocol,
+            files=tuple(sorted(by_path.values(), key=lambda row: row.path)),
+            profile=baseline.profile,
+        )
+        baseline_path.write_bytes(
+            canonical_json_bytes(updated_baseline.to_dict()) + b"\n"
+        )
+
+        # In kit-sample-extensions-internal, wrapper component.md was customized
+        # after init while its skill/workflow/routing/flavor stayed at baseline.
+        if customize_wrapper_component:
+            wrapper_md = wrapper_root / "component.md"
+            wrapper_md.write_text(
+                wrapper_md.read_text(encoding="utf-8")
+                + "\nLocal wrapper provenance note.\n",
+                encoding="utf-8",
+            )
+
+    def test_bug15_converted_unmodified_wrapper_survives_migration_and_update(
+        self,
+    ) -> None:
+        from literate_ai.adapters.project_updates import (
+            _retained_legacy_shim_authority_paths,
+        )
+        from literate_ai.adapters.project_validation import (
+            ProjectValidationError,
+            validate_project,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "remotedesktop"
+            self._make_converted_legacy_root_project(
+                root, customize_wrapper_component=False
+            )
+
+            code, packet = _invoke_cli("update", "--apply", "--adopt-added", str(root))
+            self.assertEqual(code, 0, packet)
+            self.assertTrue(packet["ok"], packet)
+            self.assertEqual(packet["result"]["mode"], "applied")
+
+            # All 6 conversion-shim authority files + lock must survive under litai/,
+            # while retained implementation stays untouched at its root coordinate.
+            expected_files = (
+                "litai/components/legacy-project-wrapper/component.md",
+                "litai/components/legacy-project-wrapper/component.lock.json",
+                "litai/flavors/legacy-project-shim/flavor.md",
+                "litai/flavors/legacy-project-shim/openspec/spec.md",
+                "litai/workflows/legacy-adoption/workflow.md",
+                "litai/routing/legacy-adoption.json",
+                "litai/skills/specification-to-source/legacy-project-shim/SKILL.md",
+                "components/legacy-project-wrapper/implementation/Makefile",
+            )
+            for rel in expected_files:
+                self.assertTrue((root / rel).is_file(), f"missing {rel}")
+
+            validate_project(root, require_authority_review=False)
+
+            protected = _retained_legacy_shim_authority_paths(
+                root, preserve_evidence=True
+            )
+            self.assertIn(
+                "litai/components/legacy-project-wrapper/component.md", protected
+            )
+            self.assertIn("litai/flavors/legacy-project-shim/flavor.md", protected)
+            self.assertIn(
+                "litai/flavors/legacy-project-shim/openspec/spec.md", protected
+            )
+            self.assertIn(
+                "litai/components/legacy-project-wrapper/component.lock.json",
+                protected,
+            )
+
+            # Second update is cleanly idempotent.
+            second_code, second_packet = _invoke_cli(
+                "update", "--apply", "--adopt-added", str(root)
+            )
+            self.assertEqual(second_code, 0, second_packet)
+            self.assertTrue(second_packet["ok"], second_packet)
+
+            # Fail-closed integrity: a genuinely orphaned/tampered lock whose Component
+            # coordinate does not exist still fails with
+            # graph.flavor_selection_unresolved.
+            lock_path = (
+                root
+                / "litai"
+                / "components"
+                / "legacy-project-wrapper"
+                / "component.lock.json"
+            )
+            tampered = json.loads(lock_path.read_text(encoding="utf-8"))
+            tampered["nodes"][0]["revision"]["coordinate"]["name"] = (
+                "nonexistent-wrapper"
+            )
+            lock_path.write_text(
+                json.dumps(tampered, indent=2) + "\n", encoding="utf-8"
+            )
+            with self.assertRaises(ProjectValidationError) as raised:
+                validate_project(root, require_authority_review=False)
+            self.assertEqual(raised.exception.code, "graph.flavor_selection_unresolved")
+
+            # Phase 2 native rewrite removing a contained dependent retires protection.
+            (root / "litai" / "workflows" / "legacy-adoption" / "workflow.md").unlink()
+            self.assertEqual(
+                _retained_legacy_shim_authority_paths(root, preserve_evidence=True),
+                frozenset(),
+            )
+
+    def test_bug16_contained_component_skills_and_selectors_survive_update(
+        self,
+    ) -> None:
+        from literate_ai.adapters.project_validation import validate_project
+        from literate_ai.projects import load_project
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "kit_sample"
+            self._make_converted_legacy_root_project(
+                root,
+                customize_wrapper_component=True,
+                add_custom_component=True,
+            )
+
+            code, packet = _invoke_cli("update", "--apply", "--adopt-added", str(root))
+            self.assertEqual(code, 0, packet)
+            self.assertTrue(packet["ok"], packet)
+            self.assertEqual(packet["result"]["mode"], "applied")
+
+            # Both legacy-project-shim and custom-ext skills (plus workflow, routing,
+            # and flavor) survived update despite logical `skills/...` URIs.
+            for rel in (
+                "litai/components/legacy-project-wrapper/component.md",
+                "litai/components/sample-ext/component.md",
+                "litai/skills/specification-to-source/legacy-project-shim/SKILL.md",
+                "litai/skills/specification-to-source/custom-ext/SKILL.md",
+                "litai/workflows/legacy-adoption/workflow.md",
+                "litai/routing/legacy-adoption.json",
+                "litai/flavors/legacy-project-shim/flavor.md",
+                "litai/flavors/legacy-project-shim/openspec/spec.md",
+            ):
+                self.assertTrue((root / rel).is_file(), f"missing {rel}")
+
+            # component_flavor_selectors keys were migrated to litai/components/...
+            project = load_project(root)
+            self.assertIn(
+                "litai/components/sample-ext",
+                project.definition.component_flavor_selectors,
+            )
+            self.assertNotIn(
+                "components/sample-ext",
+                project.definition.component_flavor_selectors,
+            )
+            self.assertEqual(
+                project.flavor_selectors_for(root / "litai/components/sample-ext"),
+                (
+                    "-flavor://legacy-adoption/build-legacy-shim",
+                    "+flavor://literate-ai/build-make",
+                ),
+            )
+
+            validate_project(root, require_authority_review=False)
+
+            # Second update is cleanly idempotent.
+            second_code, second_packet = _invoke_cli(
+                "update", "--apply", "--adopt-added", str(root)
+            )
+            self.assertEqual(second_code, 0, second_packet)
+            self.assertTrue(second_packet["ok"], second_packet)
 
 
 if __name__ == "__main__":

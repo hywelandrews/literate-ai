@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -66,6 +67,7 @@ from literate_ai.projects import (
     LoadedProject,
     ProjectConfigurationStore,
     ProjectError,
+    configured_catalog_path,
     contained_catalog_coordinates,
     discover_project,
 )
@@ -194,7 +196,16 @@ def _project_owned_generation_input_paths(
                 ),
             )
             for selector in selectors:
-                candidate = Path(selector.uri).as_posix()
+                try:
+                    resolved = configured_catalog_path(
+                        root, root, selector.uri, kind=selector.kind
+                    )
+                except ProjectError as exc:
+                    raise ProjectUpdateError(exc.code, exc.message) from exc
+                lexical = Path(os.path.abspath(resolved))
+                if not lexical.is_relative_to(root):
+                    continue
+                candidate = lexical.relative_to(root).as_posix()
                 if candidate in imported_paths:
                     continue
                 if any(
@@ -212,12 +223,56 @@ _LEGACY_SHIM_FLAVOR_PATHS = frozenset(
         "flavors/legacy-project-shim/openspec/spec.md",
     }
 )
-_LEGACY_SHIM_DEPENDENT_PATHS = (
-    "workflows/legacy-adoption/workflow.md",
-    "routing/legacy-adoption.json",
-    "skills/specification-to-source/legacy-project-shim/SKILL.md",
+_LEGACY_SHIM_DEPENDENT_SPECS = (
+    ("workflows/legacy-adoption/workflow.md", "workflow"),
+    ("routing/legacy-adoption.json", "routing-policy"),
+    (
+        "skills/specification-to-source/legacy-project-shim/SKILL.md",
+        "specification-to-source-skill",
+    ),
+)
+_LEGACY_SHIM_DEPENDENT_PATHS = tuple(
+    path for path, _kind in _LEGACY_SHIM_DEPENDENT_SPECS
 )
 _LEGACY_HARNESS_INVENTORY_PATH = ".literate/harness-inventory.json"
+
+
+def _resolve_contained_legacy_shim_flavor_paths(root: Path) -> set[str]:
+    """Resolve conversion-shim Flavor authority coordinates for contained layouts."""
+    try:
+        snapshot = ProjectConfigurationStore(root).read()
+        coordinates = contained_catalog_coordinates(root)
+    except ProjectError as exc:
+        raise ProjectUpdateError(exc.code, exc.message) from exc
+    declared = snapshot.definition.flavor_roots
+    fully_contained = (
+        snapshot.definition.framework_directory == "litai"
+        and "litai/flavors" in declared
+        and "flavors" not in declared
+    )
+    resolved: set[str] = set()
+    for logical in _LEGACY_SHIM_FLAVOR_PATHS:
+        placed = coordinates.get(logical)
+        if placed is not None:
+            resolved.add(placed)
+            continue
+        if fully_contained:
+            resolved.add(f"litai/{logical}")
+            continue
+        suffix = logical.removeprefix("flavors/")
+        matched = next(
+            (
+                f"{flavor_root}/{suffix}"
+                for flavor_root in declared
+                if (
+                    candidate := root.joinpath(*Path(f"{flavor_root}/{suffix}").parts)
+                ).is_file()
+                and not candidate.is_symlink()
+            ),
+            logical,
+        )
+        resolved.add(matched)
+    return resolved
 
 
 def _retained_legacy_shim_authority_paths(
@@ -274,31 +329,54 @@ def _retained_legacy_shim_authority_paths(
                 raise RetainedLayoutError(
                     "declared layout lacks lift-and-shift evidence"
                 )
-        except RetainedLayoutError as exc:
+            if context.framework_root != root:
+                from literate_ai.adapters.retained_scaffold_coordinates import (
+                    retained_scaffold_coordinate,
+                )
+
+                wrapper_component = retained_scaffold_coordinate(
+                    root, LEGACY_WRAPPER_COMPONENT
+                )
+        except (RetainedLayoutError, ValueError) as exc:
             raise ProjectUpdateError(
                 "project.update_retained_layout_invalid",
                 "retained layout declaration is invalid or lacks "
                 "lift-and-shift evidence",
             ) from exc
-    for relative in (implementation, *_LEGACY_SHIM_DEPENDENT_PATHS):
-        candidate = root.joinpath(*Path(relative).parts)
+    implementation_candidate = root.joinpath(*Path(implementation).parts)
+    if implementation_candidate.is_symlink() or not implementation_candidate.exists():
+        return frozenset()
+    for relative, kind in _LEGACY_SHIM_DEPENDENT_SPECS:
+        if context.framework_root == root:
+            candidate = root.joinpath(*Path(relative).parts)
+        else:
+            try:
+                candidate = configured_catalog_path(root, root, relative, kind=kind)
+            except ProjectError as exc:
+                raise ProjectUpdateError(exc.code, exc.message) from exc
         if candidate.is_symlink() or not candidate.exists():
             return frozenset()
+    flavor_paths = (
+        _LEGACY_SHIM_FLAVOR_PATHS
+        if context.framework_root == root
+        else _resolve_contained_legacy_shim_flavor_paths(root)
+    )
     authority_paths = {
         f"{wrapper_component}/component.md",
-        *_LEGACY_SHIM_FLAVOR_PATHS,
+        *flavor_paths,
     }
     if preserve_evidence:
         wrapper = root / wrapper_component
-        authority_paths.update(
-            path.relative_to(root).as_posix()
-            for pattern in (
-                "component.lock.json",
-                "component.resolution-audit.json",
-                "component.resolution-audit.*.json",
+        if wrapper.is_dir() and not wrapper.is_symlink():
+            authority_paths.update(
+                path.relative_to(root).as_posix()
+                for pattern in (
+                    "component.lock.json",
+                    "component.resolution-audit.json",
+                    "component.resolution-audit.*.json",
+                )
+                for path in wrapper.glob(pattern)
             )
-            for path in wrapper.glob(pattern)
-        )
     return frozenset(
         path
         for path in authority_paths
