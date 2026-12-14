@@ -142,19 +142,22 @@ def build() -> Path:
     core = doc.core_properties
     core.title = "Literate-AI: the application foundry"
     core.author = "Literate AI maintainers"
-    core.subject = "1.4.0 edition narrative member of component://literate-ai/literate-ai-overview"
+    core.subject = "1.5.1 edition narrative member of component://literate-ai/literate-ai-overview"
 
     heading(doc, 1, "Literate-AI: the application foundry")
     body(
         doc,
-        "This is the 1.4.0 edition of the narrative member of "
+        "This is the 1.5.1 edition of the narrative member of "
         "component://literate-ai/literate-ai-overview. It is the comprehensive technical "
         "account that accompanies the 26-slide presentation built from deck-specification.md. "
         "Both members share the factual ledger in source-notes.md and must not diverge on a "
-        "shared claim. This edition is the major/minor regeneration required before the "
-        "1.4.0 cut. Tag v1.3.1 is already published; this document describes implemented "
-        "candidate authority, does not claim that v1.4.0 is already published, and does "
-        "not grant release authority.",
+        "shared claim. This edition is the opt-in collateral refresh for 1.5.1 "
+        "(literate.release.json) covering the shipped v1.5.0 architecture and the 1.5.1 "
+        "refresh train. Tag v1.5.0 is published with Linux, macOS, and Windows all passing "
+        "the complete Tier 3 release gate (28/28 jobs green); this document does not claim "
+        "that v1.5.1 is already published, does not claim Google Workspace publication has "
+        "completed before authorized export-back succeeds, and does not grant release "
+        "authority.",
     )
 
     heading(doc, 2, "What problem this solves")
@@ -306,41 +309,50 @@ def build() -> Path:
     body(
         doc,
         "These figures measure catalog surface area, not maturity or Cartesian "
-        "qualification. The live language Flavor matrix is Python 3.11+, C++17, Rust 2021, "
+        "qualification. The live language Flavor matrix is Python 3.11–3.15 (with "
+        "PyYAML==6.0.4 binary wheels in 1.5.1), C++17, Rust 2021, "
         "JavaScript with Node.js 20+, TypeScript, Swift with explicit Apple/Linux/Windows "
         "toolchain realizations, Go, Zig, and Elixir with Erlang/OTP 27+. The live "
-        "build-system Flavor matrix is Bazel, GNU Make, CMake, Cargo, Mix, and repo-man; "
-        "Mix is new in 1.2. Bazel is a removable preference, never hard-coded authority. The "
-        "live operating-system Flavor matrix is macOS, Linux, and Windows. The packaging "
-        "Flavor catalog contains pip wheels, Conan, apt, Homebrew, WinGet, Chocolatey, "
-        "Cargo, npm, and deterministic ZIP archives. Hex is not a package-provider Flavor: "
+        "build-system Flavor matrix is Bazel, GNU Make, CMake, Cargo, Mix, and repo-man. "
+        "Bazel is a removable preference, never hard-coded authority. The live "
+        "operating-system Flavor matrix has four concrete Flavors — macOS, Linux, Windows, "
+        "and FreeBSD (alongside shared os-base); FreeBSD remains active work rather than a "
+        "fourth fully qualified first-class platform. The packaging Flavor catalog contains "
+        "eleven providers: pip wheels, Conan, apt, Homebrew, WinGet, Chocolatey, Cargo, npm, "
+        "package-node-sdk (sealed TypeScript npm SDK packages per ADR 0073), pkg (FreeBSD), "
+        "and deterministic ZIP archives. Hex is not a package-provider Flavor: "
         "build-mix contributes a Hex toolchain constraint (flavors/build-mix/hex.json), and "
         "Hex packages are checksum-pinned dependency inputs rather than an output format. "
         "Compatible providers compose as independent selections. The current CLI provides "
         "exact, read-only multi-provider package planning and Standard-lifecycle-backed "
         "native construction and independent verification for deterministic pip wheels, "
-        "portable Conan cache archives, and local Debian packages on compatible Linux hosts. "
-        "Homebrew, WinGet, and Chocolatey construction remains open.",
+        "portable Conan cache archives, local and remote Linux Debian (.deb) packages, "
+        "Rust/Cargo libraries and binaries, and sealed TypeScript npm SDK packages. "
+        "Homebrew, WinGet, and Chocolatey application-package construction remains open.",
     )
     body(
         doc,
-        "The current private user-owned inventory configures six workers spanning macOS "
-        "ARM64, Windows 11 CPU/GPU, Ubuntu 24.04 CPU/GPU, and Ubuntu 26.04 CPU. That is "
-        "configuration evidence, not a claim that the full Cartesian product has passed. "
-        "Private destinations are not copied into this package.",
+        "The current private user-owned inventory configures workers spanning macOS "
+        "ARM64, Windows 11 CPU/GPU, Ubuntu 24.04 CPU/GPU, Ubuntu 26.04 CPU, and FreeBSD "
+        "entries. That is configuration evidence, not a claim that the full Cartesian "
+        "product has passed. Private destinations are not copied into this package.",
     )
     heading(doc, 2, "Sample applications and what they verify")
     body(
         doc,
-        "The sample harness catalogs 26 behavior applications. Three are OS-pinned: Linux "
-        "Cgroup Budget Interpreter (C++/Conan), Windows Path Auditor (C++/Conan), and macOS "
-        "LaunchAgent Catalog (Swift/Apple toolchain/Homebrew). Host discovery excludes the "
-        "other two before generation while catalog discovery retains all three for readers. "
-        "The 0.9 portfolio also includes a first-class multi-entrypoint fixture and the "
-        "durable split service: separately generated frontend, read-only API, single-writer "
-        "collector, and SQLite snapshot cache Components connected only by public contracts. "
-        "Their specifications and verifier oracles define deterministic acceptance behavior. "
-        "Catalog authority: samples/README.md and "
+        "samples/README.md catalogs 21 primary executable applications alongside harness and "
+        "portfolio fixtures, including three OS-pinned samples: Linux Cgroup Budget "
+        "Interpreter (C++/Conan), Windows Path Auditor (C++/Conan), and macOS LaunchAgent "
+        "Catalog (Swift/Apple toolchain/Homebrew). Host discovery excludes incompatible OS "
+        "pins before generation while catalog discovery retains all of them for readers. "
+        "The portfolio also includes a first-class multi-entrypoint fixture, spec-driven "
+        "feature proofs (backend, frontend, WebMCP, Rust/Cargo, sealed TypeScript npm SDK), "
+        "and the durable split service: separately generated frontend, read-only API, "
+        "single-writer collector, and SQLite snapshot cache Components connected only by "
+        "public contracts. Separately, the progressive visual lab curriculum converts labs "
+        "00–05 into canonical multi-Component graphs (1 to 5 locked Components, 0 to 8 "
+        "dependency edges under LAB-AUTHORITY-001) and expands across 00–13 in the 1.5.1 "
+        "refresh. Catalog authority: samples/README.md, labs/README.md, and "
         "samples/_harness/durable-split-service/portfolio.json.",
     )
     heading(doc, 3, "Verified wheel/Conan output")
@@ -411,7 +423,11 @@ def build() -> Path:
         "model with two Standard roots: collector and cache own collection; cache, read-only "
         "API, and browser frontend own serving. The cache provider owns schema and migrations, "
         "the collector alone invokes upstream, and no private source or credentials flatten "
-        "across an edge.",
+        "across an edge. In 1.5, litai project native-child (plan-add, plan-revise, apply, "
+        "status, recover; ADRs 0062 and 0066) executes atomic journaled membership "
+        "transactions for qualified native children, and litai project qualify plan/apply "
+        "(ADR 0072) qualifies authored native graphs with independent promotion authoring "
+        "and typed bounded root-acceptance repair.",
     )
     heading(doc, 2, "One application intent, many products and runtimes")
     body(
@@ -436,14 +452,16 @@ def build() -> Path:
     heading(doc, 2, "`litai`'s separation of concerns")
     body(
         doc,
-        "Current litai help exposes help, version, status, doctor, orchestrate, onboard, "
-        "design, release, package, flavor, perf, matrix, config, work, video, document, "
-        "worker, init, cache, skills, prompt, catalog, graph, render, build, test, run, "
-        "verify, update, reparent, learn, lock, component, clean, really-clean, project, "
-        "plan, generate, rebuild, profile, and spec. Diagnostic and "
-        "deterministic connector verbs do not authorize a release. Native build and package "
-        "managers remain delegated execution engines, never specification authority. Parser "
-        "authority: src/literate_ai/cli/source_to_specification.py.",
+        "Current litai help exposes help, version, status, doctor, orchestrate, onboard "
+        "(create, adopt, remove), design, shadow, release, package, flavor, perf, matrix, "
+        "config, work, task, video, document, worker (including align and probe), init, "
+        "cache, skills, prompt, catalog, graph, render, build, test, run, verify, update "
+        "(hunk-level 3-way merge and persistent canonicalized partial-clone lineage cache), "
+        "reparent, learn, lock, component, clean, really-clean, project (including layout, "
+        "native-child, qualify, and tracker), plan, generate, rebuild, profile, and spec. "
+        "Diagnostic and deterministic connector verbs do not authorize a release. Native "
+        "build and package managers remain delegated execution engines, never specification "
+        "authority. Parser authority: src/literate_ai/cli/.",
     )
     heading(doc, 3, "Package planning")
     body(
@@ -502,12 +520,20 @@ def build() -> Path:
     heading(doc, 2, "Existing systems as starting knowledge")
     body(
         doc,
-        "Source-to-specification can index an inert mirror, draft reviewable Component and "
-        "Flavor material, and journal model calls without executing the mirrored source. "
-        "Draft extraction is available. Effective authority remains source-baseline until "
-        "trusted, current qualification evidence exists. Do not claim live repository "
-        "acquisition as an ordinary generation behavior. Authority: "
-        "docs/architecture/source-promotion.md.",
+        "Existing repositories default to a contained native adoption profile via litai "
+        "onboard adopt under litai/ (ADR 0071, ADR 0074), preserving native source, build "
+        "tools, tests, and CI without selecting framework publication; litai onboard remove "
+        "plans or stages clean removal of an unchanged native profile, while legacy "
+        "root-placed derived projects migrate via litai project layout plan/apply/recover "
+        "or automatic pre-flighted, atomically rolled-back litai update migration. Explicit "
+        "litai onboard adopt --profile convert wraps an existing tree for transactional "
+        "conversion and retained-implementation relocation (ADR 0057). Source-to-"
+        "specification can index an inert mirror, draft reviewable Component and Flavor "
+        "material, and journal model calls without executing the mirrored source, while "
+        "litai project qualify and retained receipt promotion (promote-retained) establish "
+        "evidence-bound promotion. Effective authority remains source-baseline until "
+        "trusted, current qualification evidence exists. Authority: "
+        "docs/architecture/source-promotion.md and docs/user/project-layout.md.",
     )
 
     heading(doc, 1, "Release engineering: proving the system knows when it's valid")
@@ -551,14 +577,20 @@ def build() -> Path:
     heading(doc, 3, "Continuous contribution disposition and document-pair evidence")
     body(
         doc,
-        "Every major or minor cut runs a Python-owned contribution sweep over open issues, "
+        "Every release cut runs a Python-owned contribution sweep over open issues, "
         "reviews, unmerged branches, and attached worktrees. The operator decides relevance; "
         "the sweep fails closed on unclassified work. Tracker dispositions and exact-head "
-        "branch-lifecycle markers survive into the next cycle. Major and minor cuts also "
-        "regenerate, independently verify, preflight, publish, and export back the terminal "
-        "document pair using one explicit active gcloud account. Authority: "
-        "docs/decisions/0034-continuous-evidence-bound-release-closure.md. This edition does "
-        "not claim that tag v1.4.0 is already published.",
+        "branch-lifecycle markers survive into the next cycle. In 1.5, ADR 0085 adds "
+        "release_train scope-freeze and 15-goal WIP caps (starting at 1.6.0), parallel "
+        "release-line isolation, litai release plan --dry-run, base-vs-candidate check "
+        "triage (--classify-base-checks), cryptographic git patch-id --stable qualification "
+        "lane reuse, and opt-in minor collateral policy (1.5.1 is opted in via "
+        "literate.release.json). Major and opt-in cuts regenerate, independently verify, "
+        "preflight, publish, and export back the terminal document pair using one explicit "
+        "active gcloud account. Authority: "
+        "docs/decisions/0034-continuous-evidence-bound-release-closure.md and "
+        "docs/decisions/0085-bounded-release-trains-and-patch-id-reuse.md. Tag v1.5.0 is "
+        "published; this edition does not claim that tag v1.5.1 is already published.",
     )
     heading(doc, 2, "Gates that remember where they stopped")
     heading(doc, 3, "Fail-fast, checkpointed, content-fingerprinted resume")
@@ -598,12 +630,15 @@ def build() -> Path:
         "but GitLab is recognized and fail-closed as unsupported rather than dispatched. "
         "Local and GitHub execution use the same declared gate command (make release-check). "
         "A GitHub Actions --target github pass is not a substitute claim that local fan-out "
-        "ran. v0.7.1 was published from release/0.7.x via --target github. In 1.2, release "
-        "operations require an explicit SemVer policy, and when the policy declares "
-        "qualification the default is a tiered target: each platform-by-action cell is "
-        "covered by the leftmost tier that can run it — the host running the coding CLI, "
-        "then one workers.json worker per remaining platform, then CI — and litai release "
-        "qualify records exact-HEAD coverage. Authority: docs/architecture/project-releases.md.",
+        "ran. Release operations require an explicit SemVer policy, and when the policy "
+        "declares qualification the default is a tiered target: each platform-by-action "
+        "cell is covered by the leftmost tier that can run it — the host running the coding "
+        "CLI, then aligned workers.json workers (after litai worker align), then tiered CI "
+        "— and litai release qualify records exact-HEAD coverage. In 1.5, ADR 0084 tiers "
+        "non-core language and OS CI packs onto path-triggered and on-demand profiles while "
+        "release lines execute full cross-platform qualification; for v1.5.0, Linux, macOS, "
+        "and Windows all passed the complete Tier 3 release gate (28/28 jobs green). "
+        "Authority: docs/architecture/project-releases.md and ADR 0084.",
     )
     heading(doc, 3, "A private worker fleet")
     body(
@@ -692,83 +727,98 @@ def build() -> Path:
     heading(doc, 2, "The next hardening horizon")
     body(
         doc,
-        "Native custody and the 1.0 operator and release boundaries remain implemented: contribution sweeps, "
-        "document-pair publication, Standard lifecycle rebind, doctor, status, acknowledged "
-        "create/adopt plans, explicit conversion stages, and an installed-wheel golden path. "
-        "1.1 added dependency-aware bounded action scheduling, provider-neutral "
-        "cache authority, real local Debian packages, native CLI and gRPC acceptance, and "
-        "repository-owned worktree placement. The 1.2 release added bounded candidate "
-        "repair, cross-host action workers, native Mix builds, and forge coordination. The "
-        "1.3 release added reviewed original-source binding, target-bound Python projection, "
-        "FreeBSD worker and target foundations, native SDK tree custody, and retained hardening. "
-        "The 1.4 candidate adds bounded Codex runtime isolation, native Rust candidate repair, "
-        "structured qualification diagnostics, cross-Component case deduplication, bounded "
-        "per-module timing export, CUDA signal separation, and reviewed identity migration. The "
-        "next horizon remains investment framing rather than a "
-        "measured delivery guarantee.",
+        "The 1.0–1.4 foundations remain implemented: contribution sweeps, document-pair "
+        "publication, Standard lifecycle rebind, doctor/status/onboard front door, native "
+        "SDK and compiled-library custody, bounded candidate repair, cross-host action "
+        "workers, Mix builds, forge coordination, bounded Codex runtime isolation, native "
+        "Rust repair, structured qualification diagnostics, cross-Component case "
+        "deduplication, bounded per-module timing export, CUDA signal separation, and "
+        "reviewed identity migration. Shipped v1.5.0 and the 1.5.1 refresh train add "
+        "derived-project litai/ containment (ADR 0071), native-first adoption, atomic "
+        "native-child transactions, authored graph qualification, Rust/Cargo and sealed "
+        "TypeScript npm SDK packages, hunk-level 3-way update merging with persistent "
+        "partial-clone lineage caches, worker alignment with production action DAG and "
+        "verified LAN shared caches, tiered CI with 28/28 Linux/macOS/Windows Tier 3 "
+        "green, Python 3.11–3.15 wheel support (PyYAML==6.0.4), and the expanded "
+        "progressive lab curriculum (00–13). The next 1.6.0 horizon remains investment "
+        "framing rather than a measured delivery guarantee.",
     )
     heading(doc, 3, "Operator adoption is now an explicit front door")
     body(
         doc,
-        "Installed 1.4 projects retain the project-independent "
-        "doctor, status over existing authority, lock, receipt, tracker, and host services, "
-        "acknowledged create/adopt plans, and explicit wrapped, retained, drafted, and qualified "
-        "stages. Original source remains release authority until current regenerative "
-        "qualification. A release-candidate-wheel gate proves create through a validated hello "
-        "project, adopt through a current retained receipt, and reviewed project-identity "
-        "migration. These are implemented candidate claims, not a claim that v1.4.0 is already published.",
+        "Installed 1.5.x projects use project-independent litai doctor, composed litai "
+        "status (reporting not-applicable locks on native-bootstrap repositories), and "
+        "acknowledged litai onboard create, adopt, and remove plans. Native adoption "
+        "installs a minimal litai/ profile without moving native source, build tools, or "
+        "CI; legacy root-placed derived projects migrate via litai project layout "
+        "plan/apply/recover or automatic pre-flighted litai update migration with atomic "
+        "rollback. Explicit --profile convert enters the wrapped, retained, drafted, and "
+        "qualified authority stages, where original source remains release authority until "
+        "current regenerative qualification and retained receipt promotion succeed.",
     )
     heading(doc, 3, "Exact scheduling, cache, package, and native acceptance slices")
     body(
         doc,
-        "The 1.1 release projects exact lifecycle actions into a deterministic dependency "
-        "DAG and dispatches newly ready work through bounded capability-matched slots while "
-        "isolating descendant cancellation and rejecting changed recovery routes. Local and "
-        "HTTPS/WebDAV cache authority projects to Bazel and sccache, and immutable test, "
-        "package, and container objects are rehashed before reuse. The package-apt path "
-        "constructs and independently inspects real deterministic Debian archives on Linux. "
-        "Native CLI and native gRPC acceptance retain exact executable, stream, filesystem, "
-        "descriptor, transport, deadline, status, evidence, and shutdown boundaries.",
+        "Production action-DAG scheduling dispatches dependency-aware lifecycle work across "
+        "aligned, capability-matched workers (litai worker align) backed by verified "
+        "LAN/HTTP shared caches, authenticated read-only live worker telemetry, and bounded "
+        "command-worker leases (#4, HTTP-CACHE-REFERENCE-001, WORKER-TELEMETRY-001). "
+        "Native packaging constructs and independently verifies pip wheels, Conan cache "
+        "archives, local and remote Linux Debian (.deb) packages (#5), Rust/Cargo libraries "
+        "and binaries (#216, #217, #432), and sealed TypeScript npm SDK packages "
+        "(package-node-sdk, ADR 0073). Hardened unmocked C++ native-cli-application "
+        "acceptance (#6), native gRPC acceptance, and canonical worktree lifecycle "
+        "management (WORKTREE-002) are live.",
     )
     body(
         doc,
-        "Those are bounded implemented slices, not a claim of complete production lifecycle "
-        "composition. Production command and SSH dispatch, measured real LAN warm-cache "
-        "hits across multi-worker FreeBSD hosts, remote native-package custody, complete "
-        "synthetic native-CLI lifecycle proof, and audited legacy-worktree retirement remain "
-        "deferred to 1.5.0.",
+        "Remaining multi-platform and scale programs stay explicitly bounded: full "
+        "cross-OS retained-unit packaging (RETAINED-UNIT-PACKAGE-001), retained scale "
+        "limits (RETAINED-SCALE-LIMITS-001), Windows ARM64 host realization "
+        "(HOST-WINARM-001), FreeBSD first-class qualification, remaining command-worker/"
+        "worker-001/SDLC hardening, and longitudinal SDLC performance telemetry "
+        "(PERF-TELEMETRY-001, ADR 0089) are targeted for 1.6.0.",
     )
-    heading(doc, 3, "What 1.4 adds: runtime isolation, native repair, and qualification diagnostics")
+    heading(doc, 3, "What 1.5.0 and 1.5.1 deliver: containment, native-first adoption, atomic composition, and tiered scale")
     body(
         doc,
-        "Bounded Codex runtime state isolates remote catalog discovery and keeps ordinary "
-        "project commands free of eager MAC schema initialization. Native Rust candidate "
-        "repair loops recover retryable acceptance failures while preserving exact "
-        "ComponentAcceptanceError codes and bounded parity diagnostic evidence when "
-        "qualification fails.",
-    )
-    body(
-        doc,
-        "Cross-Component qualification now enforces per-suite test-case uniqueness while "
-        "deduplicating identical valid generated cases across Components, preserving exact "
-        "generated totals and all suite and evidence identities. Release evidence export "
-        "retains bounded per-module timing summaries, and CUDA inventory analysis keeps "
-        "vendor copyright headers from implying CUDA target requirements.",
+        "ADR 0071 contains derived-project framework files under litai/ with read-only "
+        "litai project layout plan and acknowledged apply/recover migrations, streaming "
+        "O(1)-memory SHA-256 layout hashing for large repositories, and automatic "
+        "pre-flighted, atomically rolled-back migration during litai update --apply. "
+        "litai update performs hunk-level 3-way text merges with minimal diff3 conflict "
+        "hunks backed by persistent canonicalized partial-clone bare lineage caches "
+        "(--filter=blob:none plus single-batch missing-OID fetches, offline-replayable).",
     )
     body(
         doc,
-        "Reviewed project-identity migration, non-editable wheel install-check qualification "
-        "(including 39 pinned offline worker distributions, source-admission lifecycle, and "
-        "golden-path create/adopt verification), and pre-CI worker qualification strengthen "
-        "operator release confidence without weakening authority boundaries.",
+        "Atomic litai project native-child transactions (plan-add, plan-revise, apply, "
+        "status, recover; ADRs 0062 and 0066) manage qualified native child membership, "
+        "while litai project qualify plan/apply (ADR 0072) and retained receipt promotion "
+        "(RETAINED-RECEIPT-PROMOTE-001) qualify authored native graphs with independent "
+        "promotion authoring, reviewed command renewal, and typed bounded native-root "
+        "acceptance repair (ADR 0087). Rust/Cargo compatibility, offline Rust library "
+        "verifier harness dependencies, and sealed TypeScript npm SDK composition "
+        "(package-node-sdk, ADR 0073) expand native library and SDK delivery.",
     )
     body(
         doc,
-        "The 1.4 release sweep keeps scope explicit through recorded, operator-approved "
-        "deferrals (verification/1.4.0-approved-deferrals.json). Multi-worker FreeBSD HTTP "
-        "cache reference qualification, authored-graph qualification, accepted-cache discovery "
-        "across successive retained revisions, observation-cost and scale-limit tuning, and "
-        "broader existing-repository delivery flows move to 1.5.0.",
+        "Tiered on-demand CI (ADR 0084) and bounded release trains (ADR 0085: 15-goal WIP "
+        "caps starting at 1.6.0, parallel release lines, litai release plan --dry-run, "
+        "cryptographic git patch-id --stable lane reuse, and opt-in collateral policy) "
+        "accelerate delivery while preserving full release-line rigor: Linux, macOS, and "
+        "Windows all passed 28/28 Tier 3 release-gate jobs for v1.5.0. The 1.5.1 refresh "
+        "upgrades pinned PyYAML to 6.0.4 for out-of-the-box CPython 3.11–3.15 binary "
+        "wheels and expands the progressive multi-Component lab curriculum across 00–13 "
+        "(building on 00–05 canonical graphs under LAB-AUTHORITY-001).",
+    )
+    body(
+        doc,
+        "Scope remains explicit through recorded, operator-approved deferrals "
+        "(verification/1.5.0-approved-deferrals.json): RETAINED-SCALE-LIMITS-001, "
+        "RETAINED-UNIT-PACKAGE-001, HOST-WINARM-001, COMMAND-WORKER-001, WORKER-001, "
+        "SDLC-001, and PERF-TELEMETRY-001 move to 1.6.0 alongside ongoing FreeBSD "
+        "qualification and OS-sandboxed production containment backends.",
     )
     heading(doc, 3, "Production containment backends")
     body(
@@ -779,15 +829,16 @@ def build() -> Path:
     heading(doc, 3, "Multi-entrypoint deployment and rollback")
     body(
         doc,
-        "Automate launch, health, upgrade, and rollback for the deployment units that 0.9 "
-        "already builds and accepts, without collapsing their evidence or authority.",
+        "Automate launch, health, upgrade, and rollback for multi-entrypoint deployment "
+        "units without collapsing their evidence or authority.",
     )
     heading(doc, 3, "Native application-package formats")
     body(
         doc,
-        "Extend the qualified local Debian construction path to compatible remote workers "
-        "with exact returned artifact and inspection-evidence custody, then address remaining "
-        "provider formats without treating host prerequisite installation as package proof.",
+        "Extend verified pip, Conan, local and remote Linux Debian (.deb), Rust/Cargo, and "
+        "sealed TypeScript npm SDK custody to full cross-OS retained-unit packaging "
+        "(RETAINED-UNIT-PACKAGE-001) and the remaining provider formats (Homebrew, WinGet, "
+        "Chocolatey, pkg) without treating host prerequisite installation as package proof.",
     )
     heading(doc, 2, "The portfolio destination")
     body(
@@ -804,18 +855,20 @@ def build() -> Path:
     heading(doc, 2, "Starting with one demanding application")
     body(
         doc,
-        "Use the operator front door on one demanding downstream application and carry it "
-        "through an explicit retained receipt. Use the next investment cycle for production "
-        "containment and operational hardening while preserving the architecture needed for "
-        "many. The requested decision is production-hardening investment plus selection of "
-        "that first downstream 1.4 production adoption.",
+        "Use the 1.5.x native-first litai/ operator front door on one demanding downstream "
+        "application and carry it through aligned workers, authored graph qualification, "
+        "and an explicit retained receipt. Use the next investment cycle for 1.6.0 "
+        "production containment, scale, Windows ARM64, FreeBSD, and longitudinal telemetry "
+        "hardening while preserving the architecture needed for many. The requested "
+        "decision is 1.6.0 hardening investment plus selection of that first demanding "
+        "downstream 1.5.x production adopter.",
     )
     heading(doc, 2, "Building for the portfolio")
     body(
         doc,
         "Build for the portfolio from the first application: current gates, no shortcuts, "
         "and a regeneratable knowledge system rather than another copied implementation. "
-        "The presentation and this narrative are the 1.4.0 edition of that "
+        "The presentation and this narrative are the 1.5.1 edition of that "
         "argument. They do not grant release authority.",
     )
 

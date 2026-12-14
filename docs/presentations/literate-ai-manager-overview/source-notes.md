@@ -1,5 +1,120 @@
 # Factual claim ledger
 
+## 1.5.1 edition (2026-12-14)
+
+This is the opt-in `1.5.1` document-pair refresh (`literate.release.json`
+`collateral[0].opt_in_releases` includes `"1.5.1"`) bringing the Manager and
+Engineering Overview from the `1.4.0` edition up to the shipped **`v1.5.0`**
+architecture and the **`1.5.1`** refresh train. Tag `v1.5.0` is published
+(Linux, macOS, and Windows all passed the complete Tier 3 native release gate,
+28/28 jobs green, with verified wheel, Claude plugin, and Codex plugin assets).
+This edition describes implemented `v1.5.0` authority plus the `1.5.1` refresh
+scope (`ADOPT-UPDATE-151`, `LAB-REFRESH-151`, `COLLATERAL-151`); it does not
+claim that tag `v1.5.1` is already published, does not claim that Google
+Workspace resources have been updated before authorized publication and
+export-back verification succeed, and does not grant release authority.
+
+Counts re-verified against current `1.5.x` source authority:
+
+- Makefile `RELEASE_GATES` remains **12** names: `repository-layout-check`,
+  `public-export-check`, `python-check`, `lint`, `openspec-check`,
+  `documentation-check`, `installed-e2e`, `wheel-check`, `install-check`,
+  `installed-project-e2e`, `samples`, `test-receipt-current`.
+- Language Flavors: **9** (`lang-cpp`, `lang-elixir`, `lang-go`, `lang-javascript`,
+  `lang-python`, `lang-rust`, `lang-swift`, `lang-typescript`, `lang-zig`).
+- Build-system Flavors: **6** (`build-bazel`, `build-cargo`, `build-cmake`,
+  `build-make`, `build-mix`, `build-repo-man`).
+- Concrete OS Flavors: **4** (`os-freebsd`, `os-linux`, `os-macos`, `os-windows`,
+  alongside shared `os-base`). FreeBSD remains active work, not yet a fourth
+  fully qualified first-class platform.
+- Package-provider Flavors: **11** (`package-apt`, `package-brew`, `package-cargo`,
+  `package-chocolatey`, `package-conan`, `package-node-sdk`, `package-npm`,
+  `package-pip`, `package-pkg`, `package-winget`, `package-zip`). `package-node-sdk`
+  (sealed TypeScript npm SDK composition, ADR 0073) is new in `1.5.0`. Hex remains
+  a `build-mix` toolchain constraint and checksum-pinned dependency input, not a
+  package-provider Flavor.
+- Current `litai` CLI includes `shadow` (continuous upstream shadow qualification,
+  ADR 0063) and `task` (roadmap-backed project task management, ADR 0083) alongside
+  the established operator, onboarding, project, lifecycle, worker, package, and
+  release commands.
+
+Shipped `v1.5.0` capabilities and `1.5.1` refresh scope safe to cite:
+
+- **Derived-project `litai/` containment & automatic migration (`PROJECT-LAYOUT-001`,
+  ADR 0071):** Derived projects contain framework files beneath `litai/`
+  (`litai/literate.project.json`). Read-only `litai project layout plan` and
+  acknowledged `apply` / `recover` migrate legacy root-placed trees, with
+  pre-flighted, atomically rolled-back layout migration during `litai update --apply`,
+  contained coordinate preservation, and large-repository streaming SHA-256 layout
+  planning (`ADOPT-UPDATE-151`).
+- **Native-first onboarding (`ADOPT-CLI-001`, `ADOPT-RELOCATE-001`; ADRs 0057, 0074):**
+  `litai onboard adopt` defaults to a contained native profile under `litai/`
+  without moving native source, build tools, or CI; `litai onboard create` scaffolds
+  contained specification-led projects; `litai onboard remove` plans or stages clean
+  removal of an unchanged native profile; explicit `--profile convert` retains
+  transactional conversion and retained-implementation relocation.
+- **Atomic native-child transactions (`QUALIFIED-CHILD-ADD-001`,
+  `QUALIFIED-CHILD-REVISION-001`; ADRs 0062, 0066):** `litai project native-child`
+  (`plan-add`, `plan-revise`, `apply`, `status`, `recover`) executes journaled
+  membership transactions for qualified native children.
+- **Authored native graph qualification & retained receipt promotion
+  (`AUTHORED-GRAPH-QUALIFICATION-001`, `RETAINED-RECEIPT-PROMOTE-001`; ADRs 0058,
+  0060, 0069, 0070, 0072, 0086, 0087):** `litai project qualify plan`/`apply`
+  qualifies authored native graphs with independent promotion authoring, reviewed
+  command renewal, and typed bounded native-root acceptance repair; retained receipt
+  promotion (`promote-retained`) captures per-action live contexts and verifies
+  historical admission without live-owner rehydration.
+- **Rust/Cargo & sealed TypeScript npm SDK packages (`CARGO-COMPAT-001`,
+  `CARGO-LEXICAL-PERF-001`, `RUST-HARNESS-DEPS-001`, `RETAINED-PYTHON-BRIDGE-001`;
+  ADRs 0054, 0056, 0061, 0073):** Reviewed retained Cargo compatibility, bounded
+  lexical path-parsing reuse, offline Rust library verifier harness dependencies,
+  retained Cargo binary replacement + stdio MCP IPC `@3` acceptance, retained Python
+  library child consumption, and sealed TypeScript npm SDK packages (`package-node-sdk`,
+  separate CJS/ESM `tsc` compilation, offline `npm pack`, relocated verification).
+- **Persistent canonicalized partial-clone lineage fetches & hunk-level 3-way merge
+  (`#2`, `ADOPT-UPDATE-151`):** `litai update` performs hunk-level 3-way text merges
+  with minimal `diff3` conflict hunks and reviewed resolutions, backed by persistent
+  canonicalized bare lineage caches (`--filter=blob:none` shallow trees plus
+  single-batch missing-OID fetches, offline-replayable, skipping unrelated large
+  binary/media blobs).
+- **Worker alignment, production action DAG, & LAN shared caches (`#4`, `#5`,
+  `HTTP-CACHE-REFERENCE-001`, `WORKER-TELEMETRY-001`; ADRs 0055, 0059):**
+  `litai worker align` aligns operator-owned workers before dispatch; production
+  action-DAG scheduling runs with verified LAN/HTTP shared caches, authenticated
+  read-only live worker telemetry, bounded command-worker leases, and remote Debian
+  `.deb` worker packaging.
+- **Tiered CI & bounded release trains (`TIER-QUAL-001`, `RELEASE-SCOPE-001`;
+  ADRs 0084, 0085):** Non-core language/OS CI packs tier onto path-triggered and
+  on-demand profiles while release lines run full cross-platform qualification
+  (28/28 Linux/macOS/Windows Tier 3 jobs green on `v1.5.0`); `release_train` enforces
+  15-goal WIP caps starting at `1.6.0`, parallel release-line isolation,
+  `litai release plan --dry-run`, base-vs-candidate check triage, cryptographic
+  `git patch-id --stable` qualification reuse, and opt-in minor collateral policy.
+- **Python 3.11–3.15 wheel support (`PyYAML==6.0.4`) & expanded progressive lab
+  curriculum (`00`–`13`):** The `1.5.1` refresh upgrades pinned `PyYAML` to `6.0.4`
+  for out-of-the-box CPython 3.11–3.15 binary wheels (`ADOPT-UPDATE-151`) and builds
+  on `LAB-AUTHORITY-001`'s canonical multi-Component labs (`00`–`05`) with the
+  `1.5.1` rebinding and expanded progressive lab curriculum (`00`–`13`).
+
+Explicitly deferred to `1.6.0` (`verification/1.5.0-approved-deferrals.json`,
+operator approved): `RETAINED-SCALE-LIMITS-001`, `RETAINED-UNIT-PACKAGE-001`
+(full cross-OS retained-unit packaging), `HOST-WINARM-001` (Windows ARM64 host
+realization), `COMMAND-WORKER-001`, `WORKER-001`, `SDLC-001`, and
+`PERF-TELEMETRY-001` (ADR 0089 longitudinal SDLC telemetry). FreeBSD remains active
+work rather than a fourth fully qualified first-class platform. Production
+OS-sandboxed containment backends remain an architecture contract rather than
+shipped host backends.
+
+Still must not be claimed:
+
+- That `v1.5.1` is published before release publication and independent
+  `verify-published` succeed.
+- That the stable Google Workspace pair contains this `1.5.1` edition before
+  explicit account-bound publication and export-back verification succeed.
+- That `1.6.0`-deferred scale, Windows ARM64, FreeBSD first-class qualification,
+  longitudinal telemetry, or OS-sandboxed production containment backends are shipped.
+- Invented productivity, cost, quality, throughput, or ROI percentages.
+
 ## 1.4.0 edition publication (2026-12-08)
 
 The stable Google Workspace pair was updated in place from exact source revision

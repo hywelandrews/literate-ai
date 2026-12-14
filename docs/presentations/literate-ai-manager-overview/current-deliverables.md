@@ -1,14 +1,16 @@
-# 1.4.0 deliverables
+# 1.5.1 deliverables
 
-The checked-in members below are the verified local **1.4.0 runtime-isolation,
-native-repair, and qualification-diagnostics edition**. The stable Google Workspace
-resources carry the same published 1.4.0 edition, verified by export-back. Their stable
-IDs and links did not change.
+The checked-in members below are the verified local **1.5.1 containment,
+native-first adoption, atomic composition, and tiered-scale edition** (covering
+shipped `v1.5.0` and the `1.5.1` refresh train). The stable Google Workspace
+resources below retain the previously published `1.4.0` edition until explicit
+external-write authorization runs the in-place `1.5.1` update and export-back
+verification. Their stable IDs and links do not change.
 
-- Native Google Slides (stable 1.4.0 resource): [Literate-AI — Application Foundry Vision](https://docs.google.com/presentation/d/1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE/edit?usp=drivesdk)
-  — export-back verified 26 slides / 26 notes pages.
-- Native Google Doc (stable 1.4.0 resource): [Literate-AI — Application Foundry Narrative](https://docs.google.com/document/d/1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA/edit?usp=drivesdk)
-  — export-back verified 73 headings, matching the accepted local member.
+- Native Google Slides (stable resource; `1.5.1` in-place publish pending): [Literate-AI — Application Foundry Vision](https://docs.google.com/presentation/d/1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE/edit?usp=drivesdk)
+  — local verified 26 slides / 26 notes pages; export-back verification pending publish.
+- Native Google Doc (stable resource; `1.5.1` in-place publish pending): [Literate-AI — Application Foundry Narrative](https://docs.google.com/document/d/1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA/edit?usp=drivesdk)
+  — local verified 73 headings; export-back verification pending publish.
 - Generated PowerPoint:
   [literate-ai-manager-and-engineering-overview.pptx](literate-ai-manager-and-engineering-overview.pptx)
 - Generated Word:
@@ -30,14 +32,14 @@ SHA-256. Trust the acceptance report for the digest of the exact committed artif
 | Component | `component://literate-ai/literate-ai-overview` (terminal) |
 | Capability | `literate-ai.document-pair` |
 | Ecosystem | `google-workspace` |
-| Edition | 1.4.0 (local and Google Workspace members verified) |
+| Edition | 1.5.1 (local verified & preflight checked; Google Workspace publish pending) |
 | Members | `presentation`, `narrative` |
 | Local presentation | `docs/presentations/literate-ai-manager-overview/literate-ai-manager-and-engineering-overview.pptx` |
 | Local narrative | `docs/presentations/literate-ai-manager-overview/literate-ai-manager-and-engineering-overview.docx` |
 | Published presentation | Slides file `1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE` |
 | Published narrative | Doc file `1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA` |
-| Slides | 26 local; 26 on export-back |
-| Notes slides | 26 local; 26 on export-back |
+| Slides | 26 local; export-back pending publish |
+| Notes slides | 26 local; export-back pending publish |
 | Narrative headings | Verified by the current acceptance report; export-back must match |
 | Local identities | Recorded by the current acceptance report and publication receipt |
 | Geometry scan | 0 elements outside 1280 × 720; 0 overlapping text-bearing frames. Geometry-escape is not the overflow gate — `scripts/verify_document_pair.py` now checks both; `render_slides.py` prints an AABB overlap report for inspection. |

@@ -1107,9 +1107,9 @@ for `1.3.1`, `1.4.0`, and `1.5.0`.
 - **Depends on:** none
 - **Completion prerequisites:** none
 - **Implementation:**
-  - [ ] Update overview specifications and builders for 1.5.1; regenerate .pptx and .docx; add 1.5.1 to literate.release.json opt_in_releases when gating 1.5.1; publish in place to Google Workspace and update README.md links/status
+  - [ ] Update overview specifications and builders for 1.5.1; regenerate .pptx and .docx; add 1.5.1 to literate.release.json opt_in_releases when gating 1.5.1; publish in place to Google Workspace and update README.md links/status *(local 1.5.1 refresh, visual QA, 11/11 document-pair acceptance, `opt_in_releases` update, and read-only Google Workspace preflight completed on `feat/v151-collateral-refresh`; pending external Google Workspace publish + export-back verification)*
 - **Evidence:**
-  - [ ] Regenerated .pptx and .docx pass visual and document-pair verification, Google Workspace in-place publication receipt passes preflight, and export-back verification matches checked-in artifacts
+  - [ ] Regenerated .pptx and .docx pass visual and document-pair verification, Google Workspace in-place publication receipt passes preflight, and export-back verification matches checked-in artifacts *(local acceptance 11/11, rendered visual QA, and read-only preflight `sha256:6434c595de10...` passed; external publish + export-back verification pending explicit authorization)*
 
 ### [ ] COURSE-REFRESH-151 — Refresh short onboarding courses 01 and 03 for 1.5.x containment and native-first adoption
 

@@ -1,5 +1,54 @@
 # QA ledger
 
+## 2026-12-14 1.5.1 containment, native-first adoption, atomic composition, and tiered-scale edition locally verified; Google Workspace publication pending
+
+- Refreshed the Manager and Engineering Overview document pair (`deck-specification.md`,
+  `narrative-specification.md`, `prompts/deck-authoring-prompt.md`, `build_deck.py`,
+  `build_narrative.py`, `source-notes.md`, `README.md`, `current-deliverables.md`) for
+  shipped `v1.5.0` and the `1.5.1` refresh train, and opted `"1.5.1"` into
+  `literate.release.json` `collateral[0].opt_in_releases`.
+- Revalidated live repository counts: Makefile `RELEASE_GATES` 12, Language Flavors 9,
+  Build-system Flavors 6, Concrete OS Flavors 4 (`os-freebsd` active work), Package-provider
+  Flavors 10 → **11** (`package-node-sdk` added per ADR 0073), and updated the real
+  lifecycle-driver TCB pin digest on slide 22 to `sha256:6ac73f6cea42…`.
+- Updated slides 4, 5, 13, 14, 15, 17, 18, 19, 20, 22, 23, and 25 plus the companion
+  narrative (keeping 26 slides and 73 headings with no skipped levels) to reflect
+  `litai/` containment (ADR 0071), `litai project layout plan/apply/recover`, native-first
+  `litai onboard adopt`/`create`/`remove`, atomic `litai project native-child`,
+  `litai project qualify` and retained receipt promotion, Rust/Cargo and sealed TypeScript
+  npm SDK packages, persistent canonicalized partial-clone lineage fetches and hunk-level
+  3-way merge, `litai worker align` with production action DAG and verified LAN shared
+  caches, tiered CI (ADR 0084) with 28/28 Linux/macOS/Windows Tier 3 green, Python
+  3.11–3.15 wheel support (`PyYAML==6.0.4`), bounded release trains (ADR 0085), and the
+  expanded progressive lab curriculum (`00`–`13`), while keeping `1.6.0`-deferred scale,
+  Windows ARM64, FreeBSD first-class qualification, longitudinal telemetry (ADR 0089),
+  and OS-sandboxed containment backends outside completed claims.
+- Independent document-pair acceptance passed all 11 scenarios: 26 slides at
+  1280×720, zero escaping elements, zero overlapping text-bearing frames, notes on
+  26/26 slides, 73 narrative headings with no skipped level, no unresolved
+  placeholders, and no credential material (`_build/literate-ai-manager-overview/acceptance.json`).
+- Visual QA pass 1 inspected the 26-slide contact sheet and full-resolution renders of
+  slides 4, 5, 6, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24, and 25
+  (`_build/literate-ai-manager-overview/rendered-slides/`). Fixed text clipping and
+  tight wrapping on slides 6, 13, 14, 15, 16, 17, and 24 (widened narrow top pills on
+  slides 6, 14, 16, 17, and 24; sized hero titles and callouts to eliminate bottom-line
+  clipping under Arial substitution; widened `BROWSER FRONTEND` and bottom callout on
+  slide 13; tightened the `FAN-OUT DRIVER` card and single-line caption on slide 15;
+  aligned arrow typography on slide 25). Visual QA pass 2 re-rendered and re-inspected
+  the contact sheet plus slides 6, 13, 14, 15, 16, 17, and 24: zero clipping, overflow,
+  overlap, or contrast defects remain.
+- Local artifact identities:
+  - PPTX: `sha256:bb77bb578932392ea91f080843dbff20a3e4ae424b8e58f89210c433537da6eb`
+  - DOCX: `sha256:e66b2d168dba997154add6bd7b585fa42a368c2d8cf147403d28ce8615680ba5`
+- Google Workspace read-only preflight (`--preflight-only`) passed cleanly with live
+  pair-wide preflight identity
+  `sha256:6434c595de10cecbcac39c55631550cd814d245d745d53bcb48f9ff4f84d6a9a`, confirming
+  `can_edit`/`can_download`/`can_share` and `nvidia.com` domain reader + owner-only access
+  on both stable resources (`1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE` v45 and
+  `1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA` v54). External Google Workspace in-place
+  publication and export-back verification remain pending explicit external-write
+  authorization.
+
 ## 2026-12-08 1.4.0 runtime-isolation, native-repair, and qualification-diagnostics edition published
 
 - Regenerated both required members after reconciling the 1.4.0 contribution sweep
