@@ -22,7 +22,7 @@ try{
     page.on('pageerror',error=>errors.push(error.message));
     page.on('console',message=>{if(message.type()==='error')errors.push(message.text())});
     page.on('response',response=>{if(response.status()>=400)errors.push(`${response.status()} ${response.url()}`)});
-    for(const suffix of ['', 'docs/README.html','docs/user/getting-started.html','docs/user/concepts.html','docs/user/html-repository-explorer.html','docs/conference/presenter-guide.html','docs/conference/attendee-setup.html','README.html']){
+    for(const suffix of ['', 'docs/README.html','docs/user/getting-started.html','docs/user/concepts.html','docs/user/html-repository-explorer.html','docs/conference/presenter-guide.html','docs/conference/attendee-setup.html','labs/README.html','README.html']){
       const response=await page.goto(base+suffix,{waitUntil:'networkidle0'});
       assert.equal(response.status(),200,`${width} ${suffix}`);
       assert.ok(await page.$('main h1'),`missing heading ${suffix}`);
@@ -41,7 +41,8 @@ try{
         await fs.writeFile(path.join(output,`home-${width}-structure.txt`),await page.$eval('main',node=>node.innerText));
       }
       if(suffix==='README.html'){
-        await page.click('summary');
+        if(await page.$('summary')) await page.click('summary');
+        assert.ok(await page.$('main table'),`missing release download table ${width}`);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`download table overflow ${width}`);
         await page.screenshot({path:path.join(output,`welcome-${width}.png`),fullPage:true});
       }
@@ -58,6 +59,12 @@ try{
     assert.notEqual(await page.$eval('input[type=range]',node=>node.value),previous);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     results.push({width,path:'labs/00-grumpy-counter/index.html',interaction:'modulus changes'});
+    await page.goto(base+'labs/06-contained-catalog/index.html',{waitUntil:'networkidle0'});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow ${width} lab 06`);
+    results.push({width,path:'labs/06-contained-catalog/index.html',status:200,overflow:false});
+    await page.goto(base+'labs/13-workers-tasks-release/index.html',{waitUntil:'networkidle0'});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow ${width} lab 13`);
+    results.push({width,path:'labs/13-workers-tasks-release/index.html',status:200,overflow:false});
     assert.deepEqual(errors,[],`${width} browser errors`);
     await page.close();
   }

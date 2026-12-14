@@ -1125,19 +1125,20 @@ for `1.3.1`, `1.4.0`, and `1.5.0`.
 - **Evidence:**
   - [ ] Both rebuilt courses pass litai video verify against their updated manifests, retain verified media receipts, and pass human visual/audio playback review
 
-### [ ] CONF-SITE-151 — Refresh conference evolution deck and conference site/offline kit for 1.5.x
+### [x] CONF-SITE-151 — Refresh conference evolution deck and conference site/offline kit for 1.5.x
 
 - **Release target:** 1.5.1
 - **Priority:** P2
 - **Owner:** docs/presentations/literate-ai-evolution-conference/ and docs/conference/
 - **Direction:** Refresh the literate-ai-evolution-conference browser deck and the conference website/offline kit (attendee-setup.md, publication.json) to reflect 1.5.x downloads, restored Windows qualification, and refreshed labs.
-- **Conclusion:** Update the HTML5 conference deck specification and PowerPoint compatibility export for 1.5.x, align docs/conference/attendee-setup.md and docs/conference/README.md with v1.5.x downloads and refreshed labs, rebuild the offline kit, and refresh docs/conference/publication.json after site/browser checks.
+- **Conclusion:** Refreshed `docs/presentations/literate-ai-evolution-conference/` (HTML5 deck, PowerPoint compatibility export, `deck-specification.md`, `source-notes.md`, `README.md`, `render_deck.py`, `html-validation.json`, and `validation.json`) for `v1.5.0`/`v1.5.1` (`litai/` containment, `litai onboard create`/`adopt`/`remove`, `litai project layout`, atomic `native-child`, `authored-qualify`, Rust/Cargo + sealed TypeScript SDKs, workers/tasks, Python 3.11–3.15 wheel support, restored Linux/macOS/Windows Tier 3 qualification, and the 14-lab Track I `00`–`05` + Track II `06`–`13` curriculum); updated `docs/conference/{README.md,attendee-setup.md,presenter-guide.md,publication.json}` and `scripts/{build_conference_site.mjs,verify_conference_site.py,verify_conference_browser.mjs}`; rebuilt and verified the full conference site and 14-lab offline kit.
 - **Depends on:** LAB-REFRESH-151
 - **Completion prerequisites:** LAB-REFRESH-151
 - **Implementation:**
-  - [ ] Update docs/presentations/literate-ai-evolution-conference/ sources, HTML5 deck, and .pptx export; update docs/conference/attendee-setup.md, docs/conference/README.md, and docs/conference/publication.json; rebuild conference site and offline kit
+  - [x] Update `docs/presentations/literate-ai-evolution-conference/` sources, HTML5 deck, and `.pptx` export; update `docs/conference/{README.md,attendee-setup.md,presenter-guide.md,publication.json}` and `scripts/{build_conference_site.mjs,verify_conference_site.py,verify_conference_browser.mjs}`; rebuild conference site and offline kit
 - **Evidence:**
-  - [ ] HTML5 deck passes verify_html_deck.py and verify_html_browser.mjs; PowerPoint export passes verify_deck.py; conference site and offline kit pass verify_conference_site.py and verify_conference_browser.mjs
+  - [x] HTML5 deck passes `verify_html_deck.py --browser-review pass` (14 slides, 14 notes, 4 embedded PNG data URIs, `sha256:df38c445c4c4f7f5e89e4d0b3da894955f2396af7bc87d96cc4f39ee7e2e1a89`) and `verify_html_browser.mjs` (desktop 1440×900 + mobile 390×844, 0 findings, visual inspection passed); PowerPoint export passes `render_deck.py` (14 rendered slides, 0 text-frame overlaps, visual inspection passed) and `verify_deck.py --render-dir _build/conference-deck/rendered --visual-review pass` (`sha256:554850ca91d50daeed76170fbb524c77958bd2e6cbf85a67e1f0e34da1471bc6`); conference site and 14-lab offline kit pass `build_conference_site.mjs`, `verify_conference_site.py` (3,313 HTML pages, 25,217 local links checked, 0 findings, 14 independent labs verified), and `verify_conference_browser.mjs` (24 desktop/mobile navigation & interaction checks, 0 findings)
+
 ## Completed 1.3.1 / 1.4.0 / 1.5.0 manifest goals
 
 <a id="test-cache-001-checkpointgate-skip-logic-is-not-dependency-aware-it-only-detects-a-changed-test-file-not-a-changed-dependency"></a>
