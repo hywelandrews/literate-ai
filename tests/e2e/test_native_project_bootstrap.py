@@ -147,6 +147,14 @@ class NativeProjectBootstrapTests(NativeRepositoryFixture):
             self.assertEqual(
                 status["project"]["conversion_authority"]["stage"], "original"
             )
+            self.assertEqual(
+                status["project"]["locks"],
+                {"state": "not-applicable", "count": 0, "identities": []},
+            )
+            self.assertEqual(
+                status["project"]["tracker"]["project_file"],
+                "litai/literate.project.json",
+            )
             self.assertEqual(status["native_delivery"]["state"], "bootstrap-only")
             handoff = status["native_delivery"]["handoff"]
             self.assertEqual(handoff["start"], "litai/SKILL.md")

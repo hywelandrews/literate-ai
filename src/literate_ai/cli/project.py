@@ -71,12 +71,16 @@ from literate_ai.adapters.project_validation import (
 from literate_ai.adapters.project_validation import (
     validated_project_authority_identity as adapter_project_authority_identity,
 )
-from literate_ai.adapters.repository_catalogs import plan_inherited_catalogs
+from literate_ai.adapters.repository_catalogs import (
+    RepositoryCatalogError,
+    plan_inherited_catalogs,
+)
 from literate_ai.adapters.repository_lineage import (
     FilesystemRepositoryLineageStore,
     GitRepositoryLineageError,
     GitRepositorySnapshotProvider,
     RepositoryLineageStoreError,
+    default_repository_lineage_cache_root,
     repository_parent_reference,
 )
 from literate_ai.adapters.repository_updates import (
@@ -104,7 +108,10 @@ from literate_ai.application.project_update_work_items import (
     project_update_work_items,
 )
 from literate_ai.application.project_updates import ProjectUpdateService
-from literate_ai.application.repository_lineage import resolve_repository_lineage
+from literate_ai.application.repository_lineage import (
+    RepositoryLineageResolutionError,
+    resolve_repository_lineage,
+)
 from literate_ai.application.repository_parent_follow import (
     is_exact_git_object_id,
     next_release_line,
@@ -352,13 +359,9 @@ def project_lifecycle_from_args(args) -> dict[str, Any]:
 
 
 def _repository_fetch_provider(args) -> GitRepositorySnapshotProvider:
-    configured = os.environ.get("OBJ_DIR")
-    object_root = (
-        Path(configured).expanduser() if configured else Path.cwd() / "_build"
-    ).resolve()
     deadlines = repository_fetch_deadlines_from_args(args)
     return GitRepositorySnapshotProvider(
-        object_root / "repository-lineage",
+        default_repository_lineage_cache_root(),
         deadline_policy=deadlines.policy,
         deadline_provenance=deadlines.provenance,
         deadline_field_provenance=deadlines.field_provenance,
@@ -897,9 +900,11 @@ def update_project_from_args(args) -> dict[str, Any]:
     """
     from literate_ai.adapters.derived_layout_migration import (
         apply_derived_layout_migration,
+        commit_derived_layout_migration_journal,
         has_derived_migration_journal,
         is_legacy_derived_root_project,
         plan_derived_layout_migration,
+        rollback_derived_layout_migration_journal,
     )
     from literate_ai.adapters.project_layout_planning import ProjectLayoutPlanError
 
@@ -945,30 +950,11 @@ def update_project_from_args(args) -> dict[str, Any]:
 
     legacy_migration_plan: dict[str, Any] | None = None
     layout_migration_applied: dict[str, Any] | None = None
+    layout_migration_staged = False
     if is_legacy_derived_root_project(project.root):
         try:
             report_progress("Planning automatic litai/ layout migration")
             legacy_migration_plan = plan_derived_layout_migration(project.root)
-            if getattr(args, "apply", False):
-                report_progress("Migrating legacy root layout into litai/")
-                layout_migration_applied = apply_derived_layout_migration(
-                    project.root,
-                    legacy_migration_plan["plan_identity"],
-                    acknowledge=True,
-                )
-                moved_map = {
-                    item["source"]: item["destination"]
-                    for item in layout_migration_applied.get("moves", ())
-                }
-                take_upstream = frozenset(
-                    moved_map.get(path, path) for path in take_upstream
-                )
-                keep_local = frozenset(moved_map.get(path, path) for path in keep_local)
-                project = discover_project(project.root)
-                assert project is not None
-                selection, lineage = FilesystemRepositoryLineageStore(
-                    project.root
-                ).load()
         except (
             ProjectLayoutPlanError,
             ProjectError,
@@ -976,31 +962,108 @@ def update_project_from_args(args) -> dict[str, Any]:
         ) as exc:
             raise CliFailure(exc.code, str(exc)) from exc
 
-    if project.definition.framework_directory == "litai" and not selection.parents:
-        from literate_ai.adapters.project_initialization import (
-            INITIALIZATION_BASELINE_FILE,
-        )
-        from literate_ai.adapters.project_updates import _read_contract
-        from literate_ai.contracts import ProjectInitializationBaseline
-
+    def stage_legacy_layout_migration() -> None:
+        nonlocal layout_migration_applied, layout_migration_staged
+        nonlocal take_upstream, keep_local, project, selection, lineage
+        assert legacy_migration_plan is not None
         try:
-            baseline = _read_contract(
+            report_progress("Migrating legacy root layout into litai/")
+            layout_migration_applied = apply_derived_layout_migration(
                 project.root,
-                INITIALIZATION_BASELINE_FILE,
-                ProjectInitializationBaseline,
+                legacy_migration_plan["plan_identity"],
+                acknowledge=True,
+                retain_journal=True,
             )
-        except (ProjectError, ProjectUpdateError) as exc:
-            raise CliFailure(exc.code, exc.message) from exc
-        if baseline.profile == "native":
-            return _update_native_project(args, project)
-        return _update_contained_generated_root_project(
-            args,
-            project,
-            selection,
-            lineage,
-            layout_migration=layout_migration_applied,
+            layout_migration_staged = True
+            moved_map = {
+                item["source"]: item["destination"]
+                for item in layout_migration_applied.get("moves", ())
+            }
+            take_upstream = frozenset(
+                moved_map.get(path, path) for path in take_upstream
+            )
+            keep_local = frozenset(moved_map.get(path, path) for path in keep_local)
+            project = discover_project(project.root)
+            assert project is not None
+            selection, lineage = FilesystemRepositoryLineageStore(
+                project.root
+            ).load()
+        except (
+            ProjectLayoutPlanError,
+            ProjectError,
+            RepositoryLineageStoreError,
+        ) as exc:
+            raise CliFailure(exc.code, str(exc)) from exc
+
+    def rollback_staged_layout_migration() -> None:
+        nonlocal layout_migration_staged
+        if not layout_migration_staged:
+            return
+        assert layout_migration_applied is not None
+        layout_migration_staged = False
+        try:
+            rollback_derived_layout_migration_journal(
+                project.root,
+                layout_migration_applied["plan_identity"],
+            )
+        except (ProjectLayoutPlanError, OSError) as rollback_error:
+            raise CliFailure(
+                "repository_update.rollback_failed",
+                "composite project update failed and its staged litai/ layout "
+                f"migration could not be rolled back: {rollback_error}",
+            ) from rollback_error
+
+    def commit_staged_layout_migration() -> None:
+        nonlocal layout_migration_staged
+        if not layout_migration_staged:
+            return
+        assert layout_migration_applied is not None
+        commit_derived_layout_migration_journal(
+            project.root,
+            layout_migration_applied["plan_identity"],
         )
+        layout_migration_staged = False
+
     if not selection.parents:
+        if legacy_migration_plan is not None and getattr(args, "apply", False):
+            stage_legacy_layout_migration()
+            try:
+                result = _update_contained_generated_root_project(
+                    args,
+                    project,
+                    selection,
+                    lineage,
+                    layout_migration=layout_migration_applied,
+                )
+            except BaseException:
+                rollback_staged_layout_migration()
+                raise
+            commit_staged_layout_migration()
+            return result
+        if project.definition.framework_directory == "litai":
+            from literate_ai.adapters.project_initialization import (
+                INITIALIZATION_BASELINE_FILE,
+            )
+            from literate_ai.adapters.project_updates import _read_contract
+            from literate_ai.contracts import ProjectInitializationBaseline
+
+            try:
+                baseline = _read_contract(
+                    project.root,
+                    INITIALIZATION_BASELINE_FILE,
+                    ProjectInitializationBaseline,
+                )
+            except (ProjectError, ProjectUpdateError) as exc:
+                raise CliFailure(exc.code, exc.message) from exc
+            if baseline.profile == "native":
+                return _update_native_project(args, project)
+            return _update_contained_generated_root_project(
+                args,
+                project,
+                selection,
+                lineage,
+                layout_migration=layout_migration_applied,
+            )
         provider = _repository_fetch_provider(args)
         if legacy_migration_plan is not None:
             return {
@@ -1041,16 +1104,58 @@ def update_project_from_args(args) -> dict[str, Any]:
                 ),
             )
         )
+
+    # Pre-flight upstream fetch, lineage resolution, and inherited catalog
+    # planning BEFORE mutating a single file via `layout_migration`, so fetch
+    # or remote-ref errors leave the repository completely untouched.
+    preflight_lineage_cache: dict[object, object] = {}
+    preflight_catalog_cache: dict[object, object] = {}
+    if legacy_migration_plan is not None and getattr(args, "apply", False):
+        target_selection = (
+            follow_selection if follow_selection is not None else selection
+        )
+        try:
+            report_progress(
+                "Pre-flighting upstream parent lineage before layout migration"
+            )
+            preflight_lineage = resolve_repository_lineage(target_selection, provider)
+            preflight_catalogs = plan_inherited_catalogs(preflight_lineage, provider)
+        except (
+            GitRepositoryLineageError,
+            RepositoryLineageResolutionError,
+            RepositoryCatalogError,
+            ProjectError,
+        ) as exc:
+            raise CliFailure(exc.code, exc.message) from exc
+        preflight_lineage_cache[target_selection] = preflight_lineage
+        preflight_catalog_cache[preflight_lineage] = preflight_catalogs
+        stage_legacy_layout_migration()
+
+    def resolve_lineage_for_update(item):
+        if item in preflight_lineage_cache:
+            return preflight_lineage_cache[item]
+        return resolve_repository_lineage(item, provider)
+
+    def plan_catalogs_for_update(prospective):
+        if prospective in preflight_catalog_cache:
+            return preflight_catalog_cache[prospective]
+        return plan_inherited_catalogs(prospective, provider)
+
+    update_target_path = (
+        Path(args.path) if Path(args.path).exists() else project.root
+    )
     follow_applied: dict[str, object] | None = None
     reparent = None
     reparent_staged = False
 
     def rollback_staged_reparent() -> None:
+        nonlocal reparent_staged
         if not reparent_staged:
             return
         assert reparent is not None and follow_plan is not None
+        reparent_staged = False
         try:
-            reparent.rollback_staged_update(Path(args.path), follow_plan)
+            reparent.rollback_staged_update(update_target_path, follow_plan)
         except RepositoryReparentError as rollback_error:
             raise CliFailure(
                 "repository_update.rollback_failed",
@@ -1058,36 +1163,44 @@ def update_project_from_args(args) -> dict[str, Any]:
                 "could not be rolled back",
             ) from rollback_error
 
+    def rollback_staged_transaction() -> None:
+        reparent_error: BaseException | None = None
+        try:
+            rollback_staged_reparent()
+        except BaseException as exc:
+            reparent_error = exc
+        rollback_staged_layout_migration()
+        if reparent_error is not None:
+            raise reparent_error
+
     try:
         follow_plan = None
         if follow_selection is not None:
             report_progress(f"Planning parent-selector change to {follow_revision}")
             reparent = FilesystemRepositoryReparentAdapter(
-                resolver=lambda item: resolve_repository_lineage(item, provider)
+                resolver=resolve_lineage_for_update
             )
-            follow_plan = reparent.plan(Path(args.path), follow_selection)
+            follow_plan = reparent.plan(update_target_path, follow_selection)
             if getattr(args, "apply", False):
                 report_progress("Staging parent-selector change")
                 follow_applied = reparent.apply(
-                    Path(args.path), follow_plan, validate_authority=False
+                    update_target_path, follow_plan, validate_authority=False
                 )
                 reparent_staged = True
             else:
                 follow_applied = None
         report_progress("Planning inherited catalog and framework updates")
         repository_updates = FilesystemRepositoryUpdateAdapter(
-            lineage_resolver=lambda item: resolve_repository_lineage(item, provider),
-            catalog_planner=lambda prospective: plan_inherited_catalogs(
-                prospective, provider
-            ),
+            lineage_resolver=resolve_lineage_for_update,
+            catalog_planner=plan_catalogs_for_update,
             base_reader=provider.update_blobs,
         )
         if follow_plan is not None and not getattr(args, "apply", False):
             lineage_update = repository_updates.plan(
-                Path(args.path), reparent_plan=follow_plan
+                update_target_path, reparent_plan=follow_plan
             )
         else:
-            lineage_update = repository_updates.plan(Path(args.path))
+            lineage_update = repository_updates.plan(update_target_path)
         conflict_paths = frozenset(
             item.path
             for item in lineage_update.contract.files
@@ -1120,6 +1233,8 @@ def update_project_from_args(args) -> dict[str, Any]:
                 (
                     item.classification
                     in {
+                        ProjectUpdateClassification.UNCHANGED,
+                        ProjectUpdateClassification.ALREADY_CURRENT,
                         ProjectUpdateClassification.LOCAL_ONLY,
                         ProjectUpdateClassification.CONFLICT,
                         ProjectUpdateClassification.PRESERVED_DYNAMIC,
@@ -1138,7 +1253,7 @@ def update_project_from_args(args) -> dict[str, Any]:
         # prospective catalog. The final returned plan always checks its closure.
         framework_plan = FilesystemProjectUpdateAdapter(
             protected_paths=protected_paths, base_reader=provider.update_blobs
-        ).plan(Path(args.path), check_compatibility=False)
+        ).plan(update_target_path, check_compatibility=False)
         from literate_ai.adapters.update_merge import load_resolutions
 
         resolutions = load_resolutions(
@@ -1182,10 +1297,10 @@ def update_project_from_args(args) -> dict[str, Any]:
 
         framework_plan = complete_framework_plan(project.root)
     except (ProjectUpdateError, RepositoryUpdateError, RepositoryReparentError) as exc:
-        rollback_staged_reparent()
+        rollback_staged_transaction()
         raise CliFailure(exc.code, exc.message) from exc
     except BaseException:
-        rollback_staged_reparent()
+        rollback_staged_transaction()
         raise
     reported_lineage = lineage
     if follow_plan is not None:
@@ -1220,10 +1335,10 @@ def update_project_from_args(args) -> dict[str, Any]:
 
     try:
         _attach_update_conflict_evidence(
-            args, Path(args.path).resolve(), value, framework_plan, lineage_update
+            args, update_target_path.resolve(), value, framework_plan, lineage_update
         )
     except BaseException:
-        rollback_staged_reparent()
+        rollback_staged_transaction()
         raise
 
     if getattr(args, "apply", False):
@@ -1285,7 +1400,7 @@ def update_project_from_args(args) -> dict[str, Any]:
             applied = None
             evidence_migration = None
             repository_applied = repository_updates.apply(
-                Path(args.path),
+                update_target_path,
                 lineage_update,
                 adopt_added=getattr(args, "adopt_added", False),
                 take_upstream=take_upstream,
@@ -1299,9 +1414,19 @@ def update_project_from_args(args) -> dict[str, Any]:
                 },
             )
             assert applied is not None
+            if layout_migration_applied is not None:
+                from literate_ai.adapters.derived_layout_migration import (
+                    _renew_migrated_component_locks,
+                )
+
+                _renew_migrated_component_locks(project.root)
+            commit_staged_layout_migration()
         except (ProjectUpdateError, RepositoryUpdateError) as exc:
-            rollback_staged_reparent()
+            rollback_staged_transaction()
             raise CliFailure(exc.code, exc.message) from exc
+        except BaseException:
+            rollback_staged_transaction()
+            raise
         framework_diffs = value["framework"].get("conflict_diffs", [])
         value["framework"] = framework_plan.to_dict()
         value["framework"]["conflict_diffs"] = framework_diffs
@@ -1321,12 +1446,6 @@ def update_project_from_args(args) -> dict[str, Any]:
             if item.path in resolutions
         ]
         value["framework"]["applied"] = applied.to_dict()
-        if layout_migration_applied is not None:
-            from literate_ai.adapters.derived_layout_migration import (
-                _renew_migrated_component_locks,
-            )
-
-            _renew_migrated_component_locks(project.root)
         if evidence_migration is not None and evidence_migration.migrated:
             value["retained_evidence_migration"] = evidence_migration.to_dict()
         value["mode"] = "applied"
@@ -1474,6 +1593,9 @@ def project_layout_from_args(args) -> dict[str, Any]:
         recover_derived_layout_migration,
     )
     from literate_ai.adapters.project_layout_migration import (
+        _RECORDS as _LEGACY_RETAINED_RECORDS,
+    )
+    from literate_ai.adapters.project_layout_migration import (
         apply_legacy_layout_migration,
         plan_legacy_layout_migration,
         recover_legacy_layout_migration,
@@ -1496,8 +1618,26 @@ def project_layout_from_args(args) -> dict[str, Any]:
         snapshot = ProjectConfigurationStore.discover(target)
         if snapshot is None:
             return False
-        conversion_file = snapshot.root / ".literate" / "conversion-authority.json"
-        return not conversion_file.is_file()
+        return not all(
+            (snapshot.root / record).is_file() for record in _LEGACY_RETAINED_RECORDS
+        )
+
+    positional = getattr(args, "path", None)
+    flag = getattr(args, "project", None)
+    if positional is not None and flag is not None:
+        if Path(positional).resolve() != Path(flag).resolve():
+            raise CliFailure(
+                "cli.usage",
+                "conflicting positional path and --project arguments",
+            )
+        resolved_project = flag
+    elif positional is not None:
+        resolved_project = positional
+    elif flag is not None:
+        resolved_project = flag
+    else:
+        resolved_project = "."
+    args.project = resolved_project
 
     try:
         project = Path(args.project)

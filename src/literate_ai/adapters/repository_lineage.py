@@ -9,10 +9,10 @@ import re
 import shutil
 import stat
 import tempfile
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from literate_ai._cache_lock import CacheLockError, exclusive_cache_lock
 from literate_ai._filesystem import path_is_link_or_reparse, stat_is_link_or_reparse
@@ -45,6 +45,7 @@ _MAX_GIT_DIAGNOSTIC_BYTES = 8 * 1024 * 1024
 _MAX_CATALOG_FILES = 16_384
 _MAX_CATALOG_BYTES = 256 * 1024 * 1024
 _MAX_CACHE_OBJECT_ENTRIES = 131_072
+_BLOB_FETCH_BATCH_SIZE = 512
 _NON_FETCH_GIT_TIMEOUT_SECONDS = 120
 _SCP_REPOSITORY = re.compile(r"^(?P<user>[^/@:]+)@(?P<host>[^/:]+):(?P<path>.+)$")
 RepositoryGitProcessRunner = Callable[..., BoundedProcessResult]
@@ -372,6 +373,67 @@ class FilesystemRepositoryLineageStore:
             cls._atomic_write(path, content)
 
 
+def canonical_repository_cache_url(repository_url: str) -> str:
+    """Canonicalize a Git repository URL for local bare-cache keying only.
+
+    Network Git URLs differing only by trailing ``/``, trailing ``.git``, or
+    scheme/hostname case (for example ``https://github.com/org/repo`` vs
+    ``https://github.com/org/repo.git``) share one local bare cache repository.
+    The exact requested URL remains untouched in all lineage evidence and
+    remote Git transport invocations.
+    """
+    parsed = urlsplit(repository_url)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https", "ssh", "git"}:
+        if scheme == "file" and parsed.path.endswith("/") and parsed.path != "/":
+            return urlunsplit(
+                (
+                    scheme,
+                    parsed.netloc,
+                    parsed.path.rstrip("/"),
+                    parsed.query,
+                    parsed.fragment,
+                )
+            )
+        if not scheme:
+            scp = _SCP_REPOSITORY.match(repository_url)
+            if scp is not None:
+                scp_path = scp.group("path").rstrip("/")
+                if (
+                    scp_path.endswith(".git")
+                    and not scp_path.endswith("/.git")
+                    and len(scp_path) > 4
+                ):
+                    scp_path = scp_path[:-4]
+                return f"{scp.group('user')}@{scp.group('host').lower()}:{scp_path}"
+        return repository_url
+    netloc = parsed.netloc
+    if "@" in netloc:
+        userinfo, hostport = netloc.rsplit("@", 1)
+        netloc = f"{userinfo}@{hostport.lower()}"
+    else:
+        netloc = netloc.lower()
+    path = parsed.path.rstrip("/")
+    if path.endswith(".git") and not path.endswith("/.git") and len(path) > 4:
+        path = path[:-4]
+    return urlunsplit((scheme, netloc, path, parsed.query, parsed.fragment))
+
+
+def default_repository_lineage_cache_root() -> Path:
+    """Resolve the repository-lineage bare-repo cache root without polluting CWD.
+
+    Respects explicit ``OBJ_DIR`` when set (Make, CI, and test isolation);
+    otherwise places the shared cache under the host-native operator cache root
+    from :func:`literate_ai.adapters.user_paths.resolve_host_paths`.
+    """
+    configured = os.environ.get("OBJ_DIR")
+    if configured:
+        return Path(configured).expanduser().resolve() / "repository-lineage"
+    from literate_ai.adapters.user_paths import resolve_host_paths
+
+    return Path(resolve_host_paths().cache_root).resolve() / "repository-lineage"
+
+
 class GitRepositorySnapshotProvider:
     """Resolve exact Git commits and read authority without a working-tree checkout."""
 
@@ -496,6 +558,24 @@ class GitRepositorySnapshotProvider:
     ) -> ResolvedRepositorySnapshot:
         with self._locked_repository(reference.repository_url) as repository:
             revision = self._resolve_revision(repository, reference)
+            authority_oids = self._tree_blob_oids(
+                repository,
+                revision,
+                (
+                    _PROJECT_FILE,
+                    f"litai/{_PROJECT_FILE}",
+                    REPOSITORY_PARENT_FILE,
+                    f"litai/{REPOSITORY_PARENT_FILE}",
+                ),
+            )
+            if authority_oids:
+                self._ensure_blobs(
+                    repository,
+                    reference.repository_url,
+                    revision,
+                    authority_oids.values(),
+                    requested_revision=reference.requested_revision,
+                )
         manifest, prefix = self._manifest_blob(repository, revision)
         parent = self._blob(repository, revision, f"{prefix}{REPOSITORY_PARENT_FILE}")
         try:
@@ -547,6 +627,28 @@ class GitRepositorySnapshotProvider:
                 raise ValueError("unsafe update base path")
         with self._locked_repository(reference.repository_url) as repository:
             self._resolve_revision(repository, reference)
+            candidate_paths = tuple(
+                dict.fromkeys(
+                    candidate
+                    for path in paths
+                    for candidate in (
+                        (path,)
+                        if path.startswith("litai/")
+                        else (path, f"litai/{path}")
+                    )
+                )
+            )
+            if candidate_paths:
+                blob_oids = self._tree_blob_oids(
+                    repository, reference.requested_revision, candidate_paths
+                )
+                if blob_oids:
+                    self._ensure_blobs(
+                        repository,
+                        reference.repository_url,
+                        reference.requested_revision,
+                        blob_oids.values(),
+                    )
             result = {}
             for path in paths:
                 try:
@@ -580,98 +682,118 @@ class GitRepositorySnapshotProvider:
         )
         with self._locked_repository(node.repository_url) as repository:
             revision = self._resolve_revision(repository, reference)
-        if revision != node.resolved_revision:
-            raise GitRepositoryLineageError(
-                "repository_lineage.revision_changed",
-                "exact repository revision changed during catalog resolution",
-            )
-        manifest, _prefix = self._manifest_blob(repository, revision)
-        if (
-            ContentIdentity(HashAlgorithm.SHA256, hashlib.sha256(manifest).hexdigest())
-            != node.project_identity
-        ):
-            raise GitRepositoryLineageError(
-                "repository_lineage.project_changed",
-                "repository project authority differs from the resolved lineage",
-            )
-        try:
-            definition = parse_project_configuration(manifest)
-        except ValueError as exc:
-            raise GitRepositoryLineageError(
-                "repository_lineage.authority_invalid",
-                f"repository project authority is invalid: {exc}",
-            ) from exc
-        roots = tuple(
-            sorted(
-                set(
-                    definition.component_roots
-                    + definition.flavor_roots
-                    + definition.skill_roots
-                    + definition.mcp_roots
-                    + definition.workflow_roots
-                    + definition.routing_roots
-                )
-            )
-        )
-        if not roots:
-            return ResolvedRepositoryCatalog(node, definition, ())
-        result = self._run(
-            repository,
-            "ls-tree",
-            "-r",
-            "-z",
-            "--full-tree",
-            revision,
-            "--",
-            *roots,
-        )
-        if result.returncode != 0:
-            raise GitRepositoryLineageError(
-                "repository_lineage.catalog_unavailable",
-                "repository catalog tree could not be read",
-            )
-        records = tuple(item for item in result.stdout.split(b"\0") if item)
-        if len(records) > _MAX_CATALOG_FILES:
-            raise GitRepositoryLineageError(
-                "repository_lineage.catalog_oversized",
-                "repository catalog exceeds the tracked-file limit",
-            )
-        entries: list[tuple[str, bytes, str]] = []
-        for record in records:
-            metadata, separator, raw_path = record.partition(b"\t")
-            fields = metadata.split(b" ")
-            if not separator or len(fields) != 3:
+            if revision != node.resolved_revision:
                 raise GitRepositoryLineageError(
-                    "repository_lineage.catalog_invalid",
-                    "repository catalog tree contains an invalid Git record",
+                    "repository_lineage.revision_changed",
+                    "exact repository revision changed during catalog resolution",
                 )
-            mode, object_type, object_id = fields
-            if object_type != b"blob" or mode not in {b"100644", b"100755"}:
-                raise GitRepositoryLineageError(
-                    "repository_lineage.catalog_unsafe",
-                    "repository catalogs may contain only regular tracked files",
+            manifest_oids = self._tree_blob_oids(
+                repository,
+                revision,
+                (_PROJECT_FILE, f"litai/{_PROJECT_FILE}"),
+            )
+            if manifest_oids:
+                self._ensure_blobs(
+                    repository,
+                    node.repository_url,
+                    revision,
+                    manifest_oids.values(),
                 )
-            try:
-                path = raw_path.decode("utf-8", errors="strict")
-            except UnicodeDecodeError as exc:
-                raise GitRepositoryLineageError(
-                    "repository_lineage.catalog_invalid",
-                    "repository catalog paths must be UTF-8",
-                ) from exc
-            parsed = PurePosixPath(path)
+            manifest, _prefix = self._manifest_blob(repository, revision)
             if (
-                parsed.is_absolute()
-                or parsed.as_posix() != path
-                or ".." in parsed.parts
-                or "\\" in path
+                ContentIdentity(
+                    HashAlgorithm.SHA256, hashlib.sha256(manifest).hexdigest()
+                )
+                != node.project_identity
             ):
                 raise GitRepositoryLineageError(
-                    "repository_lineage.catalog_unsafe",
-                    "repository catalog contains an unsafe path",
+                    "repository_lineage.project_changed",
+                    "repository project authority differs from the resolved lineage",
                 )
-            entries.append((path, mode, object_id.decode("ascii")))
-        if not entries:
-            return ResolvedRepositoryCatalog(node, definition, ())
+            try:
+                definition = parse_project_configuration(manifest)
+            except ValueError as exc:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.authority_invalid",
+                    f"repository project authority is invalid: {exc}",
+                ) from exc
+            roots = tuple(
+                sorted(
+                    set(
+                        definition.component_roots
+                        + definition.flavor_roots
+                        + definition.skill_roots
+                        + definition.mcp_roots
+                        + definition.workflow_roots
+                        + definition.routing_roots
+                    )
+                )
+            )
+            if not roots:
+                return ResolvedRepositoryCatalog(node, definition, ())
+            result = self._run(
+                repository,
+                "ls-tree",
+                "-r",
+                "-z",
+                "--full-tree",
+                revision,
+                "--",
+                *roots,
+            )
+            if result.returncode != 0:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_unavailable",
+                    "repository catalog tree could not be read",
+                )
+            records = tuple(item for item in result.stdout.split(b"\0") if item)
+            if len(records) > _MAX_CATALOG_FILES:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_oversized",
+                    "repository catalog exceeds the tracked-file limit",
+                )
+            entries: list[tuple[str, bytes, str]] = []
+            for record in records:
+                metadata, separator, raw_path = record.partition(b"\t")
+                fields = metadata.split(b" ")
+                if not separator or len(fields) != 3:
+                    raise GitRepositoryLineageError(
+                        "repository_lineage.catalog_invalid",
+                        "repository catalog tree contains an invalid Git record",
+                    )
+                mode, object_type, object_id = fields
+                if object_type != b"blob" or mode not in {b"100644", b"100755"}:
+                    raise GitRepositoryLineageError(
+                        "repository_lineage.catalog_unsafe",
+                        "repository catalogs may contain only regular tracked files",
+                    )
+                try:
+                    path = raw_path.decode("utf-8", errors="strict")
+                except UnicodeDecodeError as exc:
+                    raise GitRepositoryLineageError(
+                        "repository_lineage.catalog_invalid",
+                        "repository catalog paths must be UTF-8",
+                    ) from exc
+                parsed = PurePosixPath(path)
+                if (
+                    parsed.is_absolute()
+                    or parsed.as_posix() != path
+                    or ".." in parsed.parts
+                    or "\\" in path
+                ):
+                    raise GitRepositoryLineageError(
+                        "repository_lineage.catalog_unsafe",
+                        "repository catalog contains an unsafe path",
+                    )
+                entries.append((path, mode, object_id.decode("ascii")))
+            if not entries:
+                return ResolvedRepositoryCatalog(node, definition, ())
+            self._ensure_blobs(
+                repository,
+                node.repository_url,
+                revision,
+                (oid for _, _, oid in entries),
+            )
         batch_input = "".join(f"{oid}\n" for _, _, oid in entries).encode("ascii")
         try:
             batch = self._run(
@@ -767,7 +889,8 @@ class GitRepositorySnapshotProvider:
         there is no PID file to go stale and no unrecoverable lock.
         """
 
-        key = hashlib.sha256(repository_url.encode("utf-8")).hexdigest()
+        canonical_url = canonical_repository_cache_url(repository_url)
+        key = hashlib.sha256(canonical_url.encode("utf-8")).hexdigest()
         root = self.cache_root.resolve()
         if root.exists() and (root.is_symlink() or not root.is_dir()):
             raise GitRepositoryLineageError(
@@ -814,37 +937,95 @@ class GitRepositorySnapshotProvider:
             )
         return repository
 
+    def _cached_commit(self, repository: Path, commit_oid: str) -> str | None:
+        self._require_local_object_store(repository)
+        present = self._run(repository, "cat-file", "-t", commit_oid)
+        if present.returncode == 0 and present.stdout.strip() == b"commit":
+            revision = self._required_text(
+                repository,
+                "rev-parse",
+                "--verify",
+                commit_oid + "^{commit}",
+                code="repository_lineage.revision_unavailable",
+            ).strip()
+            if revision != commit_oid:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.revision_changed",
+                    "cached commit differs from the exact requested object",
+                )
+            return revision
+        return None
+
+    def _remote_ref_commit(
+        self, repository: Path, reference: RepositoryParentReference
+    ) -> str | None:
+        """Resolve a remote ref to its exact advertised commit OID via ls-remote."""
+        requested = reference.requested_revision
+        if requested == "HEAD":
+            patterns: tuple[str, ...] = ("HEAD",)
+        elif requested.startswith("refs/"):
+            patterns = (requested, f"{requested}^{{}}")
+        else:
+            patterns = (
+                f"refs/heads/{requested}",
+                f"refs/tags/{requested}",
+                f"refs/tags/{requested}^{{}}",
+            )
+        result = self._run(
+            repository,
+            "ls-remote",
+            "--quiet",
+            reference.repository_url,
+            *patterns,
+        )
+        if result.returncode != 0:
+            return None
+        matches: dict[str, str] = {}
+        for line in result.stdout.decode("utf-8", errors="replace").splitlines():
+            oid, separator, ref = line.partition("\t")
+            if separator and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+                matches[ref] = oid
+        if requested == "HEAD":
+            return matches.get("HEAD")
+        if requested.startswith("refs/"):
+            return matches.get(f"{requested}^{{}}") or matches.get(requested)
+        head_oid = matches.get(f"refs/heads/{requested}")
+        tag_oid = matches.get(f"refs/tags/{requested}^{{}}") or matches.get(
+            f"refs/tags/{requested}"
+        )
+        if head_oid and tag_oid and head_oid != tag_oid:
+            return None
+        return tag_oid or head_oid
+
     def _resolve_revision(
         self, repository: Path, reference: RepositoryParentReference
     ) -> str:
         requested = reference.requested_revision
         if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", requested):
-            self._require_local_object_store(repository)
-            present = self._run(repository, "cat-file", "-t", requested)
-            if present.returncode == 0 and present.stdout.strip() == b"commit":
-                revision = self._required_text(
-                    repository,
-                    "rev-parse",
-                    "--verify",
-                    requested + "^{commit}",
-                    code="repository_lineage.revision_unavailable",
-                ).strip()
-                if revision != requested:
-                    raise GitRepositoryLineageError(
-                        "repository_lineage.revision_changed",
-                        "cached commit differs from the exact requested object",
-                    )
-                return revision
+            cached = self._cached_commit(repository, requested)
+            if cached is not None:
+                return cached
+        else:
+            remote_commit = self._remote_ref_commit(repository, reference)
+            if remote_commit is not None:
+                cached = self._cached_commit(repository, remote_commit)
+                if cached is not None:
+                    return cached
         # Mutable refs and absent exact objects still use the existing bounded
         # transport. FETCH_HEAD is consumed only for this actual fetch.
         self._fetch(repository, reference)
-        return self._required_text(
+        revision = self._required_text(
             repository,
             "rev-parse",
             "--verify",
             "FETCH_HEAD^{commit}",
             code="repository_lineage.revision_unavailable",
         ).strip()
+        # Retain a local cache ref so future shallow fetches negotiate existing
+        # commits as `have` and transfer only changed objects rather than
+        # re-downloading the full repository snapshot.
+        self._run(repository, "update-ref", f"refs/litai-cache/{revision}", revision)
+        return revision
 
     def _require_local_object_store(self, repository: Path) -> None:
         # Internal caches are direct bare stores. A shallow boundary is valid;
@@ -931,12 +1112,174 @@ class GitRepositorySnapshotProvider:
                 "or delegates object ownership",
             )
 
-    def _fetch(self, repository: Path, reference: RepositoryParentReference) -> None:
-        report_progress(
-            f"Fetching {reference.repository_url}#{reference.requested_revision}"
-        )
-        self._required(
+    def _tree_blob_oids(
+        self, repository: Path, revision: str, paths: tuple[str, ...]
+    ) -> dict[str, str]:
+        if not paths:
+            return {}
+        result = self._run(
             repository,
+            "ls-tree",
+            "-z",
+            "--full-tree",
+            revision,
+            "--",
+            *paths,
+        )
+        if result.returncode != 0:
+            return {}
+        mapping: dict[str, str] = {}
+        for record in result.stdout.split(b"\0"):
+            if not record:
+                continue
+            metadata, separator, raw_path = record.partition(b"\t")
+            fields = metadata.split(b" ")
+            if not separator or len(fields) != 3:
+                continue
+            mode, object_type, object_id = fields
+            if object_type != b"blob" or mode not in {b"100644", b"100755"}:
+                continue
+            try:
+                path = raw_path.decode("utf-8", errors="strict")
+            except UnicodeDecodeError:
+                continue
+            mapping[path] = object_id.decode("ascii")
+        return mapping
+
+    def _missing_blob_oids(
+        self, repository: Path, oids: Iterable[str]
+    ) -> tuple[str, ...]:
+        unique = tuple(sorted(set(oids)))
+        if not unique:
+            return ()
+        batch_input = "".join(f"{oid}\n" for oid in unique).encode("ascii")
+        result = self._run(
+            repository,
+            "cat-file",
+            "--batch-check",
+            input_bytes=batch_input,
+            stdout_limit_bytes=max(_MAX_AUTHORITY_BYTES, len(unique) * 128),
+        )
+        if result.returncode != 0:
+            return unique
+        missing: list[str] = []
+        for line in result.stdout.decode("utf-8", errors="replace").splitlines():
+            if line.endswith(" missing"):
+                oid, _sep, _rest = line.partition(" ")
+                if oid:
+                    missing.append(oid)
+        return tuple(missing)
+
+    def _strip_promisor_state(self, repository: Path, repository_url: str) -> None:
+        """Remove partial-clone promisor markers created by filtered fetches.
+
+        Local cache reads must remain strictly non-promisor and never delegate
+        object reads back to a remote transport.
+        """
+        pack_dir = repository / "objects" / "pack"
+        if pack_dir.is_dir() and not path_is_link_or_reparse(pack_dir):
+            for marker in pack_dir.glob("*.promisor"):
+                if not path_is_link_or_reparse(marker):
+                    marker.unlink(missing_ok=True)
+        self._run(
+            repository,
+            "config",
+            "--local",
+            "--no-includes",
+            "--remove-section",
+            f"remote.{repository_url}",
+        )
+        partial = self._run(
+            repository,
+            "config",
+            "--local",
+            "--no-includes",
+            "--get",
+            "extensions.partialclone",
+        )
+        if (
+            partial.returncode == 0
+            and partial.stdout.decode("utf-8", errors="replace").strip()
+            == repository_url
+        ):
+            self._run(
+                repository,
+                "config",
+                "--local",
+                "--no-includes",
+                "--unset",
+                "extensions.partialclone",
+            )
+        remaining_extensions = self._run(
+            repository,
+            "config",
+            "--local",
+            "--no-includes",
+            "--name-only",
+            "--get-regexp",
+            r"^extensions\.",
+        )
+        if remaining_extensions.returncode == 1:
+            self._run(
+                repository,
+                "config",
+                "--local",
+                "--no-includes",
+                "core.repositoryformatversion",
+                "0",
+            )
+
+    def _ensure_blobs(
+        self,
+        repository: Path,
+        repository_url: str,
+        revision: str,
+        oids: Iterable[str],
+        *,
+        requested_revision: str | None = None,
+    ) -> None:
+        missing = self._missing_blob_oids(repository, oids)
+        if not missing:
+            return
+        for offset in range(0, len(missing), _BLOB_FETCH_BATCH_SIZE):
+            chunk = missing[offset : offset + _BLOB_FETCH_BATCH_SIZE]
+            report_progress(
+                f"Fetching {len(chunk)} required blob(s) from {repository_url}"
+            )
+            try:
+                fetched = self._run(
+                    repository,
+                    "fetch",
+                    "--force",
+                    "--no-tags",
+                    "--no-write-fetch-head",
+                    "--no-recurse-submodules",
+                    "--no-auto-gc",
+                    "--progress",
+                    repository_url,
+                    *chunk,
+                    config_options=("fetch.negotiationAlgorithm=noop",),
+                )
+            finally:
+                self._strip_promisor_state(repository, repository_url)
+            if fetched.returncode != 0 or self._missing_blob_oids(repository, chunk):
+                self._fetch_unfiltered(
+                    repository,
+                    RepositoryParentReference(
+                        repository_url, requested_revision or revision
+                    ),
+                    refetch=True,
+                )
+                return
+
+    def _fetch_unfiltered(
+        self,
+        repository: Path,
+        reference: RepositoryParentReference,
+        *,
+        refetch: bool,
+    ) -> None:
+        arguments: list[str] = [
             "fetch",
             "--force",
             "--depth=1",
@@ -945,9 +1288,96 @@ class GitRepositorySnapshotProvider:
             # child can rewrite shallow state after our cache lock is released.
             "--no-auto-gc",
             "--progress",
+        ]
+        if refetch:
+            result = self._run(
+                repository,
+                *arguments,
+                "--refetch",
+                reference.repository_url,
+                reference.requested_revision,
+            )
+            if result.returncode == 0:
+                return
+            stderr_lower = result.stderr.decode("utf-8", errors="replace").lower()
+            if "refetch" in stderr_lower and (
+                "unknown option" in stderr_lower or "usage:" in stderr_lower
+            ):
+                if re.fullmatch(
+                    r"[0-9a-f]{40}|[0-9a-f]{64}", reference.requested_revision
+                ):
+                    self._run(
+                        repository,
+                        "update-ref",
+                        "-d",
+                        f"refs/litai-cache/{reference.requested_revision}",
+                    )
+            else:
+                detail = result.stderr.decode("utf-8", errors="replace").splitlines()
+                suffix = f": {detail[-1][-500:]}" if detail else ""
+                raise GitRepositoryLineageError(
+                    "repository_lineage.fetch_failed",
+                    "Git could not resolve repository lineage"
+                    f" (elapsed_seconds={result.elapsed_seconds:.3f}, "
+                    f"deadline_seconds={self.deadline_policy.total_seconds}, "
+                    f"policy_identity={self.deadline_policy.identity.uri}, "
+                    f"provenance={self.deadline_provenance}){suffix}",
+                )
+        self._required(
+            repository,
+            *arguments,
             reference.repository_url,
             reference.requested_revision,
             code="repository_lineage.fetch_failed",
+        )
+
+    def _fetch(self, repository: Path, reference: RepositoryParentReference) -> None:
+        report_progress(
+            f"Fetching {reference.repository_url}#{reference.requested_revision}"
+        )
+        self._require_local_object_store(repository)
+        try:
+            filtered = self._run(
+                repository,
+                "fetch",
+                "--force",
+                "--depth=1",
+                "--filter=blob:none",
+                "--no-recurse-submodules",
+                # This also disables modern Git's automatic maintenance. A detached
+                # child can rewrite shallow state after our cache lock is released.
+                "--no-auto-gc",
+                "--progress",
+                reference.repository_url,
+                reference.requested_revision,
+            )
+        finally:
+            self._strip_promisor_state(repository, reference.repository_url)
+        if filtered.returncode == 0:
+            return
+        stderr_lower = filtered.stderr.decode("utf-8", errors="replace").lower()
+        if any(
+            token in stderr_lower
+            for token in (
+                "filter",
+                "partial clone",
+                "unknown option",
+                "does not support",
+                "not supported",
+                "unsupported",
+            )
+        ):
+            self._fetch_unfiltered(repository, reference, refetch=False)
+            return
+        detail = filtered.stderr.decode("utf-8", errors="replace").splitlines()
+        suffix = f": {detail[-1][-500:]}" if detail else ""
+        raise GitRepositoryLineageError(
+            "repository_lineage.fetch_failed",
+            "Git could not resolve repository lineage"
+            f" (elapsed_seconds={filtered.elapsed_seconds:.3f}, "
+            f"deadline_seconds={self.deadline_policy.total_seconds}, "
+            f"policy_identity={self.deadline_policy.identity.uri}, "
+            f"provenance={self.deadline_provenance}){suffix}",
         )
 
     def _blob(self, repository: Path, revision: str, path: str) -> bytes:
@@ -1000,6 +1430,7 @@ class GitRepositorySnapshotProvider:
         *arguments: str,
         input_bytes: bytes | None = None,
         stdout_limit_bytes: int = _MAX_AUTHORITY_BYTES,
+        config_options: tuple[str, ...] = (),
     ) -> BoundedProcessResult:
         executable = shutil.which(self.git_binary)
         if executable is None:
@@ -1013,6 +1444,7 @@ class GitRepositorySnapshotProvider:
             "ls-tree",
             "rev-parse",
             "config",
+            "update-ref",
         }
         environment = {
             key: value
@@ -1046,11 +1478,15 @@ class GitRepositorySnapshotProvider:
             extra_kwargs["input_bytes"] = input_bytes
             extra_kwargs["input_limit_bytes"] = max(64 * 1024, len(input_bytes))
         try:
+            config_args = tuple(
+                part for option in config_options for part in ("-c", option)
+            )
             return self._process_runner(
                 (
                     executable,
                     "-c",
                     f"core.hooksPath={os.devnull}",
+                    *config_args,
                     *local_options,
                     "-C",
                     str(repository),
@@ -1098,6 +1534,8 @@ __all__ = [
     "REPOSITORY_LINEAGE_FILE",
     "REPOSITORY_PARENT_FILE",
     "RepositoryLineageStoreError",
+    "canonical_repository_cache_url",
+    "default_repository_lineage_cache_root",
     "repository_parent_reference",
     "serialize_repository_lineage",
 ]

@@ -10,6 +10,11 @@ commands before installing.
 
 - GNU Make and Python 3.11 or newer are the stage-zero requirements for the repository
   convenience target. Native Windows users may invoke the Python installer directly.
+- **Python 3.11–3.15 binary-wheel coverage:** CPython 3.11, 3.12, 3.13, 3.14, and 3.15
+  have complete published binary-wheel coverage for all pinned runtime dependencies
+  (including `PyYAML==6.0.4`) out of the box. For newer or custom Python runtimes
+  without published binary wheels, offline worker wheelhouse exports can use a reviewed
+  `--wheel-directory` (details below).
 - A tuple-specific native package manager: APT for Debian-family Linux, Homebrew for
   macOS, or WinGet for Windows. `make install` verifies its package records and runtime
   probes before changing the CLI environment.
@@ -21,10 +26,10 @@ commands before installing.
 Offline worker bootstrap requires compatible wheels for the selected interpreter
 and platform, including every pinned dependency. An ordinary Python installation
 may build an upstream source distribution; worker wheelhouse export deliberately
-does not. For example, PyYAML 6.0.3 publishes no CPython 3.15 or universal wheel.
-Its upstream pure Python build can supply the unchanged version after source,
-build and installed-behavior review. Do not rename another interpreter's wheel or
-change dependency pins to make a target appear compatible.
+does not. When a future Python runtime lacks a published binary wheel for a pinned
+dependency, an upstream pure Python build can supply the unchanged version after
+source, build and installed-behavior review. Do not rename another interpreter's
+wheel or change dependency pins to make a target appear compatible.
 
 Provide a complete reviewed dependency wheel directory through
 `litai worker wheelhouse export --wheel-directory PATH`. To qualify that same
@@ -627,22 +632,27 @@ do not require this diagnostic; native catalog/schema and packaged parity checks
 
 ## First useful command
 
-For a new specification-led project, create and validate the canonical taxonomy:
+For a new specification-led project, plan and create the canonical taxonomy under
+`litai/` containment (`litai/literate.project.json`), then validate it:
 
 ```console
-litai init path/to/project
+litai onboard create path/to/project
+litai onboard create path/to/project --apply --acknowledge
 cd path/to/project
 litai project validate
 ```
 
-The generated root `SKILL.md` is the provider-neutral onboarding entrypoint for agents.
-Initialization never writes a partial project when scaffolding or preflight fails.
+The lower-level `litai init path/to/project` mutator remains available. The
+generated `litai/SKILL.md` is the provider-neutral onboarding entrypoint for
+agents (with root delegates where configured). Initialization never writes a
+partial project when scaffolding or preflight fails.
 The scaffold includes a linked documentation spine and one current authority-review
-marker. It also installs a content-pinned Bazel Flavor/specification and build skill,
-then records `+flavor://literate-ai/build-bazel` as a removable generation-prompt
-preference. Explicit Component
-requirements, selected Flavors, an alternative build-system selector, and `-bazel`
-remain authoritative over that default; it is not runtime enforcement. Later authority
+marker. Initialized projects default to Python, GNU Make (`+flavor://literate-ai/build-make`),
+the host OS, and pip-wheel packaging; the scaffold also installs a content-pinned
+Bazel Flavor/specification and build skill as an explicit, removable build-system
+alternative rather than a default or runtime enforcement. Explicit Component
+requirements, selected Flavors, an alternative build-system selector, and `-make`
+or `+build-bazel` remain authoritative over that default. Later authority
 or documentation changes require human review and an updated
 marker calculated with `litai project documentation-review .`. The scaffold contains
 no generated application source. It configures

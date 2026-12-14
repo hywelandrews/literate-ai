@@ -61,8 +61,9 @@ Start with [Getting started](getting-started.md) for a runnable tour, then use
 below are task-specific follow-ons.
 
 Use [current features and release posture](current-features.md) when you need the
-version-aware answer: `main` is the 1.4.0 development line, and 1.3.1 is the latest
-published release with its own historical qualification record. The
+version-aware answer: `main` is the 1.6.0 development line, and 1.5.0 is the latest
+published release (consolidating the 1.4.0 program with full Linux, macOS, and Windows
+Tier 3 qualification). The
 [visual labs](https://github.com/jordanhubbard/literate-ai/blob/main/labs) provide the shortest playful route from one Component to a
 multimedia Component DAG.
 
@@ -147,9 +148,11 @@ analysis, documents, presentations, video, host preparation and release operatio
 
 The installed `litai` catalog is an SDLC: onboard (`doctor`, `onboard create`,
 `onboard adopt`, `onboard remove`, `status`), lower-level project mutation
-(`init`, `init --convert`,
-`update`, `reparent`), the `dev` workflow (`verify`, `lock`, `plan`, `rebuild`,
-`build`/`test`/`run`, `package`), and versioned `release`. Authority, operator,
+(`init`, `init --convert`, `update`, `reparent`), project lifecycle and layout
+operations (`project validate`, `project layout`, `project native-child`,
+`project qualify`, `project lifecycle`, `project worktree`), the `dev` workflow
+(`verify`, `lock`, `plan`, `rebuild`, `build`/`test`/`run`, `package`), and
+versioned `release`. Authority, operator,
 and inverse `spec *` commands stay available but are not the product front
 door. `--target` selects a
 generation/Flavor profile, while `--worker` selects local or command execution through a

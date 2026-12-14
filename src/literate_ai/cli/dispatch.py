@@ -58,6 +58,26 @@ from .source_to_specification import add_spec_parser, spec_from_args
 _GLOBAL_BOOL_FLAGS = frozenset({"--json", "-v", "--verbose", "--discover-mcps"})
 
 
+def _resolve_project_path_option(args: Namespace) -> str:
+    positional = getattr(args, "path", None)
+    flag = getattr(args, "project", None)
+    if positional is not None and flag is not None:
+        if Path(positional).resolve() != Path(flag).resolve():
+            raise CliFailure(
+                "cli.usage",
+                "conflicting positional path and --project arguments",
+            )
+        resolved = flag
+    elif positional is not None:
+        resolved = positional
+    elif flag is not None:
+        resolved = flag
+    else:
+        resolved = "."
+    args.project = resolved
+    return resolved
+
+
 class _BuildVersionAction(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         from literate_ai.build_version import cli_version_label
@@ -429,6 +449,7 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             report = agent_entrypoints_from_args(args)
             return report, 0 if report["ready"] else 1
         if args.project_command == "layout":
+            _resolve_project_path_option(args)
             report = project_layout_from_args(args)
             if args.layout_command != "plan" or args.migration:
                 return report, 0
@@ -465,22 +486,27 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         if args.project_command == "parent":
             return parent_checkout_from_args(args), 0
         if args.project_command == "convert-stage":
+            _resolve_project_path_option(args)
             from .operator import conversion_authority_from_args
 
             return conversion_authority_from_args(args), 0
         if args.project_command == "adopt-original":
+            _resolve_project_path_option(args)
             from .original_adoption import original_adoption_from_args
 
             return original_adoption_from_args(args), 0
         if args.project_command == "retained-scope":
+            _resolve_project_path_option(args)
             from .operator import retained_scope_from_args
 
             return retained_scope_from_args(args), 0
         if args.project_command == "identity":
+            _resolve_project_path_option(args)
             from .operator import project_identity_from_args
 
             return project_identity_from_args(args), 0
         if args.project_command == "retained-harness":
+            _resolve_project_path_option(args)
             from .operator import retained_harness_from_args
 
             return retained_harness_from_args(args), 0
@@ -2320,7 +2346,8 @@ def _parser() -> JsonArgumentParser:
         dest="layout_command", required=True, parser_class=JsonArgumentParser
     )
     layout_plan = layout_commands.add_parser("plan")
-    layout_plan.add_argument("--project", default=".")
+    layout_plan.add_argument("path", nargs="?", default=None)
+    layout_plan.add_argument("--project", default=None)
     layout_plan.add_argument("--migration", action="store_true")
     layout_plan.add_argument(
         "--place-framework-authority",
@@ -2333,7 +2360,8 @@ def _parser() -> JsonArgumentParser:
     layout_plan.add_argument("--rewrite-reference", action="append", default=[])
     for operation in ("apply", "recover", "renew", "finalize"):
         layout_action = layout_commands.add_parser(operation)
-        layout_action.add_argument("--project", default=".")
+        layout_action.add_argument("path", nargs="?", default=None)
+        layout_action.add_argument("--project", default=None)
         layout_action.add_argument("--plan-identity", required=True)
         layout_action.add_argument("--acknowledge", action="store_true")
         layout_action.add_argument(
@@ -2793,7 +2821,8 @@ def _parser() -> JsonArgumentParser:
     project_original = project_commands.add_parser(
         "adopt-original", help="bind original-source authority without moving the tree"
     )
-    project_original.add_argument("--project", default=".")
+    project_original.add_argument("path", nargs="?", default=None)
+    project_original.add_argument("--project", default=None)
     project_original.add_argument("--apply", action="store_true")
     project_original.add_argument("--acknowledge", action="store_true")
     project_original.add_argument("--expected-plan-identity")
@@ -2804,12 +2833,14 @@ def _parser() -> JsonArgumentParser:
         dest="convert_stage_command", required=True, parser_class=JsonArgumentParser
     )
     project_convert_stage_show = project_convert_stage_commands.add_parser("show")
-    project_convert_stage_show.add_argument("--project", default=".")
+    project_convert_stage_show.add_argument("path", nargs="?", default=None)
+    project_convert_stage_show.add_argument("--project", default=None)
     project_convert_stage_advance = project_convert_stage_commands.add_parser("advance")
     project_convert_stage_advance.add_argument(
         "--to", required=True, choices=("retained", "drafted", "qualified")
     )
-    project_convert_stage_advance.add_argument("--project", default=".")
+    project_convert_stage_advance.add_argument("path", nargs="?", default=None)
+    project_convert_stage_advance.add_argument("--project", default=None)
     project_identity = project_commands.add_parser(
         "identity", help="review migration of an adopted project's authored identity"
     )
@@ -2817,7 +2848,8 @@ def _parser() -> JsonArgumentParser:
         dest="project_identity_command", required=True, parser_class=JsonArgumentParser
     )
     identity_migrate = identity_commands.add_parser("migrate")
-    identity_migrate.add_argument("--project", default=".")
+    identity_migrate.add_argument("path", nargs="?", default=None)
+    identity_migrate.add_argument("--project", default=None)
     identity_migrate.add_argument("--from-project-id", required=True)
     identity_migrate.add_argument("--apply", action="store_true")
     identity_migrate.add_argument("--acknowledge", action="store_true")
@@ -2829,7 +2861,8 @@ def _parser() -> JsonArgumentParser:
         dest="retained_scope_command", required=True, parser_class=JsonArgumentParser
     )
     scope_refresh = retained_scope_commands.add_parser("refresh")
-    scope_refresh.add_argument("--project", default=".")
+    scope_refresh.add_argument("path", nargs="?", default=None)
+    scope_refresh.add_argument("--project", default=None)
     scope_refresh.add_argument("--apply", action="store_true")
     scope_refresh.add_argument("--acknowledge", action="store_true")
     scope_refresh.add_argument("--expected-plan-identity")
@@ -2848,7 +2881,8 @@ def _parser() -> JsonArgumentParser:
         parser_class=JsonArgumentParser,
     )
     harness_readmit = retained_harness_commands.add_parser("readmit")
-    harness_readmit.add_argument("--project", default=".")
+    harness_readmit.add_argument("path", nargs="?", default=None)
+    harness_readmit.add_argument("--project", default=None)
     harness_readmit.add_argument("--apply", action="store_true")
     harness_readmit.add_argument("--acknowledge", action="store_true")
     harness_readmit.add_argument(

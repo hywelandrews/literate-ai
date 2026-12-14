@@ -9,43 +9,43 @@ them, and locks and receipts record exactly what was selected and checked.
 [Current features and release posture](docs/user/current-features.md) ·
 [Visual labs](labs/README.md).
 
-The latest published release is **1.3.1**. The `main` branch develops **1.4.0**;
-its unfinished features and qualification are tracked in the
-[active work queue](docs/roadmap/active-work.md). Use the published release for
-the supported download and the development documentation to inspect upcoming work.
+The latest published release is **1.5.0**.
+
+The `main` branch develops **1.6.0**; its unfinished features and qualification
+are tracked in the [active work queue](docs/roadmap/active-work.md). Use the
+published release for the supported download and the development documentation
+to inspect upcoming work.
 
 <!-- litai-latest-release:begin -->
 ## Latest release
 
-[v1.3.1](https://github.com/jordanhubbard/literate-ai/releases/tag/v1.3.1) (`v1.3.1`)
+[v1.5.0](https://github.com/jordanhubbard/literate-ai/releases/tag/v1.5.0) (`v1.5.0`)
 
 | Asset | Bytes | SHA-256 |
 | --- | ---: | --- |
-| [eight-hours-to-make-coffee-poster.png](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/eight-hours-to-make-coffee-poster.png) | 95639 | `sha256:5534ac41d04003526e114b71b2501661999f90365323a627a2132602c7f826b0` |
-| [eight-hours-to-make-coffee.mp4](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/eight-hours-to-make-coffee.mp4) | 23051695 | `sha256:d01ce010654c55d6a1b3de16fa3cd8d640b758fe3559783236cfc9754e7d8e97` |
-| [eight-hours-to-make-coffee.srt](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/eight-hours-to-make-coffee.srt) | 14814 | `sha256:d0628463c74bc3a7b931d2777d05730a01c93e66da28d6e58db73f2fc62f291e` |
-| [eight-hours-to-make-coffee.vtt](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/eight-hours-to-make-coffee.vtt) | 14573 | `sha256:0e6cbde161e0fe0e059cc61828366d06392d02ea08c9bb01983050932e1d1d16` |
-| [literate-ai-1.3.1-conference-deck.html](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/literate-ai-1.3.1-conference-deck.html) | 1353967 | `sha256:5243a93edda7a81c4ab93c3fb6268a208eafc3515872086ef95fd0c1b0d9b509` |
-| [literate-ai-1.3.1-release-briefing.pptx](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/literate-ai-1.3.1-release-briefing.pptx) | 161540 | `sha256:5d2ec41961624b26fa0ce66e6935117eda80f02dce949fe40bc6c3cc5d15e9ca` |
-| [literate\_ai-1.3.1-claude-plugin.zip](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/literate_ai-1.3.1-claude-plugin.zip) | 5544988 | `sha256:55f52a2917b58fdf62d3b56b4a1c4736cc9ee3bb96ffef7240f6c17c0201f123` |
-| [literate\_ai-1.3.1-codex-plugin.zip](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/literate_ai-1.3.1-codex-plugin.zip) | 5545400 | `sha256:d68e001020dc64735797b8f6241ffd7271be5912ddd9882e7b2ab75687dcb1aa` |
-| [literate\_ai-1.3.1-py3-none-any.whl](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/literate_ai-1.3.1-py3-none-any.whl) | 3817215 | `sha256:4b075b0b7727a11785a59359ccc3fc2de327baad46ec45350faeb66ddfc14c15` |
+| [literate\_ai-1.5.0-claude-plugin.zip](https://github.com/jordanhubbard/literate-ai/releases/download/v1.5.0/literate_ai-1.5.0-claude-plugin.zip) | 6811037 | `sha256:c580874f0ed92e5155de5e82ff6efa8362d7ff746eed1b7a8213c54a409a4c40` |
+| [literate\_ai-1.5.0-codex-plugin.zip](https://github.com/jordanhubbard/literate-ai/releases/download/v1.5.0/literate_ai-1.5.0-codex-plugin.zip) | 6811449 | `sha256:4a04d0cbae7341482e78bd8dc1626b583847ab927de6b3418fcb823ea080c23a` |
+| [literate\_ai-1.5.0-py3-none-any.whl](https://github.com/jordanhubbard/literate-ai/releases/download/v1.5.0/literate_ai-1.5.0-py3-none-any.whl) | 5984758 | `sha256:fbd973244dbcbabc005982ec9b87ca9c156e38aa8d0f0b9f5e0c673e7b52f378` |
 <!-- litai-latest-release:end -->
 
-For v1.3.1, Linux and macOS passed the complete native release gate. Its Windows
-matrix was suspended under the
-[recorded exception](verification/1.3.1-windows-qualification-exception.json);
-this is a historical qualification limit of that release.
-[Publication and fresh-download verification](verification/1.3.1-release-publication.json).
+For v1.5.0, Linux, macOS, and Windows all passed the complete Tier 3 native
+release gate (28/28 jobs green), and all three release artifacts (wheel, Claude
+plugin bundle, and Codex plugin bundle) passed fresh-download and smoke
+verification. For historical v1.3.1 records, see its
+[Windows exception](verification/1.3.1-windows-qualification-exception.json) and
+[publication verification](verification/1.3.1-release-publication.json).
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 Literate AI is a release-engineering and SDLC harness for native repository
 delivery and specification-led software. `litai onboard adopt` adopts an
 existing repository in place under `litai/`, preserving native source, build
-tools, tests, and CI without selecting framework publication.
-`litai onboard create` scaffolds a new specification-led project, while
-explicit `litai onboard adopt --profile convert` (or lower-level
+tools, tests, and CI without selecting framework publication (and
+`litai onboard remove` plans or stages clean removal of an unchanged native
+profile). `litai onboard create` scaffolds a new specification-led project
+defaulting to `litai/` derived-project containment (with `litai project layout
+plan` and `litai update` handling migration of legacy root-placed projects),
+while explicit `litai onboard adopt --profile convert` (or lower-level
 `litai init --convert`) wraps an existing tree in the conversion and
 retained-harness workflow. The lower-level `litai init` mutator also remains
 available.
@@ -57,9 +57,9 @@ durable talent.
 ## 1.3.1 onboarding film and conference archive
 
 The following film, slides and conference materials were produced for 1.3.1.
-They remain available as that release's history while 1.4 introductions and
-collateral are prepared. Use the [getting-started guide](docs/user/getting-started.md)
-for current commands.
+They remain available as that release's history while refreshed 1.5.x collateral
+and lab updates are prepared. Use the [getting-started guide](docs/user/getting-started.md)
+for v1.5.0 and development commands.
 
 **[Eight Hours to Make Coffee — watch the 12:04 animated onboarding film](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/eight-hours-to-make-coffee.mp4)**
 
@@ -101,9 +101,9 @@ For the version-aware product surface, read [current features and release postur
 For a playful, visual path through specifications and Component DAGs, open the
 [Literate AI labs](labs/README.md); every generated lab runs as one offline HTML file.
 
-A stakeholder-facing overview is also maintained separately. The 1.2.0 edition was
-published in place and export-back verified against its checked-in presentation and
-narrative at these stable links:
+A stakeholder-facing overview is also maintained separately. The 1.4.0 edition
+(which predates the 1.5.0 additions) was published in place and export-back
+verified against its checked-in presentation and narrative at these stable links:
 [slides](https://docs.google.com/presentation/d/1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE/edit?usp=drivesdk)
 and
 [narrative](https://docs.google.com/document/d/1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA/edit?usp=drivesdk).
@@ -111,8 +111,9 @@ The authoring package is
 [`docs/presentations/literate-ai-manager-overview/`](docs/presentations/literate-ai-manager-overview/).
 The [1.3.1 release briefing](docs/presentations/literate-ai-1.3.1-release-briefing/README.md)
 and [conference evolution deck](docs/presentations/literate-ai-evolution-conference/README.md)
-are historical presentations. The 1.4 release introduction will be linked after
-its source and rendered slides pass the release collateral review.
+are historical presentations. A refreshed 1.5.x edition of the manager overview
+and conference collateral is tracked for 1.5.1 and will be linked once its source
+and rendered artifacts pass collateral review.
 
 ## Adopt, then rebuild
 
@@ -165,7 +166,7 @@ changes cost, not meaning or reconstructability.
 
 Browse the [complete skill catalog](docs/user/skills.md) for development, portable
 code generation, source analysis, documents and presentations, instructional videos,
-OS preparation, testing, packaging and releases. It maps user tasks to all 88
+OS preparation, testing, packaging and releases. It maps user tasks to all 96
 canonical skills and explains which capabilities require selected Flavors or
 separate qualification. The [Google skills assessment](docs/architecture/google-skills-assessment.md)
 compares discovery, composition and useful adaptations.
@@ -228,9 +229,13 @@ cd my-litai-app
 litai project validate
 ```
 
-Initialization creates the complete project taxonomy and an inheritable
+Initialization creates the complete project taxonomy under `litai/` containment
+by default (`litai/literate.project.json`) along with an inheritable
 `samples/hello-component` application. Its defaults are Python, GNU Make, the host OS,
-and pip-wheel packaging.
+and pip-wheel packaging. Legacy root-placed derived projects can plan and apply
+containment migration with `litai project layout plan PATH --migration` or
+`litai update PATH`; native-adopted repositories can plan or stage clean removal
+with `litai onboard remove PATH`.
 Use `litai onboard create PATH --from URL[#REVISION]` to inspect inherited authority from that
 repository's complete ancestor DAG without executing parent repository code.
 Apply the reviewed plan with `--apply --acknowledge`. `litai init` remains the

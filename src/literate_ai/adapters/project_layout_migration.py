@@ -556,8 +556,11 @@ def _require_framework_git_boundary(root: Path, directory: Path) -> None:
 
 def _inspect(root: Path, path: Path, files: dict) -> None:
     _require_framework_git_boundary(root, path)
-    observed, _ = _capture(path)
-    if any(Path(name).name == ".git" for name in observed):
+    observed, _ = _capture(path, skip_gitignored=False)
+    if any(
+        Path(name).name == ".git" or item["kind"] == "git-boundary"
+        for name, item in observed.items()
+    ):
         _fail("git_boundary", "a nested framework path gained Git authority")
     expected = {name: (item["mode"], item["to"]) for name, item in files.items()}
     lock_names = {

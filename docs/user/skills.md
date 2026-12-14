@@ -5,8 +5,9 @@ engineering, host preparation, document and presentation generation, instruction
 videos, and operator integrations. Start with the task map below; the complete
 inventory follows it.
 
-This inventory covers the **96 canonical `SKILL.md` files under `skills/`** in the
-1.5.0 development tree reviewed on 2026-12-10: **47 agent**, **38
+This inventory covers the **96 canonical `SKILL.md` files under `skills/`** shipped
+in **1.5.0** and carried forward on the **1.6.0** development line (last audited
+2026-12-10): **47 agent**, **38
 specification-to-source**, and **11 source-to-specification** skills. A catalog entry
 means guidance exists, not that every target or workflow has passed native acceptance.
 See [current features](current-features.md) for release posture and

@@ -6,6 +6,7 @@ three blobs. This module never writes markers into the project tree.
 
 from __future__ import annotations
 
+import difflib
 import inspect
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from literate_ai.adapters.repository_updates import (
     PlannedRepositoryLineageUpdate,
     _prospective_content,
 )
+from literate_ai.adapters.update_merge import merge_text_with_markers
 from literate_ai.contracts import (
     ProjectUpdateClassification,
     ProjectUpdatePlan,
@@ -47,6 +49,24 @@ def _identity_dict(content: bytes | None) -> dict[str, str] | None:
     return identity.to_dict()
 
 
+def _two_way_hunk_markers(ours: str, theirs: str) -> str:
+    """Emit minimal hunk-level two-way conflict markers when base is unavailable."""
+    ours_lines = ours.splitlines()
+    theirs_lines = theirs.splitlines()
+    matcher = difflib.SequenceMatcher(None, ours_lines, theirs_lines, autojunk=False)
+    lines: list[str] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            lines.extend(ours_lines[i1:i2])
+        else:
+            lines.append("<<<<<<< ours")
+            lines.extend(ours_lines[i1:i2])
+            lines.append("=======")
+            lines.extend(theirs_lines[j1:j2])
+            lines.append(">>>>>>> theirs")
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
 def _conflict_markers(
     path: str,
     *,
@@ -56,10 +76,30 @@ def _conflict_markers(
 ) -> str:
     """Render a display-only diff3 conflict. Nothing is written to disk."""
 
-    lines = [f"--- {path}", f"+++ {path}"]
+    header = f"--- {path}\n+++ {path}\n"
     if ours is None and theirs is None and base is None:
-        lines.append("(no recoverable sides)")
-        return "\n".join(lines) + "\n"
+        return header + "(no recoverable sides)\n"
+    is_text = (
+        ours is not None
+        and theirs is not None
+        and ours != _BINARY_PLACEHOLDER
+        and theirs != _BINARY_PLACEHOLDER
+        and base != _BINARY_PLACEHOLDER
+    )
+    if is_text and base is not None:
+        merged = merge_text_with_markers(
+            base.encode("utf-8"),
+            ours.encode("utf-8"),
+            theirs.encode("utf-8"),
+        )
+        if merged is not None:
+            if merged and not merged.endswith("\n"):
+                merged += "\n"
+            return header + merged
+    if is_text and base is None:
+        return header + _two_way_hunk_markers(ours, theirs)
+
+    lines = [f"--- {path}", f"+++ {path}"]
     lines.append("<<<<<<< ours")
     if ours is not None:
         lines.extend(ours.splitlines())

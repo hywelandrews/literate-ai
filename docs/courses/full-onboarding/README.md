@@ -1,9 +1,10 @@
 # Eight Hours to Make Coffee
 
 This is the published 1.3.1 film and its historical production record. For
-current installation and onboarding commands, use the
-[getting-started guide](../../user/getting-started.md). A 1.4 introduction needs
-its own reviewed script, rendered media and captions.
+current `v1.5.0` installation and onboarding commands, use the
+[getting-started guide](../../user/getting-started.md). Any future `1.5.x` or
+`1.6.x` introduction needs its own reviewed script, rendered media and captions
+(see `COURSE-REFRESH-151` for the planned `1.5.1` short-lesson refresh).
 
 A full Sam / LitAI episode about doing serious engineering before waiting for CI,
 with a skeptical Sam, a sharper LitAI and a growing pile of domestic excuses.

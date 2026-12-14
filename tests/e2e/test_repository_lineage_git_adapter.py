@@ -439,9 +439,15 @@ class GitRepositorySnapshotProviderTests(unittest.TestCase):
             repository = create_repository(
                 temporary, "first", RepositoryParentSelection.root()
             )
-            revision = git(repository, "rev-parse", "HEAD")
+            first_revision = git(repository, "rev-parse", "HEAD")
+            git(repository, "checkout", "-q", "-b", "second-branch")
+            (repository / "extra.md").write_text("second\n", encoding="utf-8")
+            git(repository, "add", "extra.md")
+            git(repository, "commit", "-q", "-m", "second commit")
+            second_revision = git(repository, "rev-parse", "HEAD")
+            git(repository, "checkout", "-q", "-")
 
-            def start(name: str) -> subprocess.Popen[str]:
+            def start(name: str, ref: str) -> subprocess.Popen[str]:
                 process = subprocess.Popen(
                     [
                         sys.executable,
@@ -453,7 +459,7 @@ class GitRepositorySnapshotProviderTests(unittest.TestCase):
                         str(temporary),
                         name,
                         "fetch",
-                        "HEAD",
+                        ref,
                     ],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
@@ -472,9 +478,9 @@ class GitRepositorySnapshotProviderTests(unittest.TestCase):
                     self.assertLess(time.monotonic(), deadline, marker)
                     time.sleep(0.01)
 
-            first = start("first")
+            first = start("first", "HEAD")
             wait_for("first.fetch", first)
-            second = start("second")
+            second = start("second", "second-branch")
             wait_for("second.attempt", second)
             # Hold the first real fetch while the second process attempts
             # the same OS lock. It must not reach its fetch until release.
@@ -486,11 +492,15 @@ class GitRepositorySnapshotProviderTests(unittest.TestCase):
             (temporary / "first.release").touch()
             wait_for("second.fetch", second)
             (temporary / "second.release").touch()
-            for process in (first, second):
+            for process, expected_revision in (
+                (first, first_revision),
+                (second, second_revision),
+            ):
                 stdout, stderr = process.communicate(timeout=30)
                 self.assertEqual(process.returncode, 0, stderr)
                 self.assertEqual(
-                    json.loads(stdout), {"revision": revision, "project_id": "first"}
+                    json.loads(stdout),
+                    {"revision": expected_revision, "project_id": "first"},
                 )
 
     def test_an_interrupted_lock_owner_does_not_leave_an_unrecoverable_lock(
@@ -560,6 +570,114 @@ class GitRepositorySnapshotProviderTests(unittest.TestCase):
                 if holder.poll() is None:
                     holder.kill()
                     holder.wait()
+
+    def test_mutable_refs_and_annotated_tags_hit_local_cache_after_first_fetch(
+        self,
+    ) -> None:
+        from literate_ai.adapters.builders._process import run_bounded_process
+
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            repository = create_repository(
+                temporary, "cached", RepositoryParentSelection.root()
+            )
+            first_revision = git(repository, "rev-parse", "HEAD")
+            git(
+                repository,
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "tag",
+                "-a",
+                "v1.0.0",
+                "-m",
+                "release 1.0.0",
+            )
+
+            commands: list[tuple[str, ...]] = []
+
+            def recording_runner(command, **kwargs):
+                commands.append(tuple(command))
+                return run_bounded_process(command, **kwargs)
+
+            provider = GitRepositorySnapshotProvider(
+                temporary / "cache",
+                process_runner=recording_runner,
+            )
+
+            # First resolve of HEAD performs a fetch and records a cache ref.
+            first = provider.resolve(
+                RepositoryParentReference(repository.resolve().as_uri(), "HEAD")
+            )
+            self.assertEqual(first.resolved_revision, first_revision)
+            first_fetches = [cmd for cmd in commands if "fetch" in cmd]
+            self.assertEqual(len(first_fetches), 1)
+
+            # Second resolve of HEAD and annotated tag v1.0.0 hit local cache
+            # via ls-remote with zero additional git fetch calls.
+            commands.clear()
+            second = provider.resolve(
+                RepositoryParentReference(repository.resolve().as_uri(), "HEAD")
+            )
+            self.assertEqual(second.resolved_revision, first_revision)
+            tagged = provider.resolve(
+                RepositoryParentReference(repository.resolve().as_uri(), "v1.0.0")
+            )
+            self.assertEqual(tagged.resolved_revision, first_revision)
+            self.assertEqual([cmd for cmd in commands if "fetch" in cmd], [])
+            self.assertGreaterEqual(
+                len([cmd for cmd in commands if "ls-remote" in cmd]), 2
+            )
+
+            # When HEAD advances, ls-remote detects the new commit and fetches it.
+            (repository / "update.txt").write_text("updated\n", encoding="utf-8")
+            git(repository, "add", "update.txt")
+            git(repository, "commit", "-q", "-m", "advance HEAD")
+            second_revision = git(repository, "rev-parse", "HEAD")
+
+            commands.clear()
+            third = provider.resolve(
+                RepositoryParentReference(repository.resolve().as_uri(), "HEAD")
+            )
+            self.assertEqual(third.resolved_revision, second_revision)
+            self.assertEqual(len([cmd for cmd in commands if "fetch" in cmd]), 1)
+
+    def test_default_repository_lineage_cache_root_avoids_cwd_pollution(self) -> None:
+        from unittest.mock import patch
+
+        from literate_ai.adapters.repository_lineage import (
+            default_repository_lineage_cache_root,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory).resolve()
+            caller_cwd = temporary / "caller-cwd"
+            caller_cwd.mkdir()
+            cache_dir = temporary / "operator-cache"
+            obj_dir = temporary / "explicit-obj"
+
+            env_without_obj = {
+                key: value
+                for key, value in os.environ.items()
+                if key not in {"OBJ_DIR", "LITAI_CACHE_DIR"}
+            }
+            env_without_obj["LITAI_CACHE_DIR"] = str(cache_dir)
+            with (
+                patch.dict(os.environ, env_without_obj, clear=True),
+                patch("pathlib.Path.cwd", return_value=caller_cwd),
+            ):
+                resolved = default_repository_lineage_cache_root()
+                self.assertEqual(resolved, cache_dir / "repository-lineage")
+                self.assertFalse((caller_cwd / "_build").exists())
+
+            env_with_obj = dict(env_without_obj, OBJ_DIR=str(obj_dir))
+            with (
+                patch.dict(os.environ, env_with_obj, clear=True),
+                patch("pathlib.Path.cwd", return_value=caller_cwd),
+            ):
+                resolved = default_repository_lineage_cache_root()
+                self.assertEqual(resolved, obj_dir / "repository-lineage")
 
 
 if __name__ == "__main__":

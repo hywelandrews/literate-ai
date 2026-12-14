@@ -5,12 +5,10 @@ linked roadmap documents. Follow `skills/agent/record-user-directed-work/SKILL.m
 before implementing substantive user direction. Check an item only when its evidence is
 recorded; Git preserves prior states.
 
-**Current development posture:** `1.4.0` converges on `release/1.4.x` (latest published
-release: `1.3.1`), while `1.5.0` release-velocity and pruning work runs in parallel
-under [VELOCITY-001](#x-velocity-001-bound-release-cycles-through-tiered-on-demand-qualification-upstream-pruning-and-subtraction-hygiene)
-and [1.5.0 velocity and pruning plan](1.5-velocity-and-pruning.md).
-[`release-goals.json`](release-goals.json) remains the canonical release-goal manifest
-for `1.3.1`, `1.4.0`, and `1.5.0`.
+**Current development posture:** `1.5.0` is published on `release/1.5.x`, and
+`main` develops `1.6.0` (with deferred post-1.5.0 backlog and platform work
+tracked below). [`release-goals.json`](release-goals.json) remains the canonical
+release-goal manifest across release lines.
 
 **Historical archives (`docs/history/roadmap/`):**
 - [Completed 1.3.1 / 1.4.0 / 1.5.0 manifest evidence](../history/roadmap/completed-1.3-1.4-manifest-evidence.md)
@@ -1065,6 +1063,105 @@ for `1.3.1`, `1.4.0`, and `1.5.0`.
 - **Evidence:**
   - [ ] All five child 1.5.0 work items closed with verified empirical evidence and 7-point vetted before/after measurements.
   - [ ] Measured 1.5.0 cut achieves <=14 calendar days from branch open to qualified candidate (excluding external human review waits), >=50% reduction in ordinary PR and trunk CI runner-hours, <15m median ordinary PR CI wall time, and active-work.md compacted below 250 KB.
+
+## Active 1.5.1 release goals
+
+### [x] ADOPT-UPDATE-151 — Fix v1.5.0 real-world adoption, litai/ migration, update, lineage fetch, and Python 3.15 PyYAML bugs
+
+- **Release target:** 1.5.1
+- **Priority:** P0
+- **Owner:** adoption, derived layout migration, repository lineage, project update merge/compatibility, and Python 3.15 packaging
+- **Direction:** Resolve all 16 real-world v1.5.0 adoption, `litai/` containment migration, `litai update`, repository-lineage fetch, and Python 3.15 `PyYAML` defects discovered across live multi-repository adoption and upgrade runs before cutting `v1.5.1`.
+- **Conclusion:** Upgraded pinned `PyYAML` to `6.0.4` for CPython 3.15 binary wheels; fixed large-repository layout planning byte limits, file-count limits, nested `.literate/` streaming, and disposable/Cargo `target/` hardlink skipping; added positional `[path]` on `litai project layout`, fixed `litai status` on `native-project-bootstrap@1` and `litai project tracker inspect` manifest paths; upgraded 3-way text merge to hunk-level auto-merge with minimal `diff3` conflicts; introduced persistent `~/.cache/literate-ai/repository-lineage/` caching with canonical URL keying and `--filter=blob:none` batched OID fetches; pre-flighted and atomically rolled back `litai/` layout migration during `litai update --apply`; migrated `update-bases.json`, ADR 0049 predecessor-origin lineage matching, and 1.0/1.1-era `initialization-baseline.json` catalog baselines; added compatibility guards for unreachable upstream-added Markdown docs and unreferenced documentation assets; and preserved contained `litai/` legacy-shim authority, project-owned generation inputs, and `component_flavor_selectors`.
+- **Depends on:** PROJECT-LAYOUT-001, ADOPT-CLI-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Upgrade `PyYAML==6.0.4` in `pyproject.toml`, `uv.lock`, and `docs/user/installation.md` for CPython 3.15 wheel support; fix large-repo layout streaming, gitignored/Cargo `target/` hardlink skipping, positional `[path]` CLI parsing, `litai status` on `native-project-bootstrap@1`, `litai project tracker inspect` manifest paths, and hunk-level 3-way merge / minimal `diff3` conflicts.
+  - [x] Implement `~/.cache/literate-ai/repository-lineage/` persistent caching with canonical URL keying and non-promisor `--filter=blob:none` batched missing-OID fetches, pre-flighted/atomically rolled-back `litai/` layout migration, `update-bases.json` + ADR 0049 + `initialization-baseline.json` catalog recovery, unreachable-doc and unreferenced-asset compatibility guards, and contained `litai/` legacy-shim authority / generation-input / `component_flavor_selectors` preservation.
+- **Evidence:**
+  - [x] All 16 bug regressions covered in `tests/smoke/test_v151_adoption_update_regressions.py` and verified green alongside `tests/critical/`, `validate-preflight`, `public-export-check`, roadmap dependency validation, `litai project validate .`, and live end-to-end verification across four real-world downstream repositories.
+
+### [ ] LAB-REFRESH-151 — Rebind progressive visual labs 00-05 to 1.5.x Standard pin and litai/ containment
+
+- **Release target:** 1.5.1
+- **Priority:** P1
+- **Owner:** labs/ curriculum, labs/scripts/, and docs/conference/attendee-setup.md
+- **Direction:** Rebind Labs 00-05 from their historical 1.3.1 Standard distribution identity and legacy root layout to 1.5.x Standard pins and ADR 0071 litai/ derived-project containment.
+- **Conclusion:** Keep the progressively composed multi-Component graphs completed under LAB-AUTHORITY-001 while migrating all six standalone lab projects to 1.5.x Standard distribution pins and litai/ containment, updating build_labs.py, verify_labs.py, labs/README.md, and docs/conference/attendee-setup.md, and qualifying with a fresh 1.5.x wheel plus browser checks.
+- **Depends on:** LAB-AUTHORITY-001, PROJECT-LAYOUT-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [ ] Migrate labs/00 through labs/05 projects to litai/ containment and rebind Standard distribution identity to 1.5.x; update labs/scripts/build_labs.py, labs/scripts/verify_labs.py, labs/README.md, and docs/conference/attendee-setup.md
+- **Evidence:**
+  - [ ] All six labs pass litai project validate, labs/scripts/verify_labs.py, labs/scripts/test_lab_sources.py, real-browser labs/scripts/test_labs_browser.cjs, and fresh installed 1.5.x wheel verification
+
+### [ ] COLLATERAL-151 — Refresh Manager and Engineering Overview document pair for 1.5.1
+
+- **Release target:** 1.5.1
+- **Priority:** P1
+- **Owner:** docs/presentations/literate-ai-manager-overview/ and literate.release.json collateral policy
+- **Direction:** Refresh the Manager and Engineering Overview presentation and companion narrative from the 1.4.0 edition to 1.5.1, pass visual and pair verification, publish in place to Google Workspace, and export-back verify.
+- **Conclusion:** Update docs/presentations/literate-ai-manager-overview/ to cover v1.5.0/1.5.1 capabilities (litai/ containment, native-first adoption, action DAG and LAN caches, native-child transactions, authored graph qualification, tiered CI, restored Windows Tier 3 gate), regenerate .pptx and .docx, complete rendered visual/pair verification, update literate.release.json opt_in_releases when gating 1.5.1, publish in place to the stable Google Workspace IDs, and verify export-back hashes.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [ ] Update overview specifications and builders for 1.5.1; regenerate .pptx and .docx; add 1.5.1 to literate.release.json opt_in_releases when gating 1.5.1; publish in place to Google Workspace and update README.md links/status
+- **Evidence:**
+  - [ ] Regenerated .pptx and .docx pass visual and document-pair verification, Google Workspace in-place publication receipt passes preflight, and export-back verification matches checked-in artifacts
+
+### [ ] COURSE-REFRESH-151 — Refresh short onboarding courses 01 and 03 for 1.5.x containment and native-first adoption
+
+- **Release target:** 1.5.1
+- **Priority:** P2
+- **Owner:** docs/courses/ (01-greenfield-first-project, 03-adopt-an-existing-project)
+- **Direction:** Update short courses 01-greenfield-first-project for litai/ derived-project containment and 03-adopt-an-existing-project for native-first litai onboard adopt vs explicit --profile convert, then rebuild and verify.
+- **Conclusion:** Revise course manifests, scripts, and captions for lessons 01 and 03 so operators see accurate 1.5.x CLI flows (litai onboard create under litai/ and litai onboard adopt native-first vs --profile convert), rebuild MP4/SRT/VTT assets, and pass litai video verify plus human playback review.
+- **Depends on:** PROJECT-LAYOUT-001, ADOPT-CLI-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [ ] Update docs/courses/01-greenfield-first-project.json and docs/courses/03-adopt-an-existing-project.json manifests and dialogue; rebuild MP4, SRT, VTT, and video-result.json receipts; update docs/courses/README.md and docs/user/getting-started.md notes
+- **Evidence:**
+  - [ ] Both rebuilt courses pass litai video verify against their updated manifests, retain verified media receipts, and pass human visual/audio playback review
+
+### [ ] CONF-SITE-151 — Refresh conference evolution deck and conference site/offline kit for 1.5.x
+
+- **Release target:** 1.5.1
+- **Priority:** P2
+- **Owner:** docs/presentations/literate-ai-evolution-conference/ and docs/conference/
+- **Direction:** Refresh the literate-ai-evolution-conference browser deck and the conference website/offline kit (attendee-setup.md, publication.json) to reflect 1.5.x downloads, restored Windows qualification, and refreshed labs.
+- **Conclusion:** Update the HTML5 conference deck specification and PowerPoint compatibility export for 1.5.x, align docs/conference/attendee-setup.md and docs/conference/README.md with v1.5.x downloads and refreshed labs, rebuild the offline kit, and refresh docs/conference/publication.json after site/browser checks.
+- **Depends on:** LAB-REFRESH-151
+- **Completion prerequisites:** LAB-REFRESH-151
+- **Implementation:**
+  - [ ] Update docs/presentations/literate-ai-evolution-conference/ sources, HTML5 deck, and .pptx export; update docs/conference/attendee-setup.md, docs/conference/README.md, and docs/conference/publication.json; rebuild conference site and offline kit
+- **Evidence:**
+  - [ ] HTML5 deck passes verify_html_deck.py and verify_html_browser.mjs; PowerPoint export passes verify_deck.py; conference site and offline kit pass verify_conference_site.py and verify_conference_browser.mjs
+
+## Active 1.6.0 release goals
+
+### [ ] PERF-TELEMETRY-001 — Longitudinal SDLC performance telemetry and scope-normalized attribution
+
+- **Release target:** 1.6.0
+- **Decision:** [ADR 0089](../decisions/0089-longitudinal-sdlc-performance-telemetry.md) (`Accepted` on `2026-12-13` by directing user Jordan Hubbard under [ADR 0006](../decisions/0006-significant-feature-request-governance.md))
+- **Next action:** Author and register `schemas/v2/sdlc-performance-ledger.schema.json` (`sdlc-performance-record@1`, `project-scope-snapshot@1`, `sdlc-release-performance-snapshot@1`, `sdlc-performance-diff@1`) in `schemas/v2/index.json` and `schemas/v2/compatibility.json`, then implement the Tier 1 ledger, scope census, `perf_analysis.py`, `litai perf` CLI, and inline-SVG HTML scorecard.
+- **Priority:** P1
+- **Owner:** Framework performance telemetry (`perf.py`, `evidence_timing.py`, `perf_analysis.py`, `schemas/v2`, `cli/perf`, `html_surfaces`/`html_emitter`)
+- **Direction:** Provide build-to-build and release-to-release longitudinal SDLC performance telemetry across the full lifetime of a project, normalized against project-scope growth (LOC by language, Component/authority/DAG size, Flavors, target platform matrix, test counts, cache warmth) with clean attribution across Literate AI control-plane overhead, application/toolchain execution, and infrastructure/worker/CI bottlenecks.
+- **Conclusion:** Governed by Accepted [ADR 0089](../decisions/0089-longitudinal-sdlc-performance-telemetry.md) (explicitly accepted on `2026-12-13` by directing user Jordan Hubbard under ADR 0006). Extend existing diagnostic primitives (`PerformanceRecorder`, `evidence_ledger.py`, `evidence_timing.py`, read-only `production_action_dag.py` timing projection, ADR 0059 `worker_telemetry`, and `html_surfaces.py` `performance-history`) with two-tier durable storage (project-keyed `<LITAI_STATE_DIR>/projects/<project_id>/perf-ledger.ndjson` plus sanitized portable `sdlc-release-performance-snapshot@1`), versioned `schemas/v2/sdlc-performance-ledger.schema.json` contracts, mutually exclusive four-bucket attribution (`litai_control_plane`, `application_execution`, `infrastructure_transport`, `unattributed` with >10% coverage warning), deterministic scope-normalized comparison (`perf_analysis.py`) with fail-closed comparability gates, `litai perf diff|trend|explain|snapshot`, and an offline inline-SVG HTML longitudinal scorecard while preserving `ActionNodeReceiptBoundary.identity` and release admission strictly untouched. No existing open GitHub issue tracks this work.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Review and obtain explicit directing-user acceptance of [ADR 0089](../decisions/0089-longitudinal-sdlc-performance-telemetry.md) per ADR 0006 before landing any `src/` or `schemas/v2/` changes (explicitly accepted by Jordan Hubbard on `2026-12-13`).
+  - [ ] Author and register `schemas/v2/sdlc-performance-ledger.schema.json` (`sdlc-performance-record@1`, `project-scope-snapshot@1`, `sdlc-release-performance-snapshot@1`, `sdlc-performance-diff@1`) in `schemas/v2/index.json` and `schemas/v2/compatibility.json`.
+  - [ ] Implement Tier 1 project-keyed append-only ledger (`<LITAI_STATE_DIR>/projects/<project_id>/perf-ledger.ndjson` via `UserPaths` with symlink/overlap/inode custody) and bounded scope-census collector, extending `PerformanceRecorder`, `evidence_ledger.py`, `evidence_timing.py`, read-only `production_action_dag.py` timing projection, and optional ADR 0059 `worker_telemetry` rollups without altering `ActionNodeReceiptBoundary.identity` or lock/receipt digests.
+  - [ ] Implement deterministic comparison and attribution engine (`src/literate_ai/perf_analysis.py`) enforcing mutually exclusive four-bucket attribution (`litai_control_plane`, `application_execution`, `infrastructure_transport`, `unattributed` with >10% coverage warning), fail-closed comparability gates, and scope-normalized regression classification.
+  - [ ] Expose `litai perf diff|trend|explain|snapshot` CLI commands with strict Tier 2 zero-leakage sanitization and extend `html_surfaces.py` / `html_emitter.py` with a deterministic self-contained inline-SVG longitudinal scorecard.
+- **Evidence:**
+  - [ ] Scope-proportional negative control: growing fixture LOC, Components, DAG nodes, and tests proportionally with matching wall-time increase classifies as `scope_proportional` rather than a framework regression.
+  - [ ] Injected `litai_control_plane` and `infrastructure_transport` regression controls: constant-scope synthetic delays classify into `regressed_litai_control_plane` and `regressed_infrastructure_transport` respectively without cross-bucket misattribution, and `litai perf explain` ranks the injected stage first.
+  - [ ] Cache-regime and timing-defect comparability controls: comparing `cold` vs `warm` runs fails closed (`comparable: false`) by default and flags `mixed_cache_regime` on explicit override; >10% unattributed gap sets `coverage_warning: true` and malformed/unfinished timing records fail closed.
+  - [ ] Custody, privacy, worktree-survival, and identity-isolation controls: `ActionNodeReceiptBoundary.identity`, locks, artifact digests, and release admission remain bit-for-bit identical with telemetry enabled vs disabled/read-only; symlinked or overlapping state roots refuse safely without failing commands; `OBJ_DIR` cleanup and worktree switches preserve `project_id` history; Tier 2 snapshots reject injected hostnames, absolute paths, usernames, and secret-shaped tokens.
+  - [ ] Installed-wheel and inline-SVG HTML controls: non-editable wheel executes `litai perf diff|trend|explain|snapshot` and `litai render html`, producing deterministic offline inline-SVG HTML passing closed-vocabulary and provenance staleness checks with zero external network assets.
 
 ## Completed 1.3.1 / 1.4.0 / 1.5.0 manifest goals
 

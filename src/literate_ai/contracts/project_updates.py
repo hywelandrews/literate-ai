@@ -99,14 +99,20 @@ class ProjectUpdateFile:
                 not isinstance(value, str) or not value for value in self.compatibility
             )
             or (
-                self.compatibility[0] != "project.update_layout_pending"
+                self.compatibility[0]
+                not in {
+                    "project.update_layout_pending",
+                    "project.documentation_unreachable",
+                    "project.documentation_asset_unreferenced",
+                }
                 and not self.compatibility[0].startswith(
                     ("project.skill_", "agent_skill.")
                 )
             )
         ):
             raise ValueError(
-                "update compatibility must bind a skill or layout diagnostic"
+                "update compatibility must bind a skill, layout, or "
+                "documentation diagnostic"
             )
 
     @property

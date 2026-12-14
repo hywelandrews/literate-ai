@@ -113,6 +113,46 @@ or claim a passing run.
 The manifest's `source_intelligence` object is configuration authority. Default
 init selects provider `none` with every stage `off`.
 
+## Derived-project containment
+
+While this framework repository itself places `literate.project.json` at the
+repository root, newly created and natively adopted derived projects contain their
+Literate AI files under `litai/` (`litai/literate.project.json`, `litai/SKILL.md`,
+and contained catalog/documentation/verification subdirectories) per
+[ADR 0071](../decisions/0071-derived-project-litai-directory.md). This keeps a
+derived repository's top-level directory focused on product files while preserving
+the exact manifest-governed catalog graph.
+
+```text
+derived-project/
+├── README.md                         # repository landing page
+└── litai/                            # contained Literate AI authority
+    ├── literate.project.json         # manifest, catalog roots, and policies
+    ├── SKILL.md                      # provider-neutral agent onboarding
+    ├── components/
+    ├── flavors/
+    ├── skills/
+    ├── workflows/
+    ├── routing/
+    ├── docs/
+    └── verification/
+```
+
+Legacy root-placed derived projects remain readable and can migrate to `litai/`
+containment cleanly through explicit plan/apply/recover commands or during a
+framework update:
+
+```console
+litai project layout plan PATH --migration
+litai project layout apply PATH --acknowledge --expect-plan PLAN_ID
+litai project layout recover PATH --acknowledge
+```
+
+`litai update PATH` also supports automatic migration of eligible legacy
+root-placed derived projects to `litai/` containment while preserving local
+overlays, converter provenance, contained release-policy bindings, and imported
+catalog references.
+
 ## Canonical worktree placement
 
 Linked Git worktrees belong beneath the ignored `<canonical-checkout>/.worktrees/`
@@ -193,11 +233,12 @@ evidence kinds, and minimum passing-test count. Without it, no receipt is curren
 `default_flavor_selectors` is also optional. It is an ordered list of `+flavor` and
 `-flavor` preference operations applied only when a Component declares the Flavor's
 axis; explicit request selectors run afterward. This repository and every initialized
-project record `+flavor://literate-ai/build-bazel` and include the exact pinned
-Flavor/specification and build
-skill. An explicit alternative or `-bazel` wins before prompt assembly. Components
-without a `build.system` slot—including the current samples—remain unchanged, and a
-selected preference is not evidence of the build system that actually ran.
+project record `+flavor://literate-ai/build-make` as the default build-system
+preference, while also including the pinned `build-bazel` Flavor/specification and
+build skill as an explicit, removable alternative. An explicit alternative or `-make`
+wins before prompt assembly. Components without a `build.system` slot—including the
+current samples—remain unchanged, and a selected preference is not evidence of the
+build system that actually ran.
 
 `lifecycle_driver` is the explicit project TCB used by `litai rebuild`. It binds sorted
 implementation paths and their aggregate content identity, one shell-free command
@@ -344,12 +385,13 @@ Component output, and is therefore a separate taxonomy.
 
 ## Create a project
 
-`litai init PATH` intentionally creates the complete canonical taxonomy plus the
-root onboarding skill, thin Codex, Claude, Cursor, and generic agent entrypoints (the
-generic `AGENTS.md` is also consumed by OpenCode), and the
-pinned `bazel` Flavor/specification with its exact build skill. Its manifest selects
-`+flavor://literate-ai/build-bazel` as a removable generation-prompt preference, not
-runtime enforcement. Those
+`litai init PATH` (called by `litai onboard create PATH --apply --acknowledge`)
+intentionally creates the complete canonical taxonomy under `litai/` containment
+plus the onboarding skill, thin Codex, Claude, Cursor, and generic agent
+entrypoints (the generic `AGENTS.md` is also consumed by OpenCode), and the
+pinned `make` and `bazel` Flavors/specifications with their exact build skills.
+Its manifest selects `+flavor://literate-ai/build-make` as a removable
+generation-prompt preference, not runtime enforcement. Those
 defaults provide an obvious starting point, while hand-authored manifests may leave
 unused catalog lists empty and omit every provider shim. Initialization creates no
 generated application source and no synthetic passing receipt. Add only the catalogs the

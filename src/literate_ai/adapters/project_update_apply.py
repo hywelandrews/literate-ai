@@ -69,6 +69,26 @@ class AppliedProjectUpdate:
         # A refusal the operator can lift should say so; silence reads as a verdict.
         if self.refused.get(ProjectUpdateClassification.UPSTREAM_ADDED.value):
             value["hint"] = "re-run with --adopt-added to take the added files"
+        if self.refused.get("documentation-unreachable") and self.refused.get(
+            "documentation-asset-unreferenced"
+        ):
+            value["hint"] = (
+                "Reconcile conflicting onboarding or roadmap documents (for "
+                "example SKILL.md, docs/README.md, or docs/roadmap/active-work.md) "
+                "to link newly added documentation and assets before adopting them."
+            )
+        elif self.refused.get("documentation-unreachable"):
+            value["hint"] = (
+                "Reconcile conflicting onboarding documents (for example SKILL.md "
+                "or docs/README.md) to link newly added documentation before "
+                "adopting it."
+            )
+        elif self.refused.get("documentation-asset-unreferenced"):
+            value["hint"] = (
+                "Link newly added documentation assets from a reachable Markdown "
+                "document (for example docs/roadmap/active-work.md or "
+                "docs/README.md) before adopting them."
+            )
         if self.refused.get("dependency-incompatible"):
             value["hint"] = (
                 "Review incompatible skill dependencies and explicitly update the "
@@ -184,6 +204,10 @@ def apply_project_update(
             reason = (
                 "layout-pending"
                 if item.compatibility[0] == "project.update_layout_pending"
+                else "documentation-unreachable"
+                if item.compatibility[0] == "project.documentation_unreachable"
+                else "documentation-asset-unreferenced"
+                if item.compatibility[0] == "project.documentation_asset_unreferenced"
                 else "dependency-incompatible"
             )
             refused.setdefault(reason, []).append(item.path)

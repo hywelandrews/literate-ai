@@ -1,5 +1,13 @@
 # Literate AI labs
 
+> **1.5.x refresh notice (`LAB-REFRESH-151`):** These six standalone lab projects
+> are currently pinned to the historical `1.3.1` Standard distribution identity
+> and legacy root layout while `LAB-REFRESH-151` (targeted for `1.5.1`) migrates
+> them to `1.5.x` Standard pins and `litai/` derived-project containment. They
+> remain valid under both the published `1.3.1` wheel and current `main`; for
+> current `v1.5.0` onboarding and commands, see the
+> [getting-started guide](../docs/user/getting-started.md).
+
 Welcome, Unprompted AI attendees—welcome aboard! These labs accompany Jordan Hubbard’s session. Literate AI connects readable specifications, Components and Flavors with actual builds, tests and receipts. Start with a browser preview, then use the documented project lifecycle for the canonical exercises.
 
 From zero, have a Mac, Linux computer or Windows 11/WSL 2 machine; a current browser and terminal; Python 3.11+, Git/Git LFS, Node.js 20+ and GNU Make; Literate AI 1.3.1; and the OpenRouter key in your session email. Choose OpenCode or Claude Code for the documented emailed-key path. Codex CLI and Cursor Agent are also framework adapters with separate authentication/configuration requirements. Follow the [attendee setup guide](../docs/conference/attendee-setup.md) for exact installation and assistant steps.
