@@ -103,6 +103,7 @@ class ProjectUpdateFile:
                 not in {
                     "project.update_layout_pending",
                     "project.documentation_unreachable",
+                    "project.documentation_asset_unreferenced",
                 }
                 and not self.compatibility[0].startswith(
                     ("project.skill_", "agent_skill.")

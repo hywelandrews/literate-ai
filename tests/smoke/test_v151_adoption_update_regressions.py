@@ -1055,9 +1055,7 @@ class Bug10LegacyUpgradeBootstrapReachabilityTests(unittest.TestCase):
         baseline_path = root / ".literate" / "initialization-baseline.json"
         baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
         baseline["files"] = [
-            row
-            for row in baseline["files"]
-            if row["path"] != "docs/user/bootstrap.md"
+            row for row in baseline["files"] if row["path"] != "docs/user/bootstrap.md"
         ]
         for row in baseline["files"]:
             if row["path"] in {"SKILL.md", "docs/README.md"}:
@@ -1245,9 +1243,7 @@ class Bug11AtomicLayoutMigrationPreFlightAndRollbackTests(unittest.TestCase):
                     packet["error"]["code"], "repository_lineage.fetch_failed"
                 )
                 self.assertFalse((child / "litai").exists())
-                self.assertFalse(
-                    (child / ".litai-layout-migration-journal").exists()
-                )
+                self.assertFalse((child / ".litai-layout-migration-journal").exists())
                 self.assertEqual(self._git_status(child), "")
 
     def test_post_migration_validation_failure_rolls_back_layout_migration(
@@ -1282,9 +1278,7 @@ class Bug11AtomicLayoutMigrationPreFlightAndRollbackTests(unittest.TestCase):
                     packet["error"]["code"], "repository_update.validation_failed"
                 )
                 self.assertFalse((child / "litai").exists())
-                self.assertFalse(
-                    (child / ".litai-layout-migration-journal").exists()
-                )
+                self.assertFalse((child / ".litai-layout-migration-journal").exists())
                 self.assertEqual(
                     (child / "literate.project.json").read_bytes(), before_manifest
                 )
@@ -1553,6 +1547,288 @@ class Bug12PredecessorOriginSkillDependencyUpgradeTests(unittest.TestCase):
             self.assertIn(f"litai/{prov_rel}", updated_bases["catalog"])
             self.assertIn(f"litai/{cons_rel}", updated_bases["catalog"])
             self.assertFalse((root / ".litai-layout-migration-journal").exists())
+
+
+class Bug13UnreferencedDocumentationAssetTests(unittest.TestCase):
+    """Bug 13: hold back UPSTREAM_ADDED non-Markdown assets when unreferenced."""
+
+    def _make_pre_release_goals_repo(
+        self,
+        root: Path,
+        *,
+        customize_active_work: bool,
+        include_release_policy: bool = True,
+    ) -> None:
+        import base64
+        import hashlib
+
+        from literate_ai.adapters.project_initialization import (
+            FilesystemProjectInitializationAdapter,
+            discover_installed_initialization_origin,
+        )
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+
+        installed_origin = discover_installed_initialization_origin()
+        FilesystemProjectInitializationAdapter(
+            standard_binding_provider=lambda: None,
+            initialization_origin_provider=lambda: installed_origin,
+        ).initialize(
+            root,
+            source_intelligence_provider="none",
+            empty=True,
+            layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+        )
+
+        # Simulate a pre-1.5.0 repo where docs/roadmap/release-goals.json did
+        # not yet exist and active-work.md did not reference it.
+        goals_file = root / "docs" / "roadmap" / "release-goals.json"
+        if goals_file.exists():
+            goals_file.unlink()
+
+        policy_file = root / "literate.release.json"
+        if include_release_policy:
+            policy = json.loads(policy_file.read_text(encoding="utf-8"))
+            policy.get("contributions", {}).pop("roadmap_goal_manifest", None)
+            policy_file.write_text(
+                json.dumps(policy, indent=2) + "\n", encoding="utf-8"
+            )
+        elif policy_file.exists():
+            policy_file.unlink()
+
+        old_active_work = (
+            b"# Active work\n\n"
+            b"This file is the durable resumption queue.\n\n"
+            b"## P0\n\n"
+            b"### [ ] LEGACY-001 -- Existing work item\n\n"
+            b"- **Owner:** project core\n"
+            b"- **Depends on:** none\n"
+        )
+        active_work_file = root / "docs" / "roadmap" / "active-work.md"
+        if customize_active_work:
+            active_work_file.write_bytes(
+                old_active_work.replace(
+                    b"# Active work\n\n",
+                    b"# Custom Active Work Queue\n\nLocal roadmap notes.\n\n",
+                )
+            )
+        else:
+            active_work_file.write_bytes(old_active_work)
+
+        baseline_path = root / ".literate" / "initialization-baseline.json"
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        removed_paths = {"docs/roadmap/release-goals.json"}
+        if not include_release_policy:
+            removed_paths.add("literate.release.json")
+        baseline["files"] = [
+            row for row in baseline["files"] if row["path"] not in removed_paths
+        ]
+        for row in baseline["files"]:
+            if row["path"] == "docs/roadmap/active-work.md":
+                row["identity"]["digest"] = "2" * 64
+        baseline_path.write_text(
+            json.dumps(baseline, indent=2) + "\n", encoding="utf-8"
+        )
+
+        active_uri = "sha256:" + hashlib.sha256(old_active_work).hexdigest()
+        bases_payload = {
+            "schema": "literate-ai/update-bases@1",
+            "framework": {"docs/roadmap/active-work.md": active_uri},
+            "catalog": {},
+            "sources": {},
+            "blobs": (
+                {}
+                if customize_active_work
+                else {active_uri: base64.b64encode(old_active_work).decode("ascii")}
+            ),
+        }
+        (root / ".literate" / "update-bases.json").write_text(
+            json.dumps(bases_payload, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def test_conflicted_active_work_holds_back_unreferenced_release_goals_asset(
+        self,
+    ) -> None:
+        from jsonschema import Draft202012Validator
+        from referencing import Registry, Resource
+        from referencing.jsonschema import DRAFT202012
+
+        from literate_ai.adapters.project_validation import validate_project
+        from literate_ai.contracts import ProjectUpdatePlan
+        from tests.support.fixtures_test_schema_catalog import SchemaCatalog
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "remotedesktop"
+            self._make_pre_release_goals_repo(
+                root, customize_active_work=True, include_release_policy=True
+            )
+
+            code, packet = _invoke_cli("update", "--apply", "--adopt-added", str(root))
+            self.assertEqual(code, 0, packet)
+            self.assertTrue(packet["ok"], packet)
+            result = packet["result"]
+            self.assertEqual(result["mode"], "applied")
+
+            refused = result["framework"]["applied"]["refused"]
+            self.assertIn(
+                "litai/docs/roadmap/release-goals.json",
+                refused.get("documentation-asset-unreferenced", []),
+            )
+            self.assertIn("hint", result["framework"]["applied"])
+            self.assertIn("active-work.md", result["framework"]["applied"]["hint"])
+            self.assertFalse(
+                (root / "litai" / "docs" / "roadmap" / "release-goals.json").exists()
+            )
+            self.assertIn(
+                "Custom Active Work Queue",
+                (root / "litai" / "docs" / "roadmap" / "active-work.md").read_text(
+                    encoding="utf-8"
+                ),
+            )
+
+            # Verify wire schema + contract round-trip for the new diagnostic code.
+            from literate_ai.adapters.project_updates import (
+                FilesystemProjectUpdateAdapter,
+            )
+
+            plan = FilesystemProjectUpdateAdapter(adopt_added=True).plan(root)
+            plan_doc = plan.to_dict()
+            parsed = ProjectUpdatePlan.from_dict(plan_doc)
+            self.assertEqual(parsed, plan)
+            goals_entry = next(
+                item
+                for item in parsed.files
+                if item.path == "litai/docs/roadmap/release-goals.json"
+            )
+            self.assertIsNotNone(goals_entry.compatibility)
+            self.assertEqual(
+                goals_entry.compatibility[0],
+                "project.documentation_asset_unreferenced",
+            )
+            catalog = SchemaCatalog()
+            schema, _ = catalog.resolve(parsed.SCHEMA)
+            registry = Registry().with_resources(
+                (
+                    uri,
+                    Resource.from_contents(document, default_specification=DRAFT202012),
+                )
+                for uri, document in catalog.resources.items()
+            )
+            Draft202012Validator(schema, registry=registry).validate(plan_doc)
+
+            validate_project(root, require_authority_review=False)
+
+    def test_missing_release_policy_and_unreferenced_release_goals_both_held_back(
+        self,
+    ) -> None:
+        from literate_ai.adapters.project_validation import validate_project
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "kit_sample"
+            self._make_pre_release_goals_repo(
+                root, customize_active_work=True, include_release_policy=False
+            )
+
+            code, packet = _invoke_cli("update", "--apply", "--adopt-added", str(root))
+            self.assertEqual(code, 0, packet)
+            self.assertTrue(packet["ok"], packet)
+            result = packet["result"]
+            self.assertEqual(result["mode"], "applied")
+
+            refused_assets = result["framework"]["applied"]["refused"].get(
+                "documentation-asset-unreferenced", []
+            )
+            self.assertIn("litai/docs/roadmap/release-goals.json", refused_assets)
+            self.assertIn("litai/literate.release.json", refused_assets)
+            self.assertFalse(
+                (root / "litai" / "docs" / "roadmap" / "release-goals.json").exists()
+            )
+            self.assertFalse((root / "litai" / "literate.release.json").exists())
+            validate_project(root, require_authority_review=False)
+
+    def test_updated_active_work_adopts_release_goals_asset_cleanly(self) -> None:
+        from literate_ai.adapters.project_validation import validate_project
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "lertx"
+            self._make_pre_release_goals_repo(
+                root, customize_active_work=False, include_release_policy=True
+            )
+
+            code, packet = _invoke_cli("update", "--apply", "--adopt-added", str(root))
+            self.assertEqual(code, 0, packet)
+            self.assertTrue(packet["ok"], packet)
+            result = packet["result"]
+            self.assertEqual(result["mode"], "applied")
+            self.assertIn(
+                "litai/docs/roadmap/release-goals.json",
+                result["framework"]["applied"]["adopted"],
+            )
+            self.assertTrue(
+                (root / "litai" / "docs" / "roadmap" / "release-goals.json").is_file()
+            )
+            self.assertIn(
+                "release-goals.json",
+                (root / "litai" / "docs" / "roadmap" / "active-work.md").read_text(
+                    encoding="utf-8"
+                ),
+            )
+            validate_project(root, require_authority_review=False)
+
+    def test_asset_linked_only_from_unreachable_added_doc_is_also_held_back(
+        self,
+    ) -> None:
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+        from literate_ai.adapters.project_update_compatibility import (
+            classify_documentation_compatibility,
+        )
+        from literate_ai.adapters.project_updates import _identity
+        from literate_ai.contracts import (
+            ProjectUpdateClassification,
+            ProjectUpdateFile,
+        )
+        from literate_ai.projects import load_project
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "contained"
+            initialize_root(root, layout=ScaffoldLayout.DERIVED_CONTAINED)
+            project = load_project(root)
+
+            unlinked_doc = b"# Unlinked\n\nSee [spec](diagram.json).\n"
+            asset = b'{"diagram": true}\n'
+            doc_path = "litai/docs/user/unlinked.md"
+            asset_path = "litai/docs/user/diagram.json"
+            files = (
+                ProjectUpdateFile(
+                    asset_path,
+                    ProjectUpdateClassification.UPSTREAM_ADDED,
+                    None,
+                    None,
+                    _identity(asset),
+                ),
+                ProjectUpdateFile(
+                    doc_path,
+                    ProjectUpdateClassification.UPSTREAM_ADDED,
+                    None,
+                    None,
+                    _identity(unlinked_doc),
+                ),
+            )
+            classified = classify_documentation_compatibility(
+                project,
+                files,
+                {doc_path: unlinked_doc, asset_path: asset},
+                adopt_added=True,
+            )
+            by_path = {item.path: item for item in classified}
+            self.assertEqual(
+                by_path[doc_path].compatibility[0],
+                "project.documentation_unreachable",
+            )
+            self.assertEqual(
+                by_path[asset_path].compatibility[0],
+                "project.documentation_asset_unreferenced",
+            )
 
 
 if __name__ == "__main__":
