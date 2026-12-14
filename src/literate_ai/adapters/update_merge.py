@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
 from dataclasses import replace
@@ -233,8 +234,27 @@ class UpdateBases:
                 pass
 
 
-def merge_text(base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
-    """Return a clean Git diff3 result; never expose conflict markers as output."""
+def _sanitized_git_environment() -> dict[str, str]:
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+    environment.update(
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_ALLOW_PROTOCOL="",
+        GIT_NO_LAZY_FETCH="1",
+        GIT_NO_REPLACE_OBJECTS="1",
+    )
+    return environment
+
+
+def _run_git_merge_file(
+    base: bytes,
+    ours: bytes,
+    theirs: bytes,
+    *,
+    labels: tuple[str, str, str] | None = None,
+) -> tuple[int, bytes] | None:
     from .project_updates import ProjectUpdateError
 
     for content in (base, ours, theirs):
@@ -248,10 +268,16 @@ def merge_text(base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
         paths = [Path(directory) / name for name in ("ours", "base", "theirs")]
         for path, content in zip(paths, (ours, base, theirs), strict=True):
             path.write_bytes(content)
+        command = ["git", "merge-file", "--stdout", "--diff3"]
+        if labels is not None:
+            for label in labels:
+                command.extend(["-L", label])
+        command.extend(str(p) for p in paths)
         try:
             result = subprocess.run(
-                ["git", "merge-file", "--stdout", "--diff3", *(str(p) for p in paths)],
+                command,
                 capture_output=True,
+                env=_sanitized_git_environment(),
                 timeout=30,
                 check=False,
             )
@@ -259,11 +285,32 @@ def merge_text(base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
             raise ProjectUpdateError(
                 "project.update_merge_unavailable", "Git text merge could not run"
             ) from exc
-    if result.returncode == 0:
-        return result.stdout
-    if 1 <= result.returncode <= 127:
-        return None
+    if 0 <= result.returncode <= 127:
+        return result.returncode, result.stdout
     raise ProjectUpdateError("project.update_merge_failed", "Git text merge failed")
+
+
+def merge_text(base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
+    """Return a clean Git diff3 result; never expose conflict markers as output."""
+    outcome = _run_git_merge_file(base, ours, theirs)
+    if outcome is None:
+        return None
+    returncode, stdout = outcome
+    if returncode == 0:
+        return stdout
+    return None
+
+
+def merge_text_with_markers(base: bytes, ours: bytes, theirs: bytes) -> str | None:
+    """Return a display-only hunk-level diff3 merge with conflict markers."""
+    outcome = _run_git_merge_file(base, ours, theirs, labels=("ours", "base", "theirs"))
+    if outcome is None:
+        return None
+    _returncode, stdout = outcome
+    try:
+        return stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def enrich_merge(item, base: bytes | None, ours: bytes | None, theirs: bytes | None):
@@ -328,10 +375,14 @@ def recover_bases(root, files, bases, reader=None, origin=None):
         reference = historical(origin.repository_url, origin.git_revision)
         resources = {**_TEMPLATE_FILES, **_STARTER_TEMPLATE_FILES}
         paths = set(missing)
-        paths.update(
-            "src/literate_ai/project_template/" + resources.get(path, path)
-            for path in missing
-        )
+        for path in missing:
+            logical = path.removeprefix("litai/")
+            paths.add("src/literate_ai/project_template/" + resources.get(path, path))
+            if logical != path:
+                paths.add(
+                    "src/literate_ai/project_template/"
+                    + resources.get(logical, logical)
+                )
         if reference is not None:
             groups[reference] = paths
     else:

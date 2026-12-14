@@ -372,6 +372,21 @@ class FilesystemRepositoryLineageStore:
             cls._atomic_write(path, content)
 
 
+def default_repository_lineage_cache_root() -> Path:
+    """Resolve the repository-lineage bare-repo cache root without polluting CWD.
+
+    Respects explicit ``OBJ_DIR`` when set (Make, CI, and test isolation);
+    otherwise places the shared cache under the host-native operator cache root
+    from :func:`literate_ai.adapters.user_paths.resolve_host_paths`.
+    """
+    configured = os.environ.get("OBJ_DIR")
+    if configured:
+        return Path(configured).expanduser().resolve() / "repository-lineage"
+    from literate_ai.adapters.user_paths import resolve_host_paths
+
+    return Path(resolve_host_paths().cache_root).resolve() / "repository-lineage"
+
+
 class GitRepositorySnapshotProvider:
     """Resolve exact Git commits and read authority without a working-tree checkout."""
 
@@ -814,37 +829,95 @@ class GitRepositorySnapshotProvider:
             )
         return repository
 
+    def _cached_commit(self, repository: Path, commit_oid: str) -> str | None:
+        self._require_local_object_store(repository)
+        present = self._run(repository, "cat-file", "-t", commit_oid)
+        if present.returncode == 0 and present.stdout.strip() == b"commit":
+            revision = self._required_text(
+                repository,
+                "rev-parse",
+                "--verify",
+                commit_oid + "^{commit}",
+                code="repository_lineage.revision_unavailable",
+            ).strip()
+            if revision != commit_oid:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.revision_changed",
+                    "cached commit differs from the exact requested object",
+                )
+            return revision
+        return None
+
+    def _remote_ref_commit(
+        self, repository: Path, reference: RepositoryParentReference
+    ) -> str | None:
+        """Resolve a remote ref to its exact advertised commit OID via ls-remote."""
+        requested = reference.requested_revision
+        if requested == "HEAD":
+            patterns: tuple[str, ...] = ("HEAD",)
+        elif requested.startswith("refs/"):
+            patterns = (requested, f"{requested}^{{}}")
+        else:
+            patterns = (
+                f"refs/heads/{requested}",
+                f"refs/tags/{requested}",
+                f"refs/tags/{requested}^{{}}",
+            )
+        result = self._run(
+            repository,
+            "ls-remote",
+            "--quiet",
+            reference.repository_url,
+            *patterns,
+        )
+        if result.returncode != 0:
+            return None
+        matches: dict[str, str] = {}
+        for line in result.stdout.decode("utf-8", errors="replace").splitlines():
+            oid, separator, ref = line.partition("\t")
+            if separator and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+                matches[ref] = oid
+        if requested == "HEAD":
+            return matches.get("HEAD")
+        if requested.startswith("refs/"):
+            return matches.get(f"{requested}^{{}}") or matches.get(requested)
+        head_oid = matches.get(f"refs/heads/{requested}")
+        tag_oid = matches.get(f"refs/tags/{requested}^{{}}") or matches.get(
+            f"refs/tags/{requested}"
+        )
+        if head_oid and tag_oid and head_oid != tag_oid:
+            return None
+        return tag_oid or head_oid
+
     def _resolve_revision(
         self, repository: Path, reference: RepositoryParentReference
     ) -> str:
         requested = reference.requested_revision
         if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", requested):
-            self._require_local_object_store(repository)
-            present = self._run(repository, "cat-file", "-t", requested)
-            if present.returncode == 0 and present.stdout.strip() == b"commit":
-                revision = self._required_text(
-                    repository,
-                    "rev-parse",
-                    "--verify",
-                    requested + "^{commit}",
-                    code="repository_lineage.revision_unavailable",
-                ).strip()
-                if revision != requested:
-                    raise GitRepositoryLineageError(
-                        "repository_lineage.revision_changed",
-                        "cached commit differs from the exact requested object",
-                    )
-                return revision
+            cached = self._cached_commit(repository, requested)
+            if cached is not None:
+                return cached
+        else:
+            remote_commit = self._remote_ref_commit(repository, reference)
+            if remote_commit is not None:
+                cached = self._cached_commit(repository, remote_commit)
+                if cached is not None:
+                    return cached
         # Mutable refs and absent exact objects still use the existing bounded
         # transport. FETCH_HEAD is consumed only for this actual fetch.
         self._fetch(repository, reference)
-        return self._required_text(
+        revision = self._required_text(
             repository,
             "rev-parse",
             "--verify",
             "FETCH_HEAD^{commit}",
             code="repository_lineage.revision_unavailable",
         ).strip()
+        # Retain a local cache ref so future shallow fetches negotiate existing
+        # commits as `have` and transfer only changed objects rather than
+        # re-downloading the full repository snapshot.
+        self._run(repository, "update-ref", f"refs/litai-cache/{revision}", revision)
+        return revision
 
     def _require_local_object_store(self, repository: Path) -> None:
         # Internal caches are direct bare stores. A shallow boundary is valid;
@@ -1013,6 +1086,7 @@ class GitRepositorySnapshotProvider:
             "ls-tree",
             "rev-parse",
             "config",
+            "update-ref",
         }
         environment = {
             key: value
@@ -1098,6 +1172,7 @@ __all__ = [
     "REPOSITORY_LINEAGE_FILE",
     "REPOSITORY_PARENT_FILE",
     "RepositoryLineageStoreError",
+    "default_repository_lineage_cache_root",
     "repository_parent_reference",
     "serialize_repository_lineage",
 ]

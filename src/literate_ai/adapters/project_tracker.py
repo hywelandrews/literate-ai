@@ -12,7 +12,7 @@ from literate_ai.application.project_tracker import (
     exact_git_revision,
     inspect_remotes,
 )
-from literate_ai.projects import PROJECT_FILENAME, discover_project
+from literate_ai.projects import discover_project
 
 _GIT_TIMEOUT_SECONDS = 30
 
@@ -41,7 +41,9 @@ def inspect_project_tracker(path: Path) -> dict[str, object]:
     payload["git_root"] = str(root)
     payload["has_project"] = project is not None
     if project is not None:
-        payload["project_file"] = PROJECT_FILENAME
+        payload["project_file"] = project.context.manifest_path.relative_to(
+            project.root
+        ).as_posix()
     return payload
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -25,6 +24,7 @@ from .repository_lineage import (
     GitRepositoryLineageError,
     GitRepositorySnapshotProvider,
     RepositoryLineageStoreError,
+    default_repository_lineage_cache_root,
 )
 
 RepositoryLineageResolver = Callable[[RepositoryParentSelection], RepositoryLineage]
@@ -38,13 +38,9 @@ class RepositoryReparentError(RuntimeError):
 
 
 def _default_resolver(selection: RepositoryParentSelection) -> RepositoryLineage:
-    configured = os.environ.get("OBJ_DIR")
-    object_root = (
-        Path(configured).expanduser() if configured else Path.cwd() / "_build"
-    ).resolve()
     return resolve_repository_lineage(
         selection,
-        GitRepositorySnapshotProvider(object_root / "repository-lineage"),
+        GitRepositorySnapshotProvider(default_repository_lineage_cache_root()),
     )
 
 

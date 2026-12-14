@@ -77,6 +77,7 @@ from literate_ai.adapters.repository_lineage import (
     GitRepositoryLineageError,
     GitRepositorySnapshotProvider,
     RepositoryLineageStoreError,
+    default_repository_lineage_cache_root,
     repository_parent_reference,
 )
 from literate_ai.adapters.repository_updates import (
@@ -352,13 +353,9 @@ def project_lifecycle_from_args(args) -> dict[str, Any]:
 
 
 def _repository_fetch_provider(args) -> GitRepositorySnapshotProvider:
-    configured = os.environ.get("OBJ_DIR")
-    object_root = (
-        Path(configured).expanduser() if configured else Path.cwd() / "_build"
-    ).resolve()
     deadlines = repository_fetch_deadlines_from_args(args)
     return GitRepositorySnapshotProvider(
-        object_root / "repository-lineage",
+        default_repository_lineage_cache_root(),
         deadline_policy=deadlines.policy,
         deadline_provenance=deadlines.provenance,
         deadline_field_provenance=deadlines.field_provenance,
@@ -1474,6 +1471,9 @@ def project_layout_from_args(args) -> dict[str, Any]:
         recover_derived_layout_migration,
     )
     from literate_ai.adapters.project_layout_migration import (
+        _RECORDS as _LEGACY_RETAINED_RECORDS,
+    )
+    from literate_ai.adapters.project_layout_migration import (
         apply_legacy_layout_migration,
         plan_legacy_layout_migration,
         recover_legacy_layout_migration,
@@ -1496,8 +1496,26 @@ def project_layout_from_args(args) -> dict[str, Any]:
         snapshot = ProjectConfigurationStore.discover(target)
         if snapshot is None:
             return False
-        conversion_file = snapshot.root / ".literate" / "conversion-authority.json"
-        return not conversion_file.is_file()
+        return not all(
+            (snapshot.root / record).is_file() for record in _LEGACY_RETAINED_RECORDS
+        )
+
+    positional = getattr(args, "path", None)
+    flag = getattr(args, "project", None)
+    if positional is not None and flag is not None:
+        if Path(positional).resolve() != Path(flag).resolve():
+            raise CliFailure(
+                "cli.usage",
+                "conflicting positional path and --project arguments",
+            )
+        resolved_project = flag
+    elif positional is not None:
+        resolved_project = positional
+    elif flag is not None:
+        resolved_project = flag
+    else:
+        resolved_project = "."
+    args.project = resolved_project
 
     try:
         project = Path(args.project)

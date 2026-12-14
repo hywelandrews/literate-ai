@@ -55,6 +55,7 @@ from .repository_lineage import (
     GitRepositoryLineageError,
     GitRepositorySnapshotProvider,
     RepositoryLineageStoreError,
+    default_repository_lineage_cache_root,
 )
 
 RepositoryLineageResolver = Callable[[RepositoryParentSelection], RepositoryLineage]
@@ -75,11 +76,7 @@ class PlannedRepositoryLineageUpdate:
 
 
 def _provider() -> GitRepositorySnapshotProvider:
-    configured = os.environ.get("OBJ_DIR")
-    object_root = (
-        Path(configured).expanduser() if configured else Path.cwd() / "_build"
-    ).resolve()
-    return GitRepositorySnapshotProvider(object_root / "repository-lineage")
+    return GitRepositorySnapshotProvider(default_repository_lineage_cache_root())
 
 
 def _default_lineage_resolver(

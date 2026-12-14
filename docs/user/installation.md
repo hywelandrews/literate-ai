@@ -10,11 +10,11 @@ commands before installing.
 
 - GNU Make and Python 3.11 or newer are the stage-zero requirements for the repository
   convenience target. Native Windows users may invoke the Python installer directly.
-- **Python 3.11–3.14 binary-wheel coverage:** CPython 3.11, 3.12, 3.13, and 3.14 have
-  complete published binary-wheel coverage for all pinned runtime dependencies out of
-  the box. On Python 3.15, offline worker wheelhouse exports require a reviewed
-  `--wheel-directory` because `PyYAML==6.0.3` publishes no CPython 3.15 or universal
-  wheel (details below).
+- **Python 3.11–3.15 binary-wheel coverage:** CPython 3.11, 3.12, 3.13, 3.14, and 3.15
+  have complete published binary-wheel coverage for all pinned runtime dependencies
+  (including `PyYAML==6.0.4`) out of the box. For newer or custom Python runtimes
+  without published binary wheels, offline worker wheelhouse exports can use a reviewed
+  `--wheel-directory` (details below).
 - A tuple-specific native package manager: APT for Debian-family Linux, Homebrew for
   macOS, or WinGet for Windows. `make install` verifies its package records and runtime
   probes before changing the CLI environment.
@@ -26,10 +26,10 @@ commands before installing.
 Offline worker bootstrap requires compatible wheels for the selected interpreter
 and platform, including every pinned dependency. An ordinary Python installation
 may build an upstream source distribution; worker wheelhouse export deliberately
-does not. For example, PyYAML 6.0.3 publishes no CPython 3.15 or universal wheel.
-Its upstream pure Python build can supply the unchanged version after source,
-build and installed-behavior review. Do not rename another interpreter's wheel or
-change dependency pins to make a target appear compatible.
+does not. When a future Python runtime lacks a published binary wheel for a pinned
+dependency, an upstream pure Python build can supply the unchanged version after
+source, build and installed-behavior review. Do not rename another interpreter's
+wheel or change dependency pins to make a target appear compatible.
 
 Provide a complete reviewed dependency wheel directory through
 `litai worker wheelhouse export --wheel-directory PATH`. To qualify that same

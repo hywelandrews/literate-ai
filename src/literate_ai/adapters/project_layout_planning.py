@@ -36,8 +36,28 @@ from literate_ai.projects import ProjectConfigurationStore
 
 PLAN_SCHEMA = "literate-ai/project-layout-plan@1"
 _MAX_ENTRIES = 8192
+_MAX_OBSERVATION_ENTRIES = 65536
 _MAX_FILE_BYTES = 16 * 1024 * 1024
 _MAX_TOTAL_BYTES = 64 * 1024 * 1024
+_MAX_STREAM_FILE_BYTES = 512 * 1024 * 1024
+_MAX_STREAM_TOTAL_BYTES = 4 * 1024 * 1024 * 1024
+_STREAM_CHUNK_BYTES = 256 * 1024
+_AUTHORITY_REVIEWED_MARKER = b"<!-- literate-ai:authority-reviewed "
+_DISPOSABLE_OBSERVATION_DIRS = frozenset(
+    {
+        "_build",
+        "generated",
+        ".litai-venv",
+        ".venv",
+        "venv",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+        ".tox",
+    }
+)
 _ROOT_ADAPTERS = frozenset(
     {
         "AGENT.md",
@@ -113,24 +133,33 @@ def _capture(
             for scope in selected_scopes
         )
 
+    def retains_content(relative: str) -> bool:
+        return (
+            selected_scopes is not None
+            or relative == "literate.project.json"
+            or relative == CatalogImportsFile.PATH
+            or relative.startswith(".literate/")
+        )
+
+    entry_limit = (
+        _MAX_ENTRIES if selected_scopes is not None else _MAX_OBSERVATION_ENTRIES
+    )
     observations: dict[str, dict[str, Any]] = {}
     contents: dict[str, bytes] = {}
-    total = 0
+    retained_bytes = 0
+    streamed_bytes = 0
     device = root.lstat().st_dev
     pending = [root]
     while pending:
         directory = pending.pop()
         require_safe_directory(directory)
-        if (
-            selected_scopes is not None
-            and directory != root
-            and os.path.lexists(directory / ".git")
-        ):
+        if directory != root and os.path.lexists(directory / ".git"):
+            git_marker = (directory / ".git").lstat()
+            if stat_is_link_or_reparse(git_marker):
+                _fail("path_unsafe", "Git administration is redirected")
             relative = directory.relative_to(root).as_posix()
             observations[relative]["kind"] = "git-boundary"
-            observations[relative]["git_marker_stamp"] = _stamp(
-                (directory / ".git").lstat()
-            )
+            observations[relative]["git_marker_stamp"] = _stamp(git_marker)
             continue
         before = directory.lstat()
         with os.scandir(directory) as entries:
@@ -141,7 +170,7 @@ def _capture(
                 scanned += 1
                 if selected_scopes is not None and scanned > _MAX_ENTRIES:
                     _fail("entry_limit", "curated directory census exceeds entry limit")
-                if len(observations) + len(children) >= _MAX_ENTRIES:
+                if len(observations) + len(children) >= entry_limit:
                     _fail("entry_limit", "containment observation exceeds entry limit")
                 alias = unicodedata.normalize("NFC", entry.name.casefold())
                 if alias in aliases:
@@ -152,6 +181,18 @@ def _capture(
                         _fail("path_unsafe", "Git administration is redirected")
                     continue
                 relative = (directory / entry.name).relative_to(root).as_posix()
+                if (
+                    selected_scopes is None
+                    and entry.name in _DISPOSABLE_OBSERVATION_DIRS
+                ):
+                    entry_stat = entry.stat(follow_symlinks=False)
+                    if stat_is_link_or_reparse(entry_stat):
+                        _fail(
+                            "path_unsafe",
+                            f"containment member is redirected: {relative}",
+                        )
+                    if stat.S_ISDIR(entry_stat.st_mode):
+                        continue
                 if selected(relative):
                     children.append(entry.name)
         for name in sorted(children):
@@ -169,9 +210,12 @@ def _capture(
             if stat.S_ISDIR(named.st_mode):
                 pending.append(path)
             elif stat.S_ISREG(named.st_mode) and named.st_nlink == 1:
+                retain = retains_content(relative)
+                file_limit = _MAX_FILE_BYTES if retain else _MAX_STREAM_FILE_BYTES
                 if (
-                    named.st_size > _MAX_FILE_BYTES
-                    or total + named.st_size > _MAX_TOTAL_BYTES
+                    named.st_size > file_limit
+                    or (retain and retained_bytes + named.st_size > _MAX_TOTAL_BYTES)
+                    or streamed_bytes + named.st_size > _MAX_STREAM_TOTAL_BYTES
                 ):
                     _fail("byte_limit", "containment observation exceeds byte limit")
                 fd = os.open(
@@ -188,8 +232,39 @@ def _capture(
                             "path_unsafe",
                             f"containment member is not direct: {relative}",
                         )
-                    with os.fdopen(fd, "rb", closefd=False) as stream:
-                        content = stream.read(_MAX_FILE_BYTES + 1)
+                    if retain:
+                        with os.fdopen(fd, "rb", closefd=False) as stream:
+                            content = stream.read(_MAX_FILE_BYTES + 1)
+                        read_bytes = len(content)
+                        digest = hashlib.sha256(content).hexdigest()
+                        authority_reviewed = _AUTHORITY_REVIEWED_MARKER in content
+                    else:
+                        hasher = hashlib.sha256()
+                        read_bytes = 0
+                        authority_reviewed = False
+                        overlap = len(_AUTHORITY_REVIEWED_MARKER) - 1
+                        tail = b""
+                        with os.fdopen(fd, "rb", closefd=False) as stream:
+                            while True:
+                                chunk = stream.read(_STREAM_CHUNK_BYTES)
+                                if not chunk:
+                                    break
+                                read_bytes += len(chunk)
+                                if read_bytes > _MAX_STREAM_FILE_BYTES:
+                                    _fail(
+                                        "byte_limit",
+                                        "containment observation exceeds byte limit",
+                                    )
+                                hasher.update(chunk)
+                                if not authority_reviewed:
+                                    window = tail + chunk
+                                    if _AUTHORITY_REVIEWED_MARKER in window:
+                                        authority_reviewed = True
+                                        tail = b""
+                                    else:
+                                        tail = window[-overlap:]
+                        content = None
+                        digest = hasher.hexdigest()
                     after = os.fstat(fd)
                     closing = path.lstat()
                     if (
@@ -207,18 +282,21 @@ def _capture(
                             named.st_size,
                             named.st_mtime_ns,
                         )
-                        or len(content) != named.st_size
+                        or read_bytes != named.st_size
                     ):
                         _fail(
                             "capture_changed", f"containment member changed: {relative}"
                         )
                 finally:
                     os.close(fd)
-                total += len(content)
-                contents[relative] = content
+                streamed_bytes += read_bytes
+                if content is not None:
+                    retained_bytes += read_bytes
+                    contents[relative] = content
                 record.update(
-                    size=len(content),
-                    identity="sha256:" + hashlib.sha256(content).hexdigest(),
+                    size=read_bytes,
+                    identity="sha256:" + digest,
+                    authority_reviewed=authority_reviewed,
                 )
             else:
                 _fail("path_unsafe", f"unsupported member topology: {relative}")
@@ -626,12 +704,18 @@ def observe_project_layout(start: Path) -> ProjectLayoutObservation:
                 path.rsplit("/", 1)[-1].startswith("component.resolution-audit.")
                 and path.endswith(".json")
             )
-            or b"<!-- literate-ai:authority-reviewed " in contents[path]
+            or observation.get(
+                "authority_reviewed",
+                _AUTHORITY_REVIEWED_MARKER in contents.get(path, b""),
+            )
         ):
             role, decision = "producer evidence", "producer transition required"
             renewal = (
                 "documentation authority"
-                if b"<!-- literate-ai:authority-reviewed " in contents[path]
+                if observation.get(
+                    "authority_reviewed",
+                    _AUTHORITY_REVIEWED_MARKER in contents.get(path, b""),
+                )
                 else "Component resolution"
             )
             block(
