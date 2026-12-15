@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- **Contained `litai/` project identity-migration validation:** Resolve `project-identity-migrations/` history, manifest, and `conversion-authority.json` coordinates through `ProjectConfigurationStore.context` in `src/literate_ai/adapters/project_identity_migration.py` (and report the layout-relative conversion-authority path in `litai project convert-stage`), preserving strict fail-closed validation and root-layout compatibility so `litai status`, `litai verify`, and conversion-authority reads succeed after ADR 0071 `litai/` layout migration.
+
 ## 1.5.1 - 2026-12-14
 
 [README.md](https://github.com/jordanhubbard/literate-ai/blob/v1.5.1/README.md)

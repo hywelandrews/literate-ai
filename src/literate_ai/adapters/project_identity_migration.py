@@ -13,7 +13,7 @@ import os
 import stat
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from literate_ai._filesystem import stat_is_link_or_reparse
@@ -43,7 +43,12 @@ from literate_ai.contracts.operator_adoption import (
     ConversionAuthorityStage,
     ConversionAuthorityState,
 )
-from literate_ai.projects import LoadedProject, ProjectConfigurationStore, load_project
+from literate_ai.projects import (
+    LoadedProject,
+    ProjectConfigurationStore,
+    ProjectError,
+    load_project,
+)
 
 HISTORY = ".literate/project-identity-migrations"
 PLAN_SCHEMA = "literate-ai/project-identity-migration-plan@1"
@@ -61,14 +66,34 @@ def _fail(suffix: str, message: str) -> None:
     raise ProjectIdentityMigrationError(suffix, message)
 
 
+def _history_coordinate(root: Path) -> tuple[Path, str]:
+    """Return ``(project_root, canonical_relative_history_dir)`` for the layout."""
+    if len(root.parts) + len(PurePosixPath(HISTORY).parts) > 1024:
+        _fail("history_invalid", "identity history ancestor closure exceeds its bound")
+    try:
+        context = ProjectConfigurationStore.context(root)
+        history_rel = (
+            context.framework_path(HISTORY).relative_to(context.root).as_posix()
+        )
+    except (ProjectError, OSError, ValueError) as exc:
+        raise ProjectIdentityMigrationError(
+            "history_invalid",
+            "identity migration history location is ambiguous or unsafe",
+        ) from exc
+    return context.root, history_rel
+
+
 def _history_path(root: Path, identity: ContentIdentity) -> Path:
-    return _safe_path(root, f"{HISTORY}/{identity.digest}.json")
+    project_root, history_rel = _history_coordinate(root)
+    return _safe_path(project_root, f"{history_rel}/{identity.digest}.json")
 
 
 @contextmanager
 def _held_history_directory(root: Path, *, create: bool):
     """Keep original directory owners through bounded history reads and writes."""
-    directory = root / HISTORY
+    project_root, history_rel = _history_coordinate(root)
+    history_parts = PurePosixPath(history_rel).parts
+    directory = project_root.joinpath(*history_parts)
     if len(directory.parts) > 1024:
         _fail("history_invalid", "identity history ancestor closure exceeds its bound")
     if os.name == "nt":
@@ -125,12 +150,11 @@ def _held_history_directory(root: Path, *, create: bool):
         _fail("history_invalid", "native identity history custody is unavailable")
     import resource
 
-    history_parts = Path(HISTORY).parts
-    budget = len(root.parts) + len(history_parts) + 1
+    budget = len(project_root.parts) + len(history_parts) + 1
     soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
     if soft != resource.RLIM_INFINITY and budget > max(0, soft - 16):
         _fail("history_invalid", "identity history descriptor budget is unavailable")
-    access = _DirectoryAccess(root, budget)
+    access = _DirectoryAccess(project_root, budget)
     try:
         metadata_fd, _ = access.directory(history_parts[:-1])
         if create:
@@ -215,8 +239,8 @@ def _publish_history_owned(
 
 
 def _read_record(root: Path, identity: ContentIdentity) -> dict[str, Any]:
-    path = _history_path(root, identity)
     try:
+        path = _history_path(root, identity)
         with _held_history_directory(root, create=False) as (parent, current, kernel):
             named_before = (
                 path.lstat()
@@ -419,9 +443,16 @@ def plan_project_identity_migration(
     """Plan recovery of an explicitly authored new ID; never infer the old ID."""
     project = load_project(selected)
     root = project.root
-    _safe_path(root, "literate.project.json")
-    _safe_path(root, CONVERSION_AUTHORITY_FILE)
-    _safe_path(root, HISTORY)
+    manifest_rel = project.context.manifest_path.relative_to(root).as_posix()
+    conversion_rel = (
+        project.context.framework_path(CONVERSION_AUTHORITY_FILE)
+        .relative_to(root)
+        .as_posix()
+    )
+    history_rel = project.context.framework_path(HISTORY).relative_to(root).as_posix()
+    _safe_path(root, manifest_rel)
+    _safe_path(root, conversion_rel)
+    _safe_path(root, history_rel)
     state = FilesystemConversionAuthorityStore(root).load_optional()
     if state is None or state.project_id != from_project_id:
         _fail(
@@ -459,7 +490,7 @@ def plan_project_identity_migration(
         "record_identity": identity.uri,
         "conversion_identity": state.identity.uri,
         "new_conversion_state": replacement.to_dict(),
-        "write_set": [history.relative_to(root).as_posix(), CONVERSION_AUTHORITY_FILE],
+        "write_set": [history.relative_to(root).as_posix(), conversion_rel],
         "execution_performed": False,
         "requalification_required": True,
     }

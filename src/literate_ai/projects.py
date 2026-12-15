@@ -321,7 +321,7 @@ class ProjectContext:
         return self.framework_root / PROJECT_FILENAME
 
     def framework_path(self, relative: str) -> Path:
-        path = Path(relative)
+        path = type(self.framework_root)(relative)
         if path.is_absolute() or not path.parts or ".." in path.parts:
             raise ValueError("framework path must be a nonescaping relative path")
         return self.framework_root / path
@@ -353,7 +353,7 @@ class ProjectConfigurationStore:
     ) -> None:
         if type(maximum_bytes) is not int or maximum_bytes < 1:
             raise ValueError("project configuration byte limit must be positive")
-        self.root = Path(root)
+        self.root = root if isinstance(root, Path) else Path(root)
         self.maximum_bytes = maximum_bytes
 
     @property
@@ -371,7 +371,7 @@ class ProjectConfigurationStore:
         A child repository named ``litai`` is independent unless its manifest
         explicitly declares the containing application's framework directory.
         """
-        root = Path(root)
+        root = root if isinstance(root, Path) else Path(root)
         frame = _project_observation_pass()
         if frame is None:
             return ProjectConfigurationStore._observe_context(root)
