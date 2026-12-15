@@ -62,7 +62,7 @@ class CiActionPinTests(unittest.TestCase):
         )["include"]
         self.assertEqual(
             [row["task"] for row in policy_and_documentation],
-            ["documentation", "ci-policy"],
+            ["documentation", "ci-policy", "wheel-smoke"],
         )
 
         elixir = selector.select_matrix(
@@ -95,14 +95,22 @@ class CiActionPinTests(unittest.TestCase):
                     selector.select_freebsd_acl("pull_request", "main", changed_paths)
                 )
 
-        # Recognized core path runs Tier 1 fast core only (sharded Linux 3.11 +
-        # Linux sample-composition), without non-core ecosystems or OS cells.
+        # Recognized core path runs Tier 1 fast core only (4 LPT Linux 3.11
+        # conformance shards, parallel wheel-smoke, and Linux sample-composition),
+        # without non-core ecosystems or OS cells.
         core_selected = selector.select_matrix(
             "pull_request", "main", ("src/literate_ai/cli/render.py",)
         )["include"]
         self.assertEqual(
             [row["task"] for row in core_selected],
-            ["sample-composition", "conformance", "conformance"],
+            [
+                "sample-composition",
+                "wheel-smoke",
+                "conformance",
+                "conformance",
+                "conformance",
+                "conformance",
+            ],
         )
         self.assertEqual({row["os"] for row in core_selected}, {"ubuntu-latest"})
         self.assertEqual({row.get("tier") for row in core_selected}, {1})
@@ -155,7 +163,11 @@ class CiActionPinTests(unittest.TestCase):
         for event, ref in (("pull_request", "main"), ("push", "refs/heads/main")):
             with self.subTest(event=event):
                 rows = selector.select_matrix(event, ref, paths)["include"]
-                self.assertEqual([row["task"] for row in rows], ["documentation"])
+                if event == "pull_request":
+                    self.assertEqual([row["task"] for row in rows], ["documentation"])
+                else:
+                    self.assertIn("documentation", {row["task"] for row in rows})
+                    self.assertIn("conformance", {row["task"] for row in rows})
                 self.assertFalse(selector.select_full_qualification(event, ref, paths))
                 self.assertFalse(selector.select_freebsd_acl(event, ref, paths))
                 for product in (
@@ -229,7 +241,13 @@ class CiActionPinTests(unittest.TestCase):
         paths = ("labs/00-grumpy-counter/main.js", "labs/scripts/test_lab_media.cjs")
         for event, ref in (("pull_request", "main"), ("push", "refs/heads/main")):
             rows = selector.select_matrix(event, ref, paths)["include"]
-            self.assertEqual([r["task"] for r in rows], ["labs"])
+            if event == "pull_request":
+                self.assertCountEqual(
+                    [r["task"] for r in rows], ["labs", "wheel-smoke"]
+                )
+            else:
+                self.assertIn("labs", {row["task"] for row in rows})
+                self.assertIn("conformance", {row["task"] for row in rows})
             self.assertFalse(selector.select_full_qualification(event, ref, paths))
             mixed = paths + ("src/literate_ai/cli.py",)
             self.assertIn(
@@ -322,7 +340,7 @@ class CiActionPinTests(unittest.TestCase):
                 )
             )
 
-    def test_default_branch_pushes_scope_docs_but_preserve_qualification(self) -> None:
+    def test_default_branch_pushes_keep_all_shards_even_for_scoped_diffs(self) -> None:
         selector = self.selector()
         for paths, tasks in (
             (("README.md", "docs/conference/README.md"), ["documentation"]),
@@ -332,8 +350,20 @@ class CiActionPinTests(unittest.TestCase):
             ),
         ):
             with self.subTest(paths=paths):
-                selected = selector.select_matrix("push", "refs/heads/main", paths)
-                self.assertEqual([row["task"] for row in selected["include"]], tasks)
+                event, ref = "push", "refs/heads/main"
+                rows = selector.select_matrix(event, ref, paths)["include"]
+                self.assertEqual(
+                    [row["task"] for row in rows if "scoped" in row], tasks
+                )
+                self.assertCountEqual(
+                    [row["shard"] for row in rows if row["task"] == "conformance"],
+                    ["1/4", "2/4", "3/4", "4/4"],
+                )
+                self.assertIn("wheel-smoke", {row["task"] for row in rows})
+                profile = selector.classify_profile(event, ref, paths)
+                self.assertFalse(profile["exclude_packs"])
+                self.assertTrue(profile["run_installed_e2e"])
+                self.assertEqual(profile["wheel_smoke_profile"], "full")
                 self.assertFalse(
                     selector.select_freebsd_acl("push", "refs/heads/main", paths)
                 )
@@ -369,13 +399,21 @@ class CiActionPinTests(unittest.TestCase):
                 self.assertTrue(selector.select_freebsd_acl(event, ref, paths))
                 self.assertTrue(selector.select_full_qualification(event, ref, paths))
 
-        # Core main push runs Tier 1 fast core (not full 25-job Tier 3).
+        # Core main push runs Tier 1 fast core (4 LPT shards + parallel wheel-smoke
+        # + sample-composition, not full 25-job Tier 3).
         core_main = selector.select_matrix(
             "push", "refs/heads/main", ("README.md", "src/literate_ai/cli.py")
         )["include"]
         self.assertEqual(
             [row["task"] for row in core_main],
-            ["sample-composition", "conformance", "conformance"],
+            [
+                "sample-composition",
+                "wheel-smoke",
+                "conformance",
+                "conformance",
+                "conformance",
+                "conformance",
+            ],
         )
         self.assertFalse(
             selector.select_full_qualification(
@@ -455,7 +493,7 @@ class CiActionPinTests(unittest.TestCase):
             "tests.critical.test_host_install",
             "tests.critical.test_host_self_update",
             "tests.e2e.test_cli_build_identity",
-            "tests.critical.test_guarded_builder.GuardedCppBuilderTests",
+            "tests.critical.test_cpp_guarded_builder.GuardedCppBuilderTests",
         ):
             self.assertIn(module, workflow)
         self.assertIn("tests/critical", workflow)
@@ -482,7 +520,9 @@ class CiActionPinTests(unittest.TestCase):
                         "ubuntu-latest",
                     },
                 )
-                self.assertTrue(all(r.get("scoped") for r in rows))
+                tasks = {r["task"] for r in rows}
+                self.assertIn("wheel-smoke", tasks)
+                self.assertEqual("conformance" in tasks, event == "push")
                 self.assertFalse(selector.select_full_qualification(event, ref, paths))
                 self.assertTrue(selector.select_freebsd_acl(event, ref, paths))
         for event, ref in (
@@ -508,7 +548,7 @@ class CiActionPinTests(unittest.TestCase):
         self.assertIn("conformance", {r["task"] for r in rows})
         self.assertEqual(sum(r["task"] == "qualification-fixtures" for r in rows), 3)
 
-    def test_native_sdk_harness_changes_select_policy_checks_not_product_builds(self):
+    def test_native_sdk_harness_changes_select_focused_pr_checks(self):
         selector = self.selector()
         paths = (
             ".github/workflows/native-sdk-qualification.yml",
@@ -521,13 +561,14 @@ class CiActionPinTests(unittest.TestCase):
         )
         for event, ref in (("pull_request", "main"), ("push", "refs/heads/main")):
             with self.subTest(event=event):
-                self.assertEqual(
-                    [
-                        r["task"]
-                        for r in selector.select_matrix(event, ref, paths)["include"]
-                    ],
-                    ["ci-policy"],
-                )
+                rows = selector.select_matrix(event, ref, paths)["include"]
+                if event == "pull_request":
+                    self.assertCountEqual(
+                        [r["task"] for r in rows], ["ci-policy", "wheel-smoke"]
+                    )
+                else:
+                    self.assertIn("ci-policy", {row["task"] for row in rows})
+                    self.assertIn("conformance", {row["task"] for row in rows})
                 self.assertFalse(selector.select_full_qualification(event, ref, paths))
         self.assertTrue(
             selector.select_full_qualification(
@@ -545,6 +586,7 @@ class CiActionPinTests(unittest.TestCase):
                 selector._changed_paths("before", "after", push=True), ("README.md",)
             )
             self.assertEqual(run.call_args.args[0][-2:], ("before", "after"))
+            self.assertIn("--no-renames", run.call_args.args[0])
             selector._changed_paths("before", "after")
             self.assertEqual(run.call_args.args[0][-1], "before...after")
             run.return_value = mock.Mock(returncode=128, stdout=b"")
@@ -843,7 +885,7 @@ class CiActionPinTests(unittest.TestCase):
                 with self.subTest(label=label, event=event):
                     rows = selector.select_matrix(event, ref, paths)["include"]
                     self.assertEqual(
-                        len([row for row in rows if row["task"] == "conformance"]), 2
+                        len([row for row in rows if row["task"] == "conformance"]), 4
                     )
                     for task, count in expected_counts.items():
                         self.assertEqual(
@@ -942,6 +984,9 @@ class CiActionPinTests(unittest.TestCase):
     def test_linux_conformance_shards_cover_full_unittest_suite_without_overlap(
         self,
     ) -> None:
+        from literate_ai.parallel_unittests import load_module_durations
+        from literate_ai.test_checkpointing import select_unittest_modules
+
         rows = json.loads((ROOT / ".github/ci-matrix.json").read_text())
         linux_shards = [
             row
@@ -950,16 +995,64 @@ class CiActionPinTests(unittest.TestCase):
             and row["os"] == "ubuntu-latest"
             and row["python"] == "3.11"
         ]
-        self.assertEqual(len(linux_shards), 2)
-        by_shard = {row["shard"]: row for row in linux_shards}
-        self.assertEqual(set(by_shard), {"fast-core", "slow-integration"})
-        self.assertEqual(by_shard["fast-core"]["tier"], 1)
-        self.assertEqual(by_shard["slow-integration"]["tier"], 1)
-        self.assertLessEqual(by_shard["fast-core"]["budget_minutes"], 20)
-        self.assertLessEqual(by_shard["slow-integration"]["budget_minutes"], 30)
-        self.assertNotEqual(by_shard["fast-core"].get("gates"), "tests")
-        self.assertEqual(by_shard["slow-integration"].get("gates"), "tests")
+        self.assertEqual(len(linux_shards), 4)
+        self.assertEqual(
+            [row["shard"] for row in linux_shards], ["1/4", "2/4", "3/4", "4/4"]
+        )
+        for row in linux_shards:
+            self.assertEqual(row["tier"], 1)
+            self.assertLessEqual(row["budget_minutes"], 20)
+        self.assertNotEqual(linux_shards[0].get("gates"), "tests")
+        for row in linux_shards[1:]:
+            self.assertEqual(row.get("gates"), "tests")
 
+        durations = load_module_durations(ROOT / ".github/ci-module-durations.json")
+        self.assertTrue(durations)
+
+        full_modules = set(select_unittest_modules(ROOT))
+        self.assertTrue(full_modules)
+
+        seen_modules: list[str] = []
+        for row in linux_shards:
+            shard_modules = select_unittest_modules(
+                ROOT, shard=row["shard"], durations=durations
+            )
+            self.assertTrue(
+                shard_modules, f"LPT shard {row['shard']!r} must be non-empty"
+            )
+            seen_modules.extend(shard_modules)
+
+        self.assertEqual(
+            len(seen_modules),
+            len(set(seen_modules)),
+            "LPT conformance shards must not duplicate modules across shards",
+        )
+        self.assertEqual(
+            full_modules - set(seen_modules),
+            set(),
+            "LPT conformance shards must cover 100% of unittest modules "
+            "with zero dropped modules",
+        )
+        self.assertEqual(set(seen_modules) - full_modules, set())
+
+        # Also prove Tier 3 Python 3.14 LPT shards partition 100% of modules.
+        py314_shards = [
+            row
+            for row in rows
+            if row["task"] == "conformance"
+            and row["os"] == "ubuntu-latest"
+            and row["python"] == "3.14"
+        ]
+        self.assertEqual([row["shard"] for row in py314_shards], ["1/2", "2/2"])
+        seen_314: list[str] = []
+        for row in py314_shards:
+            seen_314.extend(
+                select_unittest_modules(ROOT, shard=row["shard"], durations=durations)
+            )
+        self.assertEqual(len(seen_314), len(set(seen_314)))
+        self.assertEqual(set(seen_314), full_modules)
+
+        # Prove rust-native patterns match real tests including heavy E2E files.
         def collect_ids(suite: unittest.TestSuite) -> list[str]:
             found: list[str] = []
             for item in suite:
@@ -969,41 +1062,6 @@ class CiActionPinTests(unittest.TestCase):
                     found.append(item.id())
             return found
 
-        loader = unittest.TestLoader()
-        full_ids = set(
-            collect_ids(loader.discover(str(ROOT / "tests"), pattern="test*.py"))
-        )
-        self.assertTrue(full_ids)
-
-        seen: list[str] = []
-        for shard_name in ("fast-core", "slow-integration"):
-            patterns = by_shard[shard_name]["test_patterns"].split()
-            self.assertTrue(patterns)
-            for pattern in patterns:
-                matched = collect_ids(
-                    unittest.TestLoader().discover(str(ROOT / "tests"), pattern=pattern)
-                )
-                self.assertTrue(
-                    matched,
-                    f"conformance shard {shard_name!r} pattern "
-                    f"{pattern!r} matched 0 tests",
-                )
-                seen.extend(matched)
-
-        self.assertEqual(
-            len(seen),
-            len(set(seen)),
-            "conformance shards must not run duplicate tests across patterns",
-        )
-        self.assertEqual(
-            full_ids - set(seen),
-            set(),
-            "conformance shards must cover 100% of unittest tests "
-            "with zero dropped cases",
-        )
-        self.assertEqual(set(seen) - full_ids, set())
-
-        # Also prove rust-native patterns match real tests.
         rust_rows = [row for row in rows if row["task"] == "rust-native"]
         self.assertEqual(len(rust_rows), 2)
         for pattern in rust_rows[0]["test_patterns"].split():
@@ -1011,6 +1069,139 @@ class CiActionPinTests(unittest.TestCase):
                 unittest.TestLoader().discover(str(ROOT / "tests"), pattern=pattern)
             )
             self.assertTrue(matched, f"rust-native pattern {pattern!r} matched 0 tests")
+
+        workflow = load_yaml_subset((ROOT / ".github/workflows/ci.yml").read_text())
+        rust_step = next(
+            step
+            for step in workflow["jobs"]["checks"]["steps"]
+            if step.get("name") == "Qualify Rust and Cargo ecosystem tests"
+        )
+        self.assertGreaterEqual(int(rust_step["timeout-minutes"]), 90)
+        self.assertIn("PYTHON_TEST_DURATIONS_PATH", rust_step["run"])
+
+    def test_tier1_tier2_ecosystem_partitioning_and_zero_drops_on_main_and_tier3(
+        self,
+    ) -> None:
+        selector = self.selector()
+        by_pack = selector.tier2_ecosystem_test_modules(root=ROOT)
+        self.assertEqual(set(by_pack), set(selector.TIER2_EXCLUDABLE_PACKS))
+        self.assertIn(
+            "tests.critical.test_authored_diamond_qualification_e2e", by_pack["rust"]
+        )
+        self.assertIn(
+            "tests.smoke.test_retained_cargo_receiving_native_v2", by_pack["rust"]
+        )
+        self.assertIn("tests.e2e.test_native_candidate_repair", by_pack["rust"])
+        self.assertIn("tests.e2e.test_cargo_onboard_baseline", by_pack["rust"])
+        self.assertIn("tests.e2e.test_rust_adopt_cli_pilot", by_pack["rust"])
+        self.assertIn("tests.e2e.test_rust_adopted_promotion_journey", by_pack["rust"])
+        self.assertIn("tests.smoke.test_provider_material_intents", by_pack["rust"])
+        self.assertIn(
+            "tests.smoke.test_rust_standard_command_projection", by_pack["rust"]
+        )
+        self.assertIn("tests.critical.test_cpp_guarded_builder", by_pack["cpp"])
+        self.assertNotIn("tests.critical.test_guarded_builder", by_pack["cpp"])
+        self.assertIn("tests.e2e.test_cpp_bazel_outputs", by_pack["cpp"])
+        self.assertIn(
+            "tests.conformance.test_elixir_mix_qualification", by_pack["elixir"]
+        )
+
+        # Ordinary core PR excludes inactive Tier 2 packs from Tier 1 conformance.
+        core_pr = selector.classify_profile(
+            "pull_request", "main", ("src/literate_ai/cli/render.py",)
+        )
+        self.assertEqual(core_pr["exclude_packs"], frozenset({"cpp", "elixir", "rust"}))
+        self.assertEqual(core_pr["wheel_smoke_profile"], "pr-core")
+        self.assertTrue(core_pr["wheel_smoke"])
+        self.assertFalse(core_pr["run_installed_e2e"])
+
+        # Rust PR keeps rust tests active and excludes only cpp + elixir.
+        rust_pr = selector.classify_profile(
+            "pull_request",
+            "main",
+            ("tests/critical/test_authored_diamond_qualification_e2e.py",),
+        )
+        self.assertIn("rust", rust_pr["ecosystem_packs"])
+        self.assertNotIn("rust", rust_pr["exclude_packs"])
+        self.assertEqual(rust_pr["exclude_packs"], frozenset({"cpp", "elixir"}))
+
+        # C++ PR keeps cpp active; Elixir PR keeps elixir active.
+        cpp_pr = selector.classify_profile(
+            "pull_request", "main", ("flavors/lang-cpp/flavor.md",)
+        )
+        self.assertEqual(cpp_pr["exclude_packs"], frozenset({"elixir", "rust"}))
+        elixir_pr = selector.classify_profile(
+            "pull_request", "main", ("flavors/lang-elixir/flavor.md",)
+        )
+        self.assertEqual(elixir_pr["exclude_packs"], frozenset({"cpp", "rust"}))
+
+        # CRITICAL INVARIANT: push to main, release/*, tags, schedule, Tier 3,
+        # missing diff, and unmapped paths NEVER exclude any Tier 2 tests!
+        for event, ref, paths in (
+            ("push", "refs/heads/main", ("src/literate_ai/cli.py",)),
+            ("push", "refs/heads/release/1.5.x", ("src/literate_ai/cli.py",)),
+            ("push", "refs/tags/v1.5.2", ("README.md",)),
+            ("schedule", "refs/heads/main", None),
+            ("workflow_dispatch", "refs/heads/main", ()),
+            ("pull_request", "main", None),
+            ("pull_request", "main", ("unmapped-root-file.txt",)),
+        ):
+            with self.subTest(event=event, ref=ref, paths=paths):
+                profile = selector.classify_profile(event, ref, paths)
+                self.assertEqual(profile["exclude_packs"], frozenset())
+                self.assertTrue(profile["wheel_smoke"])
+                self.assertTrue(profile["run_installed_e2e"])
+                if event != "pull_request":
+                    self.assertEqual(profile["wheel_smoke_profile"], "full")
+
+    def test_wheel_smoke_decoupled_and_skips_safe_tests_only_prs(self) -> None:
+        selector = self.selector()
+        workflow = load_yaml_subset((ROOT / ".github/workflows/ci.yml").read_text())
+        steps = workflow["jobs"]["checks"]["steps"]
+        conformance_steps = [
+            s
+            for s in steps
+            if str(s.get("if", "")).startswith("matrix.task == 'conformance'")
+        ]
+        wheel_steps = [
+            s
+            for s in steps
+            if str(s.get("if", "")).startswith("matrix.task == 'wheel-smoke'")
+        ]
+        self.assertTrue(wheel_steps)
+        self.assertNotIn("wheel-check", json.dumps(conformance_steps))
+        self.assertIn("wheel-check", json.dumps(wheel_steps))
+
+        # Pure non-wheel test PR skips wheel-smoke; wheel-smoke test or src/ PR runs it.
+        tests_only = selector.select_matrix(
+            "pull_request", "main", ("tests/smoke/test_parallel_unittests.py",)
+        )["include"]
+        self.assertNotIn("wheel-smoke", {row["task"] for row in tests_only})
+        self.assertEqual(
+            len([row for row in tests_only if row["task"] == "conformance"]), 4
+        )
+
+        wheel_test_pr = selector.select_matrix(
+            "pull_request", "main", ("tests/smoke/test_wheel_smoke.py",)
+        )["include"]
+        self.assertIn("wheel-smoke", {row["task"] for row in wheel_test_pr})
+
+        # Installer-path PR re-enables installed-e2e in Tier 1 conformance.
+        installer_pr = selector.classify_profile(
+            "pull_request", "main", ("pyproject.toml",)
+        )
+        self.assertTrue(installer_pr["run_installed_e2e"])
+        self.assertTrue(installer_pr["wheel_smoke"])
+        for launcher in ("scripts/litai-launcher", "scripts/litai-launcher.cmd"):
+            self.assertTrue(
+                selector.classify_profile("pull_request", "main", (launcher,))[
+                    "run_installed_e2e"
+                ]
+            )
+        rust_fixture = selector.classify_profile(
+            "pull_request", "main", ("tests/support/installed_rust_harness_journey.py",)
+        )
+        self.assertIn("rust", rust_fixture["ecosystem_packs"])
 
     def test_ci_workflow_exposes_tiered_dispatch_schedule_and_shard_artifacts(
         self,
@@ -1025,12 +1216,17 @@ class CiActionPinTests(unittest.TestCase):
         profile_outputs = workflow["jobs"]["profile"]["outputs"]
         self.assertIn("tier", profile_outputs)
         self.assertIn("packs", profile_outputs)
+        self.assertIn("exclude_packs", profile_outputs)
+        self.assertIn("wheel_smoke_profile", profile_outputs)
+        self.assertIn("run_installed_e2e", profile_outputs)
         self.assertIn(
             "release-evidence-${{ matrix.os }}-"
             "${{ matrix.python }}-g${{ matrix.group }}",
             workflow_text,
         )
         self.assertIn("matrix.task == 'rust-native'", workflow_text)
+        self.assertIn("matrix.task == 'wheel-smoke'", workflow_text)
+        self.assertIn("::warning title=Shard duration budget exceeded::", workflow_text)
 
     def test_ci_workflow_caches_mermaid_renders_and_enforces_tier3_full_docs(
         self,

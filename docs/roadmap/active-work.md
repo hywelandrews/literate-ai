@@ -981,6 +981,9 @@ release-goal manifest across release lines.
 - **Evidence:**
   - [ ] Measured before/after CI wall time and runner-hours on representative core-only, single-ecosystem, and release-branch changes (vetted with a 7-point benchmark checklist): target >=50% reduction in ordinary PR and main-push runner-hours and <15m median ordinary PR wall time.
   - [ ] Fail-closed unit and CI-policy tests prove that ecosystem edits trigger their full Tier 2 matrix, release/* refs retain Tier 3 full qualification, and no security or custody test is silently dropped.
+- **1.5.2 follow-up:** [PR #729](https://github.com/jordanhubbard/literate-ai/pull/729) filters inactive ecosystem modules from ordinary PRs, balances four Linux conformance shards, and runs the installed-wheel journeys separately. This follow-up does not close the broader tier policy or hosted CI wall-time evidence above.
+  - [ ] Verify the integrated runner, CI profile coverage, and installed wheel while preserving the Mermaid and documentation-impact gates already on trunk.
+
 ### [x] RELEASE-SCOPE-001 — Bound release cycles with scope freezes, WIP caps, and patch-id evidence reuse
 
 - **Priority:** P0

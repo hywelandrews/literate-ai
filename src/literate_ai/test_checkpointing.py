@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import inspect
 import json
@@ -14,7 +15,8 @@ import tempfile
 import time
 import unittest
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -810,16 +812,32 @@ def unittest_selection(
     *,
     start_directory: str = "tests",
     pattern: str = "test*.py",
+    shard: str | None = None,
+    durations_path: Path | None = None,
 ) -> dict[str, object]:
     """Discover exactly what the runner would run, before running anything."""
 
+    from literate_ai.parallel_unittests import load_module_durations
+
     root = root.resolve()
-    start = Path(start_directory)
-    suite = unittest.defaultTestLoader.discover(
-        str(start if start.is_absolute() else root / start),
-        pattern=pattern,
-        top_level_dir=str(root),
-    )
+    if shard is None:
+        start = Path(start_directory)
+        suite = unittest.defaultTestLoader.discover(
+            str(start if start.is_absolute() else root / start),
+            pattern=pattern,
+            top_level_dir=str(root),
+        )
+    else:
+        modules = select_unittest_modules(
+            root,
+            start_directory=start_directory,
+            pattern=pattern,
+            shard=shard,
+            durations=(
+                load_module_durations(durations_path) if durations_path else None
+            ),
+        )
+        suite = _load_modules_suite(root, modules)
     tests, test_keys = _suite_selection(suite)
     framework = _try_framework_pins(root)
     authority = (
@@ -1094,6 +1112,7 @@ def run_unittest_suite(
     now: datetime | None = None,
     workers: str | int = 1,
     worker_timeout: float = 3600,
+    module_durations: Mapping[str, float] | None = None,
 ) -> int:
     from literate_ai.parallel_unittests import ParallelSuite, available_workers
 
@@ -1312,6 +1331,7 @@ def run_unittest_suite(
             outcome=worker_outcome,
             invalidate=invalidate,
             timeout=worker_timeout,
+            module_durations=module_durations,
         )
 
     result = unittest.TextTestRunner(
@@ -1353,6 +1373,188 @@ def run_unittest_suite(
     return 0
 
 
+def _read_module_list(path: Path) -> tuple[str, ...]:
+    """Read dotted module names from a newline-delimited text file or JSON list."""
+    text = Path(path).read_text(encoding="utf-8")
+    stripped = text.strip()
+    if not stripped:
+        return ()
+    raw_items: list[object]
+    if stripped.startswith("["):
+        parsed = json.loads(stripped)
+        if not isinstance(parsed, list):
+            raise ValueError(f"module list file {path} JSON root must be a list")
+        raw_items = parsed
+    else:
+        raw_items = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+    seen: set[str] = set()
+    modules: list[str] = []
+    for item in raw_items:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"invalid module name in {path}: {item!r}")
+        name = item.strip()
+        if name not in seen:
+            seen.add(name)
+            modules.append(name)
+    return tuple(modules)
+
+
+def _discover_module_names(
+    root: Path, start_directory: str, pattern: str
+) -> tuple[str, ...]:
+    """Discover dotted module names matching ``unittest.TestLoader.discover``."""
+    resolved_root = root.resolve()
+    start = Path(start_directory)
+    start_path = (
+        start.resolve() if start.is_absolute() else (resolved_root / start).resolve()
+    )
+    if not start_path.is_dir():
+        return ()
+    found: list[str] = []
+
+    def walk(directory: Path) -> None:
+        for entry in sorted(directory.iterdir()):
+            if (
+                entry.is_file()
+                and entry.suffix == ".py"
+                and fnmatch.fnmatchcase(entry.name, pattern)
+            ):
+                relative = entry.relative_to(resolved_root).with_suffix("")
+                found.append(".".join(relative.parts))
+            elif (
+                entry.is_dir()
+                and not entry.name.startswith((".", "__"))
+                and (entry / "__init__.py").is_file()
+            ):
+                walk(entry)
+
+    walk(start_path)
+    return tuple(sorted(found))
+
+
+def _module_is_excluded(
+    module: str,
+    *,
+    exclude_modules: frozenset[str],
+    exclude_patterns: Sequence[str],
+    exclude_prefixes: Sequence[str],
+) -> bool:
+    basename = module.rsplit(".", 1)[-1]
+    if module in exclude_modules or basename in exclude_modules:
+        return True
+    if any(
+        fnmatch.fnmatchcase(module, pat) or fnmatch.fnmatchcase(basename, pat)
+        for pat in exclude_patterns
+    ):
+        return True
+    return any(
+        module.startswith(prefix) or basename.startswith(prefix)
+        for prefix in exclude_prefixes
+    )
+
+
+def select_unittest_modules(
+    root: Path,
+    *,
+    start_directory: str = "tests",
+    pattern: str = "test*.py",
+    modules_file: Path | None = None,
+    exclude_modules_file: Path | None = None,
+    exclude_patterns: Sequence[str] = (),
+    exclude_prefixes: Sequence[str] = (),
+    shard: str | None = None,
+    durations: Mapping[str, float] | None = None,
+) -> tuple[str, ...]:
+    """Resolve the ordered list of dotted unittest module names to execute."""
+    from literate_ai.parallel_unittests import (
+        parse_shard_spec,
+        partition_modules_lpt,
+    )
+
+    if modules_file is not None:
+        candidates = _read_module_list(modules_file)
+    else:
+        candidates = _discover_module_names(root, start_directory, pattern)
+
+    excluded = (
+        frozenset(_read_module_list(exclude_modules_file))
+        if exclude_modules_file is not None
+        else frozenset()
+    )
+    if excluded or exclude_patterns or exclude_prefixes:
+        candidates = tuple(
+            module
+            for module in candidates
+            if not _module_is_excluded(
+                module,
+                exclude_modules=excluded,
+                exclude_patterns=exclude_patterns,
+                exclude_prefixes=exclude_prefixes,
+            )
+        )
+
+    if not candidates:
+        raise ValueError("unittest selection matched no test modules before sharding")
+    if shard is not None:
+        index, total = parse_shard_spec(shard)
+        partitions = partition_modules_lpt(candidates, total, durations=durations)
+        return partitions[index - 1]
+    return candidates
+
+
+@contextmanager
+def _unittest_import_path(root: Path) -> Iterator[None]:
+    resolved = str(root.resolve())
+    inserted = resolved not in sys.path
+    if inserted:
+        sys.path.insert(0, resolved)
+    try:
+        yield
+    finally:
+        if inserted and resolved in sys.path:
+            sys.path.remove(resolved)
+
+
+def _check_selected_test_origins(root: Path, module: str) -> None:
+    # loadTestsFromName can otherwise silently reuse a cached module from a
+    # different checkout (unittest.discover would reject the wrong origin).
+    parts = module.split(".")
+    for count in range(1, len(parts) + 1):
+        name = ".".join(parts[:count])
+        loaded = sys.modules.get(name)
+        if loaded is None:
+            continue
+        expected = root.joinpath(*parts[:count])
+        if getattr(loaded, "__path__", None) is not None:
+            paths = {Path(path).resolve() for path in loaded.__path__}
+            matches = paths == {expected.resolve()}
+        else:
+            file = getattr(loaded, "__file__", None)
+            matches = (
+                file is not None
+                and Path(file).resolve() == expected.with_suffix(".py").resolve()
+            )
+        if not matches:
+            raise ImportError(
+                f"selected test module {name!r} is not imported from {root}"
+            )
+
+
+def _load_modules_suite(root: Path, modules: Sequence[str]) -> unittest.TestSuite:
+    with _unittest_import_path(root):
+        loader = unittest.TestLoader()
+        suite = unittest.TestSuite()
+        for module in modules:
+            _check_selected_test_origins(root, module)
+            suite.addTests(loader.loadTestsFromName(module))
+            _check_selected_test_origins(root, module)
+        return suite
+
+
 def discover_and_run_unittests(
     *,
     state_path: Path,
@@ -1368,27 +1570,70 @@ def discover_and_run_unittests(
     report_path: Path | None = None,
     workers: str | int = 1,
     worker_timeout: float = 3600,
+    modules_file: Path | None = None,
+    exclude_modules_file: Path | None = None,
+    exclude_patterns: Sequence[str] = (),
+    exclude_prefixes: Sequence[str] = (),
+    shard: str | None = None,
+    durations_path: Path | None = None,
 ) -> int:
+    from literate_ai.parallel_unittests import load_module_durations
+
     root = top_level_directory or Path.cwd()
-    suite = unittest.defaultTestLoader.discover(
-        start_directory,
-        pattern=pattern,
-        top_level_dir=root,
+    module_durations = (
+        load_module_durations(durations_path) if durations_path is not None else None
     )
-    return run_unittest_suite(
-        suite,
-        state_path=state_path,
-        stream=stream,
-        verbosity=verbosity,
-        pin=pin,
-        dispatch=dispatch,
-        project_root=root,
-        context_identity=context_identity,
-        release_evidence=release_evidence,
-        report_path=report_path,
-        workers=workers,
-        worker_timeout=worker_timeout,
+    use_filtered_selection = any(
+        (
+            modules_file is not None,
+            exclude_modules_file is not None,
+            bool(exclude_patterns),
+            bool(exclude_prefixes),
+            shard is not None,
+        )
     )
+    with _unittest_import_path(root):
+        if use_filtered_selection:
+            selected_modules = select_unittest_modules(
+                root,
+                start_directory=start_directory,
+                pattern=pattern,
+                modules_file=modules_file,
+                exclude_modules_file=exclude_modules_file,
+                exclude_patterns=exclude_patterns,
+                exclude_prefixes=exclude_prefixes,
+                shard=shard,
+                durations=module_durations,
+            )
+            if not selected_modules and shard is not None:
+                print(
+                    f"checkpoint: shard {shard} has 0 assigned test module(s); "
+                    "skipping",
+                    file=stream,
+                )
+                return 0
+            suite = _load_modules_suite(root, selected_modules)
+        else:
+            suite = unittest.defaultTestLoader.discover(
+                start_directory,
+                pattern=pattern,
+                top_level_dir=root,
+            )
+        return run_unittest_suite(
+            suite,
+            state_path=state_path,
+            stream=stream,
+            verbosity=verbosity,
+            pin=pin,
+            dispatch=dispatch,
+            project_root=root,
+            context_identity=context_identity,
+            release_evidence=release_evidence,
+            report_path=report_path,
+            workers=workers,
+            worker_timeout=worker_timeout,
+            module_durations=module_durations,
+        )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -1398,6 +1643,42 @@ def _parser() -> argparse.ArgumentParser:
     python.add_argument("--state", type=Path, required=True)
     python.add_argument("--start-directory", default="tests")
     python.add_argument("--pattern", default="test*.py")
+    python.add_argument(
+        "--modules-file",
+        type=Path,
+        help="run only the explicit dotted module names listed in this file",
+    )
+    python.add_argument(
+        "--exclude-modules-file",
+        type=Path,
+        help="exclude dotted module names listed in this file",
+    )
+    python.add_argument(
+        "--exclude-pattern",
+        action="append",
+        default=[],
+        help=(
+            "fnmatch glob pattern of module names or basenames to exclude (repeatable)"
+        ),
+    )
+    python.add_argument(
+        "--exclude-prefix",
+        action="append",
+        default=[],
+        help="module name or basename prefix to exclude (repeatable)",
+    )
+    python.add_argument(
+        "--shard",
+        help="1-indexed LPT duration-balanced shard slice '<index>/<total>' (e.g. 1/4)",
+    )
+    python.add_argument(
+        "--durations-path",
+        type=Path,
+        help=(
+            "prior module-timing.ndjson or JSON duration map for LPT sharding and "
+            "longest-first scheduling"
+        ),
+    )
     python.add_argument("--verbosity", type=int, default=1)
     python.add_argument(
         "--workers", default=os.environ.get("PYTHON_TEST_WORKERS", "auto")
@@ -1465,6 +1746,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             report_path=arguments.report,
             workers=arguments.workers,
             worker_timeout=arguments.worker_timeout,
+            modules_file=arguments.modules_file,
+            exclude_modules_file=arguments.exclude_modules_file,
+            exclude_patterns=tuple(arguments.exclude_pattern),
+            exclude_prefixes=tuple(arguments.exclude_prefix),
+            shard=arguments.shard,
+            durations_path=arguments.durations_path,
         )
     if not _make_will_execute(os.environ):
         print(

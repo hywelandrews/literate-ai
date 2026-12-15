@@ -16,6 +16,8 @@ Implements ADR 0084 (TIER-QUAL-001):
 
 from __future__ import annotations
 
+import argparse
+import fnmatch
 import json
 import os
 import re
@@ -40,6 +42,7 @@ _DOCUMENTATION_PREFIXES = ("docs/",)
 _CI_POLICY_FILES = frozenset(
     {
         ".github/ci-matrix.json",
+        ".github/ci-module-durations.json",
         ".github/workflows/ci.yml",
         "scripts/select_ci_profile.py",
         "tests/critical/test_ci_action_pins.py",
@@ -108,9 +111,9 @@ TIER2_ECOSYSTEM_PACKS: dict[str, dict[str, object]] = {
         "substrings": (
             "test_cpp",
             "test_bazel",
+            "bazel",
             "test_cmake",
             "test_conan",
-            "test_guarded_builder",
         ),
         "matrix_packs": frozenset({"cpp"}),
         "freebsd_acl": False,
@@ -138,7 +141,14 @@ TIER2_ECOSYSTEM_PACKS: dict[str, dict[str, object]] = {
         "freebsd_acl": False,
     },
     "rust": {
-        "files": frozenset(),
+        "files": frozenset(
+            {
+                "tests/critical/test_authored_diamond_qualification_e2e.py",
+                "tests/e2e/test_native_candidate_repair.py",
+                "tests/smoke/test_provider_material_intents.py",
+                "tests/support/installed_rust_harness_journey.py",
+            }
+        ),
         "prefixes": (
             "flavors/build-cargo/",
             "flavors/lang-rust/",
@@ -291,6 +301,43 @@ ALL_MATRIX_PACKS = frozenset(
     pack
     for spec in TIER2_ECOSYSTEM_PACKS.values()
     for pack in spec["matrix_packs"]  # type: ignore[union-attr]
+)
+
+# Authoritative Tier 2 ecosystem packs whose dedicated test modules are
+# excluded from Tier 1 PR conformance when the pack is NOT triggered by the PR.
+# On ``push`` (to ``main``, ``release/*``, tags), ``schedule``, ``tier-3``, and
+# ``make release-check``, zero packs are excluded so 100% of tests execute.
+TIER2_EXCLUDABLE_PACKS: tuple[str, ...] = ("cpp", "elixir", "rust")
+
+_WHEEL_SMOKE_TEST_MARKERS = (
+    "tests/smoke/test_wheel_smoke.py",
+    "tests/support/installed_",
+    "tests/e2e/test_installed_",
+    "tests/critical/test_host_install",
+    "tests/critical/test_host_self_update",
+)
+
+_INSTALLER_FILES = frozenset(
+    {
+        "Makefile",
+        "pyproject.toml",
+        "setup.cfg",
+        "MANIFEST.in",
+        "scripts/wheel_smoke.py",
+        "scripts/find-compatible-python.cmd",
+        "scripts/litai-launcher",
+        "scripts/litai-launcher.cmd",
+    }
+)
+_INSTALLER_PREFIXES = (
+    "packaging/",
+    "scripts/install",
+    "src/literate_ai/adapters/host_install",
+    "src/literate_ai/adapters/installed_",
+    "tests/e2e/test_installed_",
+    "tests/critical/test_host_install",
+    "tests/critical/test_host_self_update",
+    "tests/support/installed_",
 )
 
 _CORE_FILES = frozenset(
@@ -448,7 +495,7 @@ def _changed_paths(
     revisions = (base_sha, head_sha) if push else (f"{base_sha}...{head_sha}",)
     try:
         completed = subprocess.run(
-            ("git", "diff", "--name-only", "-z", *revisions),
+            ("git", "diff", "--name-only", "--no-renames", "-z", *revisions),
             check=False,
             capture_output=True,
             timeout=30,
@@ -463,6 +510,92 @@ def _changed_paths(
         )
     except UnicodeDecodeError:
         return None
+
+
+def _discover_test_files(root: Path) -> tuple[Path, ...]:
+    """Walk ``tests/`` using the same package rules as ``unittest.discover``."""
+    tests_root = (root / "tests").resolve()
+    if not tests_root.is_dir():
+        return ()
+    found: list[Path] = []
+
+    def walk(directory: Path) -> None:
+        for entry in sorted(directory.iterdir()):
+            if (
+                entry.is_file()
+                and entry.suffix == ".py"
+                and fnmatch.fnmatchcase(entry.name, "test*.py")
+            ):
+                found.append(entry)
+            elif (
+                entry.is_dir()
+                and not entry.name.startswith((".", "__"))
+                and (entry / "__init__.py").is_file()
+            ):
+                walk(entry)
+
+    walk(tests_root)
+    return tuple(sorted(found))
+
+
+def tier2_ecosystem_test_modules(
+    packs: Sequence[str] | None = None, *, root: Path | None = None
+) -> dict[str, tuple[str, ...]]:
+    """Classify every discovered unittest module belonging to Tier 2 packs.
+
+    Returns a deterministic mapping from pack name (default:
+    ``TIER2_EXCLUDABLE_PACKS``) to sorted dotted module names.
+    """
+    repo_root = (root or Path(__file__).resolve().parents[1]).resolve()
+    requested = tuple(TIER2_EXCLUDABLE_PACKS if packs is None else packs)
+    buckets: dict[str, list[str]] = {pack: [] for pack in requested}
+    for test_file in _discover_test_files(repo_root):
+        rel = test_file.relative_to(repo_root).as_posix()
+        module = ".".join(test_file.relative_to(repo_root).with_suffix("").parts)
+        matched = _matched_ecosystem_packs(rel)
+        for pack in requested:
+            if pack in matched:
+                buckets[pack].append(module)
+    return {pack: tuple(sorted(set(items))) for pack, items in buckets.items()}
+
+
+def excluded_test_modules_for_packs(
+    packs: Sequence[str], *, root: Path | None = None
+) -> tuple[str, ...]:
+    """Return sorted deduplicated dotted test modules for ``packs``."""
+    normalized = tuple(
+        pack.strip().lower()
+        for pack in packs
+        if pack.strip().lower() in TIER2_EXCLUDABLE_PACKS
+    )
+    if not normalized:
+        return ()
+    by_pack = tier2_ecosystem_test_modules(normalized, root=root)
+    merged = {module for modules in by_pack.values() for module in modules}
+    return tuple(sorted(merged))
+
+
+def _is_docs_or_tests_only_without_wheel_harness(paths: Sequence[str]) -> bool:
+    """Return True when every changed path is docs-only or non-wheel tests."""
+    if not paths:
+        return False
+    for path in paths:
+        if _scope(path) == "documentation":
+            continue
+        if path.startswith("tests/") and not any(
+            path == marker or path.startswith(marker)
+            for marker in _WHEEL_SMOKE_TEST_MARKERS
+        ):
+            continue
+        return False
+    return True
+
+
+def _touches_installer_paths(paths: Sequence[str]) -> bool:
+    return any(
+        path in _INSTALLER_FILES or path.startswith(_INSTALLER_PREFIXES)
+        for path in paths
+    )
 
 
 def _is_release_ref(base_ref: str) -> bool:
@@ -484,25 +617,25 @@ def _is_tiered_event(event: str, base_ref: str) -> bool:
 
 def _dispatch_selection(
     dispatch_tier: str, dispatch_packs: str
-) -> tuple[str, frozenset[str], bool]:
+) -> tuple[str, frozenset[str], frozenset[str], bool]:
     """Parse manual ``workflow_dispatch`` tier/pack inputs; fail closed to Tier 3."""
     tier = dispatch_tier.strip().lower()
     if not tier or tier == "tier-3":
-        return "tier-3", ALL_MATRIX_PACKS, True
+        return "tier-3", frozenset(TIER2_ECOSYSTEM_PACKS), ALL_MATRIX_PACKS, True
     if tier == "tier-1":
-        return "tier-1", frozenset(), False
+        return "tier-1", frozenset(), frozenset(), False
     if tier == "tier-2":
         raw_packs = [p.strip().lower() for p in dispatch_packs.split(",") if p.strip()]
         if not raw_packs or any(p not in TIER2_ECOSYSTEM_PACKS for p in raw_packs):
-            return "tier-2", ALL_MATRIX_PACKS, True
+            return "tier-2", frozenset(TIER2_ECOSYSTEM_PACKS), ALL_MATRIX_PACKS, True
         matrix_packs: set[str] = set()
         freebsd_acl = False
         for pack in raw_packs:
             spec = TIER2_ECOSYSTEM_PACKS[pack]
             matrix_packs.update(spec["matrix_packs"])  # type: ignore[arg-type]
             freebsd_acl = freebsd_acl or bool(spec["freebsd_acl"])
-        return "tier-2", frozenset(matrix_packs), freebsd_acl
-    return "tier-3", ALL_MATRIX_PACKS, True
+        return "tier-2", frozenset(raw_packs), frozenset(matrix_packs), freebsd_acl
+    return "tier-3", frozenset(TIER2_ECOSYSTEM_PACKS), ALL_MATRIX_PACKS, True
 
 
 def classify_profile(
@@ -515,16 +648,26 @@ def classify_profile(
 ) -> dict[str, object]:
     """Classify the exact qualification tier, active Tier 2 packs, and ACL flag."""
     if event == "workflow_dispatch":
-        tier, matrix_packs, freebsd_acl = _dispatch_selection(
+        tier, ecosystem_packs, matrix_packs, freebsd_acl = _dispatch_selection(
             dispatch_tier, dispatch_packs
+        )
+        full_qual = tier == "tier-3"
+        exclude_packs = (
+            frozenset()
+            if full_qual
+            else frozenset(TIER2_EXCLUDABLE_PACKS) - ecosystem_packs
         )
         return {
             "tier": tier,
             "scoped_only": False,
             "scopes": frozenset(),
-            "ecosystem_packs": matrix_packs,
+            "ecosystem_packs": ecosystem_packs,
             "matrix_packs": matrix_packs,
-            "full_qualification": tier == "tier-3",
+            "exclude_packs": exclude_packs,
+            "wheel_smoke": True,
+            "wheel_smoke_profile": "full" if full_qual else "pr-core",
+            "run_installed_e2e": full_qual,
+            "full_qualification": full_qual,
             "freebsd_acl": freebsd_acl,
             "fixture_changed": False,
             "fail_closed_reason": None,
@@ -537,6 +680,10 @@ def classify_profile(
             "scopes": frozenset(),
             "ecosystem_packs": frozenset(TIER2_ECOSYSTEM_PACKS),
             "matrix_packs": ALL_MATRIX_PACKS,
+            "exclude_packs": frozenset(),
+            "wheel_smoke": True,
+            "wheel_smoke_profile": "full",
+            "run_installed_e2e": True,
             "full_qualification": True,
             "freebsd_acl": True,
             "fixture_changed": False,
@@ -555,6 +702,10 @@ def classify_profile(
                 "scopes": frozenset(),
                 "ecosystem_packs": frozenset(TIER2_ECOSYSTEM_PACKS),
                 "matrix_packs": ALL_MATRIX_PACKS,
+                "exclude_packs": frozenset(),
+                "wheel_smoke": True,
+                "wheel_smoke_profile": "full",
+                "run_installed_e2e": True,
                 "full_qualification": True,
                 "freebsd_acl": True,
                 "fixture_changed": False,
@@ -566,6 +717,10 @@ def classify_profile(
             "scopes": frozenset(),
             "ecosystem_packs": frozenset(TIER2_ECOSYSTEM_PACKS),
             "matrix_packs": ALL_MATRIX_PACKS,
+            "exclude_packs": frozenset(),
+            "wheel_smoke": True,
+            "wheel_smoke_profile": "pr-core",
+            "run_installed_e2e": True,
             "full_qualification": False,
             "freebsd_acl": True,
             "fixture_changed": False,
@@ -575,13 +730,17 @@ def classify_profile(
     scopes = {_scope(path) for path in paths}
     fixture_changed = any(_scope(path) == "qualification-fixtures" for path in paths)
 
-    if None not in scopes and scopes <= _SCOPED_ONLY_SCOPES:
+    if event == "pull_request" and scopes <= _SCOPED_ONLY_SCOPES:
         return {
             "tier": "scoped",
             "scoped_only": True,
             "scopes": frozenset(s for s in scopes if s is not None),
             "ecosystem_packs": frozenset(),
             "matrix_packs": frozenset(),
+            "exclude_packs": frozenset(),
+            "wheel_smoke": not _is_docs_or_tests_only_without_wheel_harness(paths),
+            "wheel_smoke_profile": "pr-core",
+            "run_installed_e2e": False,
             "full_qualification": False,
             "freebsd_acl": any(_freebsd_acl_relevant(path) for path in paths),
             "fixture_changed": fixture_changed,
@@ -597,6 +756,10 @@ def classify_profile(
             "scopes": frozenset(s for s in scopes if s is not None),
             "ecosystem_packs": frozenset(TIER2_ECOSYSTEM_PACKS),
             "matrix_packs": ALL_MATRIX_PACKS,
+            "exclude_packs": frozenset(),
+            "wheel_smoke": True,
+            "wheel_smoke_profile": "full" if event == "push" else "pr-core",
+            "run_installed_e2e": True,
             "full_qualification": False,
             "freebsd_acl": True,
             "fixture_changed": fixture_changed,
@@ -618,12 +781,31 @@ def classify_profile(
                 freebsd_acl = True
 
     tier = "tier-2" if ecosystem_packs else "tier-1"
+    is_push = event == "push"
+    # On ``push`` to ``main``, 100% of tests MUST run (zero excluded packs),
+    # full wheel smoke runs, and installed-e2e runs. On ordinary PRs, inactive
+    # Tier 2 ecosystem packs are excluded from Tier 1 conformance, pr-core
+    # wheel smoke runs in parallel (skipped only on docs/tests-only PRs), and
+    # installed-e2e runs only when installer/packaging paths change.
+    exclude_packs = (
+        frozenset()
+        if is_push
+        else frozenset(TIER2_EXCLUDABLE_PACKS) - frozenset(ecosystem_packs)
+    )
+    wheel_smoke = (
+        True if is_push else not _is_docs_or_tests_only_without_wheel_harness(paths)
+    )
+    run_installed_e2e = True if is_push else _touches_installer_paths(paths)
     return {
         "tier": tier,
         "scoped_only": False,
         "scopes": frozenset(s for s in scopes if s is not None),
         "ecosystem_packs": frozenset(ecosystem_packs),
         "matrix_packs": frozenset(matrix_packs),
+        "exclude_packs": exclude_packs,
+        "wheel_smoke": wheel_smoke,
+        "wheel_smoke_profile": "full" if is_push else "pr-core",
+        "run_installed_e2e": run_installed_e2e,
         "full_qualification": False,
         "freebsd_acl": freebsd_acl,
         "fixture_changed": fixture_changed,
@@ -655,9 +837,21 @@ def select_matrix(
         dispatch_tier=dispatch_tier,
         dispatch_packs=dispatch_packs,
     )
+    scopes: frozenset[str] = profile["scopes"]  # type: ignore[assignment]
+    include_wheel_smoke: bool = bool(profile["wheel_smoke"])
     if profile["scoped_only"]:
-        scopes: frozenset[str] = profile["scopes"]  # type: ignore[assignment]
-        return {"include": [row for row in rows if row.get("scoped") in scopes]}
+        return {
+            "include": [
+                row
+                for row in rows
+                if row.get("scoped") in scopes
+                or (
+                    include_wheel_smoke
+                    and row.get("tier") == 1
+                    and row.get("task") == "wheel-smoke"
+                )
+            ]
+        }
 
     if profile["full_qualification"]:
         # Full Tier 3 qualification already runs the platform-smoke modules inside
@@ -672,13 +866,26 @@ def select_matrix(
 
     matrix_packs: frozenset[str] = profile["matrix_packs"]  # type: ignore[assignment]
     fixture_changed: bool = bool(profile["fixture_changed"])
+    # Keep narrow feedback lanes on scoped-only pushes, but never use them
+    # instead of the main branch's complete Linux conformance selection.
+    push_scoped = (
+        scopes
+        if event == "push"
+        and not profile["fail_closed_reason"]
+        and scopes <= _SCOPED_ONLY_SCOPES
+        else frozenset()
+    )
     return {
         "include": [
             row
             for row in rows
-            if row.get("tier") == 1
+            if (
+                row.get("tier") == 1
+                and (include_wheel_smoke or row.get("task") != "wheel-smoke")
+            )
             or (row.get("tier") == 2 and row.get("pack") in matrix_packs)
             or (fixture_changed and row.get("scoped") == "qualification-fixtures")
+            or row.get("scoped") in push_scoped
         ]
     }
 
@@ -766,7 +973,32 @@ def _only_scoped_feedback_steps_changed() -> bool:
         return False
 
 
-if __name__ == "__main__":
+def _main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--write-exclude-modules",
+        type=Path,
+        help=(
+            "write excluded Tier 2 dotted unittest module names for --packs "
+            "to this path"
+        ),
+    )
+    parser.add_argument(
+        "--packs",
+        default="",
+        help="comma-separated Tier 2 packs to export with --write-exclude-modules",
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.write_exclude_modules is not None:
+        pack_list = [p.strip() for p in args.packs.split(",") if p.strip()]
+        modules = excluded_test_modules_for_packs(pack_list)
+        args.write_exclude_modules.parent.mkdir(parents=True, exist_ok=True)
+        args.write_exclude_modules.write_text(
+            "".join(f"{module}\n" for module in modules),
+            encoding="utf-8",
+        )
+        return 0
+
     event = os.environ["CI_EVENT"]
     base_ref = os.environ.get("CI_BASE_REF", "")
     dispatch_tier = os.environ.get("CI_DISPATCH_TIER", "")
@@ -798,3 +1030,12 @@ if __name__ == "__main__":
     print("tier=" + str(profile["tier"]))
     packs: frozenset[str] = profile["ecosystem_packs"]  # type: ignore[assignment]
     print("packs=" + ",".join(sorted(packs)))
+    exclude_packs: frozenset[str] = profile["exclude_packs"]  # type: ignore[assignment]
+    print("exclude_packs=" + ",".join(sorted(exclude_packs)))
+    print("wheel_smoke_profile=" + str(profile["wheel_smoke_profile"]))
+    print("run_installed_e2e=" + str(bool(profile["run_installed_e2e"])).lower())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help bootstrap install uninstall install-check installed-project-e2e installed-e2e installed-e2e-status dev-install tools-install documentation-tools-install skill-evaluator-install skills-check repository-layout-check public-export-check python-version python-check source-intelligence-check provider-resolution-check source-admission-check remote-evidence-check inherited-session-check target-matrix-check native-toolchain-check samples samples-packages roundtrip-host samples-platform-regression migration-baseline-refresh test-receipt-current wheel-check format format-check lint openspec-check documentation-check documentation-review documentation-review-record driver-review driver-review-record doc-toolchain-bootstrap release-contributions release-contributions-check release-collateral-regenerate release-collateral-preflight release-collateral-publish plugin-bundle validate release release-check release-check-reset clean really-clean
+.PHONY: help bootstrap install uninstall install-check installed-project-e2e installed-e2e installed-e2e-status dev-install tools-install documentation-tools-install skill-evaluator-install skills-check repository-layout-check public-export-check python-version python-check source-intelligence-check provider-resolution-check source-admission-check remote-evidence-check inherited-session-check target-matrix-check native-toolchain-check samples samples-packages roundtrip-host samples-platform-regression migration-baseline-refresh test-receipt-current wheel-check wheel-check-pr format format-check lint openspec-check documentation-check documentation-review documentation-review-record driver-review driver-review-record doc-toolchain-bootstrap release-contributions release-contributions-check release-collateral-regenerate release-collateral-preflight release-collateral-publish plugin-bundle validate release release-check release-check-reset clean really-clean
 
 PREFIX ?=
 BUILD_DIR ?= $(CURDIR)/generated
@@ -78,18 +78,39 @@ PACKAGE_SAMPLE_PATTERNS ?= --sample hello-component --sample generated-library -
 MATRIX_FLAVORS ?= --flavor=os.*
 RELEASE_GATES := repository-layout-check public-export-check python-check lint openspec-check documentation-check installed-e2e wheel-check install-check installed-project-e2e samples test-receipt-current
 RELEASE_CHECKPOINT := $(OBJ_DIR)/release-checkpoint.json
-PYTHON_TEST_CHECKPOINT := $(OBJ_DIR)/python-test-checkpoint.json
-PYTHON_TEST_REPORT ?= $(OBJ_DIR)/python-test-report.json
+PYTHON_TEST_SHARD_SUFFIX = $(if $(strip $(PYTHON_TEST_SHARD)),-shard-$(subst /,-of-,$(PYTHON_TEST_SHARD)))
+PYTHON_TEST_CHECKPOINT = $(OBJ_DIR)/python-test-checkpoint$(PYTHON_TEST_SHARD_SUFFIX).json
+PYTHON_TEST_REPORT ?= $(OBJ_DIR)/python-test-report$(PYTHON_TEST_SHARD_SUFFIX).json
 PYTHON_TEST_START_DIRECTORY ?= tests
 PYTHON_TEST_PATTERN ?= test*.py
 PYTHON_TEST_VERBOSITY ?= 1
 PYTHON_TEST_WORKERS ?= auto
 PYTHON_TEST_WORKER_TIMEOUT ?= 3600
+PYTHON_TEST_MODULES_FILE ?=
+PYTHON_TEST_EXCLUDE_MODULES_FILE ?=
+PYTHON_TEST_SHARD ?=
+PYTHON_TEST_DURATIONS_PATH ?=
+PYTHON_TEST_EXTRA_ARGS ?=
 WHEEL_WORKER_DIRECTORY ?=
+WHEEL_SMOKE_PROFILE ?=
+WHEEL_SMOKE_EXTRA_ARGS ?=
 QUALIFIED_WHEEL_MANIFEST ?=
 RELEASE_QUALIFIED_WHEEL_MANIFEST ?= $(OBJ_DIR)/release-wheels/$(shell git rev-parse --verify HEAD)/manifest.json
 RELEASE_PLAN ?=
 RELEASE_PREPARED ?= $(OBJ_DIR)/release/prepared.json
+
+# A release ladder must not inherit a PR's filtered unittest or wheel profile.
+ifeq ($(LITAI_RELEASE_GATE),1)
+override PYTHON_TEST_START_DIRECTORY := tests
+override PYTHON_TEST_PATTERN := test*.py
+override PYTHON_TEST_MODULES_FILE :=
+override PYTHON_TEST_EXCLUDE_MODULES_FILE :=
+override PYTHON_TEST_SHARD :=
+override PYTHON_TEST_DURATIONS_PATH :=
+override PYTHON_TEST_EXTRA_ARGS :=
+override WHEEL_SMOKE_PROFILE :=
+override WHEEL_SMOKE_EXTRA_ARGS :=
+endif
 
 export PATH := $(abspath $(OPENSPEC_RUNTIME_DIR)/node_modules/.bin):$(PATH)
 export PUPPETEER_CACHE_DIR := $(abspath $(PUPPETEER_CACHE_DIR))
@@ -181,7 +202,7 @@ python-check: python-version $(DEV_PREREQUISITE) ## Validate the Python framewor
 	$(RUN_PYTHON_COMMAND) -X pycache_prefix="$(OBJ_DIR)/pycache" -m compileall -q src tests
 	$(RUN_PYTHON_COMMAND) -m py_compile $(SAMPLE_PYTHON)
 	$(RUN_PYTHON_COMMAND) scripts/check_host_path_policy.py .
-	LITAI_REQUIRE_PINNED_PIP_WHEEL=1 PYTHONPATH=src $(STEP) python-check -- $(RUN_PYTHON_COMMAND) scripts/run_checkpointed_unittests.py --state "$(PYTHON_TEST_CHECKPOINT)" --start-directory "$(PYTHON_TEST_START_DIRECTORY)" --pattern "$(PYTHON_TEST_PATTERN)" --verbosity "$(PYTHON_TEST_VERBOSITY)" --workers "$(PYTHON_TEST_WORKERS)" --worker-timeout "$(PYTHON_TEST_WORKER_TIMEOUT)" --report "$(PYTHON_TEST_REPORT)"
+	LITAI_REQUIRE_PINNED_PIP_WHEEL=1 PYTHONPATH=src $(STEP) python-check -- $(RUN_PYTHON_COMMAND) scripts/run_checkpointed_unittests.py --state "$(PYTHON_TEST_CHECKPOINT)" --start-directory "$(PYTHON_TEST_START_DIRECTORY)" --pattern "$(PYTHON_TEST_PATTERN)" --verbosity "$(PYTHON_TEST_VERBOSITY)" --workers "$(PYTHON_TEST_WORKERS)" --worker-timeout "$(PYTHON_TEST_WORKER_TIMEOUT)" --report "$(PYTHON_TEST_REPORT)" $(if $(strip $(PYTHON_TEST_MODULES_FILE)),--modules-file "$(PYTHON_TEST_MODULES_FILE)",) $(if $(strip $(PYTHON_TEST_EXCLUDE_MODULES_FILE)),--exclude-modules-file "$(PYTHON_TEST_EXCLUDE_MODULES_FILE)",) $(if $(strip $(PYTHON_TEST_SHARD)),--shard "$(PYTHON_TEST_SHARD)",) $(if $(strip $(PYTHON_TEST_DURATIONS_PATH)),--durations-path "$(PYTHON_TEST_DURATIONS_PATH)",) $(PYTHON_TEST_EXTRA_ARGS)
 
 .PHONY: fast-check
 fast-check: python-version $(DEV_PREREQUISITE) ## Fast (<2m) local pre-push gate: ruff check, contract checks, and impact tests.
@@ -277,7 +298,10 @@ test-receipt-current: python-version $(RUNTIME_PREREQUISITE) ## Require the curr
 	PYTHONPATH=src $(STEP) test-receipt-current -- $(RUN_PYTHON_COMMAND) -m literate_ai.cli project test-receipt require-current --project .
 
 wheel-check: python-version $(RUNTIME_PREREQUISITE) ## Build and smoke-test the installed wheel outside this checkout.
-	$(STEP) wheel-check -- $(RUN_PYTHON_COMMAND) scripts/wheel_smoke.py $(if $(strip $(WHEEL_WORKER_DIRECTORY)),--worker-wheel-directory "$(WHEEL_WORKER_DIRECTORY)",) $(if $(strip $(QUALIFIED_WHEEL_MANIFEST)),--qualified-wheel-manifest "$(QUALIFIED_WHEEL_MANIFEST)",)
+	$(STEP) $(if $(filter pr-core,$(WHEEL_SMOKE_PROFILE)),wheel-check-pr,wheel-check) -- $(RUN_PYTHON_COMMAND) scripts/wheel_smoke.py $(if $(strip $(WHEEL_SMOKE_PROFILE)),--profile "$(WHEEL_SMOKE_PROFILE)",) $(if $(strip $(WHEEL_WORKER_DIRECTORY)),--worker-wheel-directory "$(WHEEL_WORKER_DIRECTORY)",) $(if $(strip $(QUALIFIED_WHEEL_MANIFEST)),--qualified-wheel-manifest "$(QUALIFIED_WHEEL_MANIFEST)",) $(WHEEL_SMOKE_EXTRA_ARGS)
+
+wheel-check-pr: python-version $(RUNTIME_PREREQUISITE) ## Fast PR-core installed wheel smoke (single build, parallel journeys, no Rust).
+	$(STEP) wheel-check-pr -- $(RUN_PYTHON_COMMAND) scripts/wheel_smoke.py --profile pr-core $(WHEEL_SMOKE_EXTRA_ARGS)
 
 format: $(DEV_PREREQUISITE) ## Format Python source and tests.
 	$(RUFF) format src tests scripts $(SAMPLE_PYTHON)
@@ -350,7 +374,7 @@ release: python-version $(RUNTIME_PREREQUISITE) ## Check the exact plan in RELEA
 # Refuse stale review authority before native qualification. The ordered gate list
 # retains its later driver-review so intervening source drift still refuses.
 release-check: python-version $(RUNTIME_PREREQUISITE) driver-review runner-review ## Preflight authority, then run resumable release gates.
-	LITAI_DOCS_CHECK_ALL=1 BUILD_DIR="$(BUILD_DIR)" OBJ_DIR="$(OBJ_DIR)" QUALIFIED_WHEEL_MANIFEST="$(RELEASE_QUALIFIED_WHEEL_MANIFEST)" $(RUN_PYTHON_COMMAND) scripts/run_checkpointed_gates.py --state "$(RELEASE_CHECKPOINT)" --make "$(MAKE)" $(RELEASE_GATES)
+	LITAI_RELEASE_GATE=1 LITAI_DOCS_CHECK_ALL=1 BUILD_DIR="$(BUILD_DIR)" OBJ_DIR="$(OBJ_DIR)" QUALIFIED_WHEEL_MANIFEST="$(RELEASE_QUALIFIED_WHEEL_MANIFEST)" $(RUN_PYTHON_COMMAND) scripts/run_checkpointed_gates.py --state "$(RELEASE_CHECKPOINT)" --make "$(MAKE)" $(RELEASE_GATES)
 
 release-check-reset: python-version $(RUNTIME_PREREQUISITE) ## Discard the diagnostic release checkpoint so the next run starts at gate one.
 	$(RUN_PYTHON_COMMAND) scripts/run_checkpointed_gates.py --state "$(RELEASE_CHECKPOINT)" --reset

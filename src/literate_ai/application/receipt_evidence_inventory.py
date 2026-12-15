@@ -291,6 +291,8 @@ def _context(row: Mapping[str, object], platform: str) -> dict[str, object]:
     # The inventory describes a signing run, which is the run where receipt
     # evidence is enabled; the variable is unset (and these steps skipped) today.
     context["vars.LITAI_RECEIPT_EVIDENCE"] = "enabled"
+    context["needs.profile.outputs.full_qualification"] = "true"
+    context["needs.profile.outputs.wheel_smoke_profile"] = "full"
     return context
 
 

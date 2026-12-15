@@ -176,10 +176,16 @@ class WorkflowTests(unittest.TestCase):
             ]
             self.assertEqual(len(gated), 5 if name == "checks" else 3)
             for step in gated:
-                self.assertEqual(step["if"], GATE)
+                self.assertIn(GATE, step["if"])
+                self.assertIn(
+                    "needs.profile.outputs.full_qualification == 'true'", step["if"]
+                )
 
     def test_fresh_release_mode_is_selected_only_when_enabled(self):
-        expected = "${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}"
+        expected = (
+            "${{ needs.profile.outputs.full_qualification == 'true' && "
+            "vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}"
+        )
         for job in ("checks", "macos-qualification"):
             steps = [
                 step

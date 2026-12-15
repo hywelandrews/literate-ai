@@ -1875,6 +1875,25 @@ def assert_lifecycle_does_not_require_project_codegraph(
     return {"continued_without_index": "run"}
 
 
+_SRC_IMPORT_LOCK = RLock()
+
+
+def _import_remote_worker_bootstrap():
+    """Import remote_worker_bootstrap once without concurrent sys.path mutation."""
+    with _SRC_IMPORT_LOCK:
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        inserted = src not in sys.path
+        if inserted:
+            sys.path.insert(0, src)
+        try:
+            from literate_ai import remote_worker_bootstrap
+
+            return remote_worker_bootstrap
+        finally:
+            if inserted and src in sys.path:
+                sys.path.remove(src)
+
+
 @_timed("scenario.bootstrap_real_worker_runtime")
 def bootstrap_real_worker_runtime(
     root: Path,
@@ -1887,14 +1906,9 @@ def bootstrap_real_worker_runtime(
 
     if sys.platform not in {"linux", "win32"}:
         return None, None
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-    try:
-        from literate_ai.remote_worker_bootstrap import (
-            bootstrap_worker_wheelhouse,
-            export_worker_wheelhouse,
-        )
-    finally:
-        del sys.path[0]
+    worker_bootstrap = _import_remote_worker_bootstrap()
+    bootstrap_worker_wheelhouse = worker_bootstrap.bootstrap_worker_wheelhouse
+    export_worker_wheelhouse = worker_bootstrap.export_worker_wheelhouse
     wheelhouse = root / "worker-wheelhouse"
     manifest, closure_identity = export_worker_wheelhouse(
         wheel,
@@ -2006,11 +2020,9 @@ def bootstrap_uv_tool_worker_runtime(
     if not exported.get("ok") or not manifest.is_file():
         raise RuntimeError("uv-installed litai did not export a worker wheelhouse")
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-    try:
-        from literate_ai.remote_worker_bootstrap import bootstrap_worker_wheelhouse
-    finally:
-        del sys.path[0]
+    bootstrap_worker_wheelhouse = (
+        _import_remote_worker_bootstrap().bootstrap_worker_wheelhouse
+    )
     launcher, installed = bootstrap_worker_wheelhouse(
         wheelhouse,
         manifest,
@@ -2461,8 +2473,40 @@ def cache_continuation_gap(
     }
 
 
-def _main() -> int:
-    global _TIMING_REPORT
+WHEEL_SMOKE_PROFILES: tuple[str, ...] = ("full", "pr-core")
+
+
+def wheel_smoke_plan(
+    *,
+    profile: str = "full",
+    include_ecosystems: tuple[str, ...] | list[str] = (),
+    max_workers: int = 4,
+) -> dict[str, object]:
+    """Resolve the explicit execution plan for ``wheel_smoke.py``."""
+    if profile not in WHEEL_SMOKE_PROFILES:
+        raise ValueError(
+            f"unknown wheel smoke profile {profile!r}; "
+            f"expected one of {WHEEL_SMOKE_PROFILES}"
+        )
+    if max_workers < 1:
+        raise ValueError(f"max_workers must be >= 1, got {max_workers}")
+    ecosystems = frozenset(
+        item.strip().lower() for item in include_ecosystems if item.strip()
+    )
+    is_full = profile == "full"
+    return {
+        "profile": profile,
+        "max_workers": max_workers,
+        "repeated_wheel_build": is_full,
+        "second_environment_install": is_full,
+        "worker_runtime_bootstrap": is_full,
+        "uv_tool_worker_bootstrap": is_full,
+        "rust_harness": is_full or ("rust" in ecosystems),
+        "include_ecosystems": sorted(ecosystems),
+    }
+
+
+def _build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--wheel", type=Path, help="qualify these already-built wheel bytes"
@@ -2488,7 +2532,100 @@ def _main() -> int:
         type=Path,
         help="retain bounded operation timing spans without command arguments",
     )
+    parser.add_argument(
+        "--profile",
+        choices=WHEEL_SMOKE_PROFILES,
+        default="full",
+        help=(
+            "qualification profile: 'full' (default, Tier 3 / release / main) runs "
+            "reproducibility double-build, worker bootstraps, and Rust harness; "
+            "'pr-core' builds the wheel once, parallelizes disjoint journeys, and "
+            "gates the Rust harness unless --include-ecosystem rust is passed"
+        ),
+    )
+    parser.add_argument(
+        "--include-ecosystem",
+        action="append",
+        default=[],
+        help=(
+            "explicitly enable an ecosystem journey under --profile pr-core (e.g. rust)"
+        ),
+    )
+    parser.add_argument(
+        "--max-workers",
+        type=int,
+        default=4,
+        help="maximum concurrent journey workers (default: 4)",
+    )
+    return parser
+
+
+def _verify_standard_binding_and_tamper(
+    target_python: Path, standard_binding: dict[str, str], *, root: Path
+) -> str:
+    resolved_binding = run(
+        str(target_python),
+        "-c",
+        (
+            "import sys; "
+            "from literate_ai.adapters.standard_lifecycle_binding import "
+            "resolve_standard_project_lifecycle_driver; "
+            "from literate_ai.contracts import (ContentIdentity, "
+            "StandardProjectLifecycleDriver); "
+            "d=StandardProjectLifecycleDriver(ContentIdentity.parse_uri(sys.argv[1]),"
+            "ContentIdentity.parse_uri(sys.argv[2])); "
+            "r=resolve_standard_project_lifecycle_driver(d); "
+            "r.require_unchanged(); print(r.trust_binding.identity.uri)"
+        ),
+        standard_binding["distribution"],
+        standard_binding["policy"],
+        cwd=root,
+    ).stdout.strip()
+    if not resolved_binding.startswith("sha256:"):
+        raise RuntimeError("clean wheel cannot resolve its exact Standard binding")
+    tamper_code = run(
+        str(target_python),
+        "-c",
+        (
+            "import sys; from pathlib import Path; "
+            "from importlib.resources import files; "
+            "from literate_ai.adapters.standard_lifecycle_binding import "
+            "(StandardLifecycleBindingError,"
+            "resolve_standard_project_lifecycle_driver); "
+            "from literate_ai.contracts import ("
+            "CURRENT_STANDARD_LIFECYCLE_POLICY_RESOURCE,ContentIdentity,"
+            "StandardProjectLifecycleDriver); "
+            "d=StandardProjectLifecycleDriver(ContentIdentity.parse_uri(sys.argv[1]),"
+            "ContentIdentity.parse_uri(sys.argv[2])); "
+            "r=resolve_standard_project_lifecycle_driver(d); "
+            "p=Path(str(files('literate_ai.standard_policies').joinpath("
+            "CURRENT_STANDARD_LIFECYCLE_POLICY_RESOURCE))); b=p.read_bytes(); "
+            "p.write_bytes(b+b'\\n'); "
+            "\ntry:\n r.require_unchanged()\n"
+            "except StandardLifecycleBindingError as e:\n print(e.code)\n"
+            "else:\n raise SystemExit('tampered Standard policy was accepted')\n"
+            "finally:\n p.write_bytes(b)"
+        ),
+        standard_binding["distribution"],
+        standard_binding["policy"],
+        cwd=root,
+    ).stdout.strip()
+    if tamper_code != "standard_binding.changed":
+        raise RuntimeError("Standard binding drift guard did not reject byte tampering")
+    return tamper_code
+
+
+def _main() -> int:
+    global _TIMING_REPORT
+    parser = _build_argument_parser()
     arguments = parser.parse_args()
+    if arguments.profile != "full" and arguments.qualified_wheel_manifest is not None:
+        parser.error("--qualified-wheel-manifest requires the full profile")
+    plan = wheel_smoke_plan(
+        profile=arguments.profile,
+        include_ecosystems=arguments.include_ecosystem,
+        max_workers=arguments.max_workers,
+    )
     _TIMING_REPORT = arguments.timing_report
     _TIMINGS.clear()
     repository = Path(__file__).resolve().parents[1]
@@ -2524,10 +2661,12 @@ def _main() -> int:
         "LITAI_BUILD_REPOSITORY_URL": repository_url,
         "LITAI_BUILD_GIT_REVISION": git_revision,
     }
+    if plan["worker_runtime_bootstrap"] or plan["uv_tool_worker_bootstrap"]:
+        _import_remote_worker_bootstrap()
+
     with (
         _runtime_directory() as directory,
         ExitStack() as candidate_inputs,
-        ThreadPoolExecutor(max_workers=1, thread_name_prefix="wheel-html") as fixtures,
     ):
         root = Path(directory)
         supplied_wheel = arguments.wheel
@@ -2547,7 +2686,7 @@ def _main() -> int:
         worker_dependency_inputs: dict[str, str] = {}
         dependency_install_arguments: tuple[str, ...] = ()
         if arguments.worker_wheel_directory is not None:
-            from literate_ai.remote_worker_bootstrap import _stage_local_wheels
+            _stage_local_wheels = _import_remote_worker_bootstrap()._stage_local_wheels
 
             # Validate and snapshot before any dependency installer executes.
             # Later source changes cannot retarget this owned offline input set.
@@ -2562,8 +2701,14 @@ def _main() -> int:
                 path.name: file_identity(path)
                 for path in sorted(worker_wheel_directory.iterdir())
             }
-        parent_source = _remotes_stripped_parent(
+        # HTML update qualification advances parent.git. Fork an immutable
+        # project-parent.git upfront so every concurrent journey group reads
+        # an untouched parent while Group A exercises golden + HTML updates.
+        html_parent_source = _remotes_stripped_parent(
             repository, root / "parent.git", git_revision
+        )
+        project_parent_source = _remotes_stripped_parent(
+            root / "parent.git", root / "project-parent.git", git_revision
         )
         source = root / "source"
         project_clean_source(repository, source)
@@ -2614,848 +2759,962 @@ def _main() -> int:
         standard_binding = json.loads(
             run(str(python), "-c", STANDARD_BINDING_PROBE, cwd=root).stdout
         )
-        runtime_environment = {
-            "seeded": seeded_runtime,
-            **assert_wheel_runtime_environment(
-                root, wheel_files[0], python, standard_binding["distribution"]
-            ),
-        }
-        installed_runtime_resources = json.loads(
-            run(
-                str(python),
-                "-c",
-                INSTALLED_RUNTIME_RESOURCE_PROBE,
-                cwd=root,
-            ).stdout
-        )
-        installed_evidence_signatures = json.loads(
-            run(str(python), "-c", INSTALLED_EVIDENCE_SIGNATURE_PROBE, cwd=root).stdout
-        )
-        project_command_imports = qualify_installed_project_command_imports(
-            repository, python, root
-        )
-        installed_worker_cpu = json.loads(
-            run(
-                str(python),
-                "-I",
-                "-c",
-                INSTALLED_WORKER_CPU_PROBE,
-                str(repository / "tests/e2e/test_worker_pressure_windows_cpu.py"),
-                cwd=root,
-            ).stdout
-        )
-        windows_retained_context = qualify_installed_windows_retained_context(
-            repository, environment, python, root
-        )
-        checkpoint_help = run(
-            str(python),
-            "-m",
-            "literate_ai.test_checkpointing",
-            "--help",
-            cwd=root,
-        ).stdout
-        if "python" not in checkpoint_help or "gates" not in checkpoint_help:
-            raise RuntimeError("installed wheel omitted the checkpoint runner contract")
-        parallel_checkpoint = assert_installed_parallel_checkpoint(python, root)
-        source_admission_lifecycle = json.loads(
-            run(
-                str(python),
-                str(repository / "scripts" / "installed_source_admission_smoke.py"),
-                str(root / "source-admission-lifecycle"),
-                standard_binding["distribution"],
-                cwd=root,
-            ).stdout
-        )
-        # The public retained fixture builds with GNU Make on every host,
-        # including native Windows. A host without Make reports the gap
-        # explicitly; a required cell (hosted Windows CI) refuses instead.
-        cache_continuation = cache_continuation_gap(
-            required=arguments.require_cache_continuation
-        )
-        if cache_continuation is None:
-            cache_continuation = json.loads(
+        if not litai.is_file() or legacy.exists():
+            raise RuntimeError("installed wheel must expose only the litai CLI")
+
+        host_flavor = _host_flavor(sys.platform)
+
+        # Disjoint concurrent journey groups (each writes to its own subdir).
+
+        def run_fast_probes() -> dict[str, object]:
+            runtime_environment = {
+                "seeded": seeded_runtime,
+                **assert_wheel_runtime_environment(
+                    root, wheel_files[0], python, standard_binding["distribution"]
+                ),
+            }
+            installed_runtime_resources = json.loads(
                 run(
                     str(python),
-                    "-I",
-                    str(
-                        repository / "scripts" / "installed_cache_continuation_smoke.py"
-                    ),
-                    str(root / "cache-continuation"),
-                    standard_binding["distribution"],
+                    "-c",
+                    INSTALLED_RUNTIME_RESOURCE_PROBE,
                     cwd=root,
                 ).stdout
             )
-            cache_continuation.update(qualified=True, platform=sys.platform)
-        worker_litai, worker_runtime = bootstrap_real_worker_runtime(
-            root,
-            wheel_files[0],
-            standard_binding["distribution"],
-            wheel_directory=worker_wheel_directory,
-        )
-        uv_tool_worker_runtime = bootstrap_uv_tool_worker_runtime(
-            root,
-            wheel_files[0],
-            standard_binding["distribution"],
-            wheel_directory=worker_wheel_directory,
-        )
-        second_environment = root / "environment-two"
-        _create_environment(second_environment)
-        second_scripts = second_environment / (
-            "Scripts" if sys.platform == "win32" else "bin"
-        )
-        second_python = second_scripts / (
-            "python.exe" if sys.platform == "win32" else "python"
-        )
-        run(
-            str(second_python),
-            "-m",
-            "pip",
-            "install",
-            *dependency_install_arguments,
-            str(wheel_files[0]),
-            cwd=root,
-        )
-        second_standard_binding = json.loads(
-            run(str(second_python), "-c", STANDARD_BINDING_PROBE, cwd=root).stdout
-        )
-        if second_standard_binding != standard_binding:
-            raise RuntimeError(
-                "Standard distribution or policy identity changed between "
-                "clean installs"
+            installed_evidence_signatures = json.loads(
+                run(
+                    str(python), "-c", INSTALLED_EVIDENCE_SIGNATURE_PROBE, cwd=root
+                ).stdout
             )
-        repeated_source = root / "source-repeated"
-        project_clean_source(repository, repeated_source)
-        repeated_wheels = root / "wheels-repeated"
-        repeated_wheels.mkdir()
-        run(
-            sys.executable,
-            "-m",
-            "pip",
-            "wheel",
-            "--no-deps",
-            "--wheel-dir",
-            str(repeated_wheels),
-            str(repeated_source),
-            cwd=root,
-            env=build_environment,
-        )
-        repeated_wheel_files = tuple(repeated_wheels.glob("literate_ai-*.whl"))
-        if len(repeated_wheel_files) != 1:
-            raise RuntimeError(
-                "repeated wheel build did not produce exactly one distribution"
+            project_command_imports = qualify_installed_project_command_imports(
+                repository, python, root
             )
-        repeated_environment = root / "environment-repeated-build"
-        _create_environment(repeated_environment)
-        repeated_scripts = repeated_environment / (
-            "Scripts" if sys.platform == "win32" else "bin"
-        )
-        repeated_python = repeated_scripts / (
-            "python.exe" if sys.platform == "win32" else "python"
-        )
-        run(
-            str(repeated_python),
-            "-m",
-            "pip",
-            "install",
-            *dependency_install_arguments,
-            str(repeated_wheel_files[0]),
-            cwd=root,
-        )
-        repeated_standard_binding = json.loads(
-            run(str(repeated_python), "-c", STANDARD_BINDING_PROBE, cwd=root).stdout
-        )
-        if repeated_standard_binding != standard_binding:
-            raise RuntimeError(
-                "Standard distribution or policy identity changed between clean "
-                "builds of the same exact revision and origin"
-            )
-        resolved_binding = run(
-            str(second_python),
-            "-c",
-            (
-                "import sys; "
-                "from literate_ai.adapters.standard_lifecycle_binding import "
-                "resolve_standard_project_lifecycle_driver; "
-                "from literate_ai.contracts import (ContentIdentity, "
-                "StandardProjectLifecycleDriver); "
-                "d=StandardProjectLifecycleDriver(ContentIdentity.parse_uri(sys.argv[1]),"
-                "ContentIdentity.parse_uri(sys.argv[2])); "
-                "r=resolve_standard_project_lifecycle_driver(d); "
-                "r.require_unchanged(); print(r.trust_binding.identity.uri)"
-            ),
-            standard_binding["distribution"],
-            standard_binding["policy"],
-            cwd=root,
-        ).stdout.strip()
-        if not resolved_binding.startswith("sha256:"):
-            raise RuntimeError("clean wheel cannot resolve its exact Standard binding")
-        tamper_code = run(
-            str(second_python),
-            "-c",
-            (
-                "import sys; from pathlib import Path; "
-                "from importlib.resources import files; "
-                "from literate_ai.adapters.standard_lifecycle_binding import "
-                "(StandardLifecycleBindingError,"
-                "resolve_standard_project_lifecycle_driver); "
-                "from literate_ai.contracts import ("
-                "CURRENT_STANDARD_LIFECYCLE_POLICY_RESOURCE,ContentIdentity,"
-                "StandardProjectLifecycleDriver); "
-                "d=StandardProjectLifecycleDriver(ContentIdentity.parse_uri(sys.argv[1]),"
-                "ContentIdentity.parse_uri(sys.argv[2])); "
-                "r=resolve_standard_project_lifecycle_driver(d); "
-                "p=Path(str(files('literate_ai.standard_policies').joinpath("
-                "CURRENT_STANDARD_LIFECYCLE_POLICY_RESOURCE))); b=p.read_bytes(); "
-                "p.write_bytes(b+b'\\n'); "
-                "\ntry:\n r.require_unchanged()\n"
-                "except StandardLifecycleBindingError as e:\n print(e.code)\n"
-                "else:\n raise SystemExit('tampered Standard policy was accepted')\n"
-                "finally:\n p.write_bytes(b)"
-            ),
-            standard_binding["distribution"],
-            standard_binding["policy"],
-            cwd=root,
-        ).stdout.strip()
-        if tamper_code != "standard_binding.changed":
-            raise RuntimeError(
-                "Standard binding drift guard did not reject byte tampering"
-            )
-        if not litai.is_file() or legacy.exists():
-            raise RuntimeError("installed wheel must expose only the litai CLI")
-        help_text = run(str(litai), "--help", cwd=root).stdout
-        if not help_text.startswith("usage: litai ") or "usage: literate " in help_text:
-            raise RuntimeError("installed CLI help does not identify litai")
-        command_help = run(str(litai), "help", cwd=root).stdout
-        init_help = run(str(litai), "init", "help", cwd=root).stdout
-        nested_help = run(str(litai), "project", "validate", "help", cwd=root).stdout
-        if (
-            not command_help.startswith("usage: litai ")
-            or not init_help.startswith("usage: litai init")
-            or not nested_help.startswith("usage: litai project validate")
-        ):
-            raise RuntimeError("installed CLI does not expose command-path help")
-        cli_version = run(str(litai), "--version", cwd=root).stdout.strip()
-        expected_cli_version = (
-            f"litai {declared_version} (publication unverified; git {git_revision})"
-        )
-        if cli_version != expected_cli_version:
-            raise RuntimeError("installed CLI build identity differs from its origin")
-        version = run(
-            str(python),
-            "-c",
-            "import literate_ai; print(literate_ai.__version__)",
-            cwd=root,
-        ).stdout.strip()
-        if version != declared_version:
-            raise RuntimeError(
-                f"installed wheel reported unexpected version {version!r}"
-            )
-        operator_golden_paths = assert_installed_operator_golden_paths(
-            litai, root, parent_source=parent_source, python=python
-        )
-        retained_catalog_discovery = {
-            "qualified": False,
-            "platform": sys.platform,
-            "reason": "public retained catalog fixture requires POSIX Make",
-        }
-        if os.name == "posix":
-            retained_catalog_discovery = json.loads(
+            installed_worker_cpu = json.loads(
                 run(
                     str(python),
                     "-I",
-                    str(repository / "scripts" / "installed_retained_catalog_smoke.py"),
-                    str(root / "retained-catalog-discovery"),
-                    standard_binding["distribution"],
-                    parent_source,
+                    "-c",
+                    INSTALLED_WORKER_CPU_PROBE,
+                    str(repository / "tests/e2e/test_worker_pressure_windows_cpu.py"),
+                    cwd=root,
+                ).stdout
+            )
+            windows_retained_context = qualify_installed_windows_retained_context(
+                repository, environment, python, root
+            )
+            checkpoint_help = run(
+                str(python),
+                "-m",
+                "literate_ai.test_checkpointing",
+                "--help",
+                cwd=root,
+            ).stdout
+            if "python" not in checkpoint_help or "gates" not in checkpoint_help:
+                raise RuntimeError(
+                    "installed wheel omitted the checkpoint runner contract"
+                )
+            help_text = run(str(litai), "--help", cwd=root).stdout
+            if (
+                not help_text.startswith("usage: litai ")
+                or "usage: literate " in help_text
+            ):
+                raise RuntimeError("installed CLI help does not identify litai")
+            command_help = run(str(litai), "help", cwd=root).stdout
+            init_help = run(str(litai), "init", "help", cwd=root).stdout
+            nested_help = run(
+                str(litai), "project", "validate", "help", cwd=root
+            ).stdout
+            if (
+                not command_help.startswith("usage: litai ")
+                or not init_help.startswith("usage: litai init")
+                or not nested_help.startswith("usage: litai project validate")
+            ):
+                raise RuntimeError("installed CLI does not expose command-path help")
+            cli_version = run(str(litai), "--version", cwd=root).stdout.strip()
+            expected_cli_version = (
+                f"litai {declared_version} (publication unverified; git {git_revision})"
+            )
+            if cli_version != expected_cli_version:
+                raise RuntimeError(
+                    "installed CLI build identity differs from its origin"
+                )
+            version = run(
+                str(python),
+                "-c",
+                "import literate_ai; print(literate_ai.__version__)",
+                cwd=root,
+            ).stdout.strip()
+            if version != declared_version:
+                raise RuntimeError(
+                    f"installed wheel reported unexpected version {version!r}"
+                )
+            sbom_profile = run(
+                str(python),
+                "-c",
+                (
+                    "from literate_ai.adapters.dependencies import "
+                    "build_cyclonedx_bom; "
+                    "from literate_ai.contracts import (ContentIdentity, "
+                    "CycloneDxLifecycle, CycloneDxManagedComponent, "
+                    "CycloneDxManagedGraph, ManagedComponentKind, component_bom_ref); "
+                    "i=ContentIdentity.parse_uri('sha256:'+'b'*64); "
+                    "r=component_bom_ref(i); "
+                    "g=CycloneDxManagedGraph(r,(CycloneDxManagedComponent(r,"
+                    "ManagedComponentKind.ROOT,i,'component://wheel/smoke',"
+                    "'1.0.0',()),),(),ContentIdentity.parse_uri('sha256:'+'c'*64)); "
+                    "b,e=build_cyclonedx_bom(lifecycle=CycloneDxLifecycle.SOURCE,"
+                    "managed_graph=g); print(e.lifecycle.value)"
+                ),
+                cwd=root,
+            ).stdout.strip()
+            if sbom_profile != "pre-build":
+                raise RuntimeError(
+                    "installed wheel cannot validate CycloneDX 1.7 SBOMs"
+                )
+            replication_schema = run(
+                str(python),
+                "-c",
+                (
+                    "from literate_ai.self_hosting import "
+                    "SNAPSHOT_REPLICATION_REPORT_SCHEMA; "
+                    "print(SNAPSHOT_REPLICATION_REPORT_SCHEMA)"
+                ),
+                cwd=root,
+            ).stdout.strip()
+            if replication_schema != "literate-ai/snapshot-replication@1":
+                raise RuntimeError(
+                    "installed wheel lacks the snapshot-replication conformance runtime"
+                )
+            version_contract = run(
+                str(python),
+                "-c",
+                (
+                    "from literate_ai.contracts import (ComponentCoordinate, "
+                    "ComponentRevisionRef, ContentIdentity, SemanticVersion); "
+                    "ref=ComponentRevisionRef(ComponentCoordinate('wheel','smoke'), "
+                    "'1.2.3-rc.1', ContentIdentity.parse_uri('sha256:'+'a'*64)); "
+                    "assert ComponentRevisionRef.from_dict(ref.to_dict()) == ref; "
+                    "print(SemanticVersion.parse(ref.version))"
+                ),
+                cwd=root,
+            ).stdout.strip()
+            if version_contract != "1.2.3-rc.1":
+                raise RuntimeError("installed wheel lacks exact version contracts")
+            schema_catalog = json.loads(
+                run(
+                    str(python),
+                    "-c",
+                    (
+                        "import json; "
+                        "from literate_ai.schema_catalog import schema_path; "
+                        "print(schema_path('index.json').read_text(encoding='utf-8'))"
+                    ),
+                    cwd=root,
+                ).stdout
+            )
+            if schema_catalog.get("catalog_id") != "urn:literate-ai:schema-catalog:v1":
+                raise RuntimeError(
+                    "installed wheel lacks the public JSON Schema catalog"
+                )
+            schema_versions = json.loads(
+                run(
+                    str(python),
+                    "-c",
+                    (
+                        "import json; "
+                        "from literate_ai.schema_catalog import ("
+                        "verify_published_schemas, "
+                        "verify_schema_catalog); "
+                        "print(json.dumps({'v1': verify_schema_catalog('v1'), "
+                        "'v2': verify_schema_catalog('v2'), "
+                        "'published_v1': verify_published_schemas()}, sort_keys=True))"
+                    ),
                     cwd=root,
                 ).stdout
             )
             if (
-                retained_catalog_discovery.get("qualified") is not True
-                or retained_catalog_discovery.get("distribution")
-                != standard_binding["distribution"]
+                schema_versions["published_v1"]
+                != {
+                    "algorithm": "sha256",
+                    "file_count": 17,
+                    "release": "0.1.1",
+                    "source_commit": "465260cb450dc1c386e257f93ff0277a28f8666b",
+                    "source_tag": "v0.1.1",
+                }
+                or schema_versions["v2"].get("release") != declared_version
             ):
                 raise RuntimeError(
-                    "installed retained catalog fixture was not qualified"
+                    "installed wheel does not preserve both versioned schema catalogs"
                 )
-            retained_catalog_discovery["platform"] = sys.platform
-        repository_refresh = assert_installed_repository_refresh(litai, root)
-        # HTML update qualification advances parent.git. The independent project
-        # fixtures must keep their own immutable parent while that branch runs.
-        parent_source = _remotes_stripped_parent(
-            root / "parent.git", root / "project-parent.git", git_revision
-        )
-        html_check = fixtures.submit(
-            run,
-            str(python),
-            "-I",
-            str(repository / "scripts" / "installed_html_smoke.py"),
-            str(litai),
-            str(root / "golden-created"),
-            standard_binding["distribution"],
-            "--parent-repository",
-            str(root / "parent.git"),
-            cwd=root,
-        )
-        sbom_profile = run(
-            str(python),
-            "-c",
-            (
-                "from literate_ai.adapters.dependencies import build_cyclonedx_bom; "
-                "from literate_ai.contracts import (ContentIdentity, "
-                "CycloneDxLifecycle, CycloneDxManagedComponent, "
-                "CycloneDxManagedGraph, ManagedComponentKind, component_bom_ref); "
-                "i=ContentIdentity.parse_uri('sha256:'+'b'*64); "
-                "r=component_bom_ref(i); "
-                "g=CycloneDxManagedGraph(r,(CycloneDxManagedComponent(r,"
-                "ManagedComponentKind.ROOT,i,'component://wheel/smoke',"
-                "'1.0.0',()),),(),ContentIdentity.parse_uri('sha256:'+'c'*64)); "
-                "b,e=build_cyclonedx_bom(lifecycle=CycloneDxLifecycle.SOURCE,"
-                "managed_graph=g); print(e.lifecycle.value)"
-            ),
-            cwd=root,
-        ).stdout.strip()
-        if sbom_profile != "pre-build":
-            raise RuntimeError("installed wheel cannot validate CycloneDX 1.7 SBOMs")
-        replication_schema = run(
-            str(python),
-            "-c",
-            (
-                "from literate_ai.self_hosting import "
-                "SNAPSHOT_REPLICATION_REPORT_SCHEMA; "
-                "print(SNAPSHOT_REPLICATION_REPORT_SCHEMA)"
-            ),
-            cwd=root,
-        ).stdout.strip()
-        if replication_schema != "literate-ai/snapshot-replication@1":
-            raise RuntimeError(
-                "installed wheel lacks the snapshot-replication conformance runtime"
+            version_check = json.loads(
+                run(str(litai), "version", "check", "--no-project", cwd=root).stdout
             )
-        version_contract = run(
-            str(python),
-            "-c",
-            (
-                "from literate_ai.contracts import (ComponentCoordinate, "
-                "ComponentRevisionRef, ContentIdentity, SemanticVersion); "
-                "ref=ComponentRevisionRef(ComponentCoordinate('wheel','smoke'), "
-                "'1.2.3-rc.1', ContentIdentity.parse_uri('sha256:'+'a'*64)); "
-                "assert ComponentRevisionRef.from_dict(ref.to_dict()) == ref; "
-                "print(SemanticVersion.parse(ref.version))"
-            ),
-            cwd=root,
-        ).stdout.strip()
-        if version_contract != "1.2.3-rc.1":
-            raise RuntimeError("installed wheel lacks exact version contracts")
-        schema_catalog = json.loads(
-            run(
-                str(python),
-                "-c",
-                (
-                    "import json; "
-                    "from literate_ai.schema_catalog import schema_path; "
-                    "print(schema_path('index.json').read_text(encoding='utf-8'))"
-                ),
-                cwd=root,
-            ).stdout
-        )
-        if schema_catalog.get("catalog_id") != "urn:literate-ai:schema-catalog:v1":
-            raise RuntimeError("installed wheel lacks the public JSON Schema catalog")
-        schema_versions = json.loads(
-            run(
-                str(python),
-                "-c",
-                (
-                    "import json; "
-                    "from literate_ai.schema_catalog import (verify_published_schemas, "
-                    "verify_schema_catalog); "
-                    "print(json.dumps({'v1': verify_schema_catalog('v1'), "
-                    "'v2': verify_schema_catalog('v2'), "
-                    "'published_v1': verify_published_schemas()}, sort_keys=True))"
-                ),
-                cwd=root,
-            ).stdout
-        )
-        if (
-            schema_versions["published_v1"]
-            != {
-                "algorithm": "sha256",
-                "file_count": 17,
-                "release": "0.1.1",
-                "source_commit": "465260cb450dc1c386e257f93ff0277a28f8666b",
-                "source_tag": "v0.1.1",
+            if (
+                not version_check["ok"]
+                or not version_check["result"]["ok"]
+                or version_check["result"]["distribution"]["authority_version"]
+                != declared_version
+            ):
+                raise RuntimeError("installed CLI version check failed")
+            output = run(str(litai), "spec", "skills", cwd=root).stdout
+            payload = json.loads(output)
+            installed = {str(item["skill_id"]) for item in payload["result"]["skills"]}
+            if not REQUIRED_SOURCE_TO_SPECIFICATION_SKILLS.issubset(installed):
+                raise RuntimeError(
+                    "installed wheel lacks required source-to-specification skills: "
+                    f"required {sorted(REQUIRED_SOURCE_TO_SPECIFICATION_SKILLS)}, "
+                    f"got {sorted(installed)}"
+                )
+            return {
+                "runtime_environment": runtime_environment,
+                "installed_runtime_resources": installed_runtime_resources,
+                "installed_evidence_signatures": installed_evidence_signatures,
+                "project_command_imports": project_command_imports,
+                "installed_worker_cpu": installed_worker_cpu,
+                "windows_retained_context": windows_retained_context,
+                "version": version,
+                "sbom_profile": sbom_profile,
+                "replication_schema": replication_schema,
+                "version_contract": version_contract,
+                "schema_catalog": schema_catalog,
+                "schema_versions": schema_versions,
+                "version_check": version_check,
+                "installed": installed,
             }
-            or schema_versions["v2"].get("release") != declared_version
-        ):
-            raise RuntimeError(
-                "installed wheel does not preserve both versioned schema catalogs"
-            )
-        version_check = json.loads(
-            run(str(litai), "version", "check", "--no-project", cwd=root).stdout
-        )
-        if (
-            not version_check["ok"]
-            or not version_check["result"]["ok"]
-            or version_check["result"]["distribution"]["authority_version"]
-            != declared_version
-        ):
-            raise RuntimeError("installed CLI version check failed")
-        output = run(str(litai), "spec", "skills", cwd=root).stdout
-        payload = json.loads(output)
-        installed = {str(item["skill_id"]) for item in payload["result"]["skills"]}
-        if not REQUIRED_SOURCE_TO_SPECIFICATION_SKILLS.issubset(installed):
-            raise RuntimeError(
-                "installed wheel lacks required source-to-specification skills: "
-                f"required {sorted(REQUIRED_SOURCE_TO_SPECIFICATION_SKILLS)}, "
-                f"got {sorted(installed)}"
-            )
-        project = root / "initialized-project"
-        initialized = json.loads(
-            run(
-                str(litai),
-                "init",
-                str(project),
-                "--from",
-                parent_source,
-                cwd=root,
-            ).stdout
-        )
-        initialization = initialized.get("result", {})
-        if (
-            not initialized["ok"]
-            or initialization.get("schema") != "literate-ai/project-initialization@6"
-            or initialization.get("standard_binding") != "configured"
-            or not isinstance(initialization.get("initial_lock"), dict)
-            or not (project / "litai/SKILL.md").is_file()
-        ):
-            raise RuntimeError("installed wheel cannot initialize agent onboarding")
-        initialization_origin = json.loads(
-            (project / "litai/.literate/initialization-origin.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        if (
-            initialization_origin.get("repository_url") != repository_url
-            or initialization_origin.get("git_revision") != git_revision
-        ):
-            raise RuntimeError("installed wheel lost its exact Git build origin")
-        manifest = json.loads(
-            (project / "litai/literate.project.json").read_text(encoding="utf-8")
-        )
-        host_flavor = _host_flavor(sys.platform)
-        host_selector = f"+flavor://literate-ai/os-{host_flavor}"
-        expected_default_selectors = [
-            "+flavor://literate-ai/lang-python",
-            "+flavor://literate-ai/build-make",
-            "+flavor://literate-ai/package-pip",
-            host_selector,
-        ]
-        selected_directories = (
-            "lang-python",
-            "build-make",
-            "package-pip",
-            f"os-{host_flavor}",
-        )
-        starter_assets = (
-            "CHANGELOG.md",
-            "litai/literate.release.json",
-            "litai/docs/roadmap/active-work.md",
-            "litai/docs/user/test-matrix.md",
-            "litai/literate.test.example.json",
-            "litai/literate.workers.example.json",
-            "litai/samples/hello-component/component.md",
-            "litai/samples/hello-component/component.lock.json",
-            "litai/skills/specification-to-source/portable-application/SKILL.md",
-            "litai/skills/specification-to-source/python-portable-application/SKILL.md",
-            "litai/skills/specification-to-source/python-repository-layout/SKILL.md",
-            "litai/skills/specification-to-source/repository-layout/SKILL.md",
-            "litai/skills/specification-to-source/make-build-system/SKILL.md",
-            "litai/skills/agent/record-user-directed-work/SKILL.md",
-            "litai/skills/agent/release-project/SKILL.md",
-            "litai/flavors/build-make/standard-command-profile.json",
-            *(f"litai/flavors/{item}/flavor.md" for item in selected_directories),
-            *(
-                f"litai/flavors/{item}/openspec/spec.md"
-                for item in selected_directories
-            ),
-        )
-        if manifest.get(
-            "default_flavor_selectors"
-        ) != expected_default_selectors or not all(
-            (project / relative).is_file() for relative in starter_assets
-        ):
-            raise RuntimeError(
-                "installed wheel lacks its complete portable starter authority"
-            )
-        scoped = root / "scoped-shape"
-        scoped_init = json.loads(
-            run(
-                str(litai),
-                "init",
-                str(scoped),
-                "--empty",
-                "--from",
-                parent_source,
-                "--flavor",
-                "python",
-                "--flavor",
-                "macos",
-                cwd=root,
-            ).stdout
-        )
-        if not scoped_init.get("ok"):
-            raise RuntimeError(
-                "installed wheel cannot initialize an explicit Flavor shape"
-            )
-        if (
-            not (scoped / "litai" / "flavors" / "lang-python" / "flavor.md").is_file()
-            or not (scoped / "litai" / "flavors" / "os-macos" / "flavor.md").is_file()
-        ):
-            raise RuntimeError(
-                "explicit python+macos init omitted a declared Flavor directory"
-            )
-        scoped_manifest = json.loads(
-            (scoped / "litai/literate.project.json").read_text(encoding="utf-8")
-        )
-        if scoped_manifest.get("default_flavor_selectors") != [
-            "+flavor://literate-ai/lang-python",
-            "+flavor://literate-ai/os-macos",
-            "+flavor://literate-ai/build-make",
-            "+flavor://literate-ai/package-pip",
-        ]:
-            raise RuntimeError(
-                "explicit python+macos init selected an unexpected Flavor shape"
-            )
-        lifecycle_driver = manifest.get("lifecycle_driver")
-        receipt_policy = manifest.get("test_receipt_policy")
-        if (
-            not isinstance(lifecycle_driver, dict)
-            or lifecycle_driver.get("binding") != "standard"
-            or lifecycle_driver.get("framework_distribution_identity", {}).get("digest")
-            != standard_binding["distribution"].removeprefix("sha256:")
-            or lifecycle_driver.get("policy_identity", {}).get("digest")
-            != standard_binding["policy"].removeprefix("sha256:")
-            or not isinstance(receipt_policy, dict)
-        ):
-            raise RuntimeError("initialized project lacks its exact Standard binding")
-        standard_project_version_check = assert_standard_project_version_check(
-            litai, project
-        )
-        installed_agent_bootstrap = assert_installed_agent_bootstrap(
-            python, litai, project
-        )
-        source_intelligence = manifest.get("source_intelligence")
-        if source_intelligence != {
-            "schema": ("urn:literate-ai:schema:v1:project-source-intelligence-policy"),
-            "provider_id": "none",
-            "command": None,
-            "minimum_version": None,
-            "artifact_path": None,
-            "stages": {
-                "project-maintenance": "off",
-                "source-generation": "off",
-                "cache-consumption": "off",
-                "source-to-specification": "off",
-                "repository-source-admission": "off",
-                "structural-review": "off",
-            },
-            "artifact_publication": "metadata-only",
-        }:
-            raise RuntimeError(
-                "installed wheel does not default source intelligence to none"
-            )
-        validated = json.loads(
-            run(str(litai), "project", "validate", str(project), cwd=root).stdout
-        )
-        if not validated["ok"] or validated["result"]["profile"] != "canonical":
-            raise RuntimeError("installed wheel cannot validate its project template")
-        graph_exports = assert_installed_graph_exports(
-            litai,
-            project,
-            expected_graph=validated["result"]["authority_graph"],
-        )
-        lifecycle_codegraph_evidence = (
-            assert_lifecycle_does_not_require_project_codegraph(
-                worker_litai or litai, project
-            )
-        )
-        update = json.loads(run(str(litai), "update", str(project), cwd=root).stdout)
-        update_result = update.get("result", {})
-        framework_update = update_result.get("framework", {})
-        lineage_update = update_result.get("repository_lineage", {})
-        upstream_origin = framework_update.get("upstream_origin", {})
-        if (
-            not update.get("ok")
-            or update_result.get("schema") != "literate-ai/composite-project-update@1"
-            or lineage_update.get("schema")
-            != "urn:literate-ai:schema:v1:repository-lineage-update-plan"
-            or upstream_origin.get("repository_url") != repository_url
-            or upstream_origin.get("git_revision") != git_revision
-        ):
-            raise RuntimeError(
-                "installed wheel cannot plan against its exact initialization origin: "
-                f"{update_result!r}"
-            )
-        reparent = json.loads(
-            run(
-                str(litai),
-                "reparent",
-                parent_source,
-                "--project",
-                str(project),
-                cwd=root,
-            ).stdout
-        )
-        if not reparent.get("ok") or reparent.get("result", {}).get("changed"):
-            raise RuntimeError(
-                "installed wheel cannot plan an identical repository parent as a no-op"
-            )
-        after_plans = json.loads(
-            run(
-                str(litai),
-                "graph",
-                "--project",
-                str(project),
-                "--format",
-                "json",
-                cwd=root,
-            ).stdout
-        )
-        if (
-            after_plans.get("result", {}).get("graph")
-            != validated["result"]["authority_graph"]
-        ):
-            raise RuntimeError(
-                "update or reparent planning changed effective project authority"
-            )
-        resolved_flavors = {item["id"] for item in validated["result"]["flavors"]}
-        resolved_skills = {
-            item["skill_id"]
-            for item in validated["result"]["specification_to_source_skills"]
-        }
-        resolved_components = {
-            item["coordinate"] for item in validated["result"]["components"]
-        }
-        selected_flavors = {"lang-python", "build-make", f"os-{host_flavor}"}
-        if (
-            not selected_flavors.issubset(resolved_flavors)
-            or not resolved_skills
-            or "component://samples/hello-component" not in resolved_components
-        ):
-            raise RuntimeError(
-                "installed wheel cannot resolve its starter authority: "
-                f"selected flavors {sorted(selected_flavors)!r}, "
-                f"resolved flavors {sorted(resolved_flavors)!r}, "
-                f"skills {sorted(resolved_skills)!r}, "
-                f"components {sorted(resolved_components)!r}"
-            )
-        locked = json.loads(
-            run(
-                str(litai),
-                "lock",
-                "samples/hello-component",
-                "--check",
-                cwd=project,
-            ).stdout
-        )
-        if not locked["ok"] or not locked["result"]["current"]:
-            raise RuntimeError("installed starter lock is not current")
 
-        add_selected_flavor_packaging_provider(project)
-        provider_lock = json.loads(
+        def run_golden_and_html_group() -> tuple[dict[str, object], dict[str, object]]:
+            operator_golden_paths = assert_installed_operator_golden_paths(
+                litai, root, parent_source=html_parent_source, python=python
+            )
+            html_observability = json.loads(
+                run(
+                    str(python),
+                    "-I",
+                    str(repository / "scripts" / "installed_html_smoke.py"),
+                    str(litai),
+                    str(root / "golden-created"),
+                    standard_binding["distribution"],
+                    "--parent-repository",
+                    str(root / "parent.git"),
+                    cwd=root,
+                ).stdout
+            )
+            return operator_golden_paths, html_observability
+
+        def run_admission_cache_catalog_group() -> dict[str, object]:
+            source_admission_lifecycle = json.loads(
+                run(
+                    str(python),
+                    str(repository / "scripts" / "installed_source_admission_smoke.py"),
+                    str(root / "source-admission-lifecycle"),
+                    standard_binding["distribution"],
+                    cwd=root,
+                ).stdout
+            )
+            # The public retained fixture builds with GNU Make on every host,
+            # including native Windows. A host without Make reports the gap
+            # explicitly; a required cell (hosted Windows CI) refuses instead.
+            cache_continuation = cache_continuation_gap(
+                required=arguments.require_cache_continuation
+            )
+            if cache_continuation is None:
+                cache_continuation = json.loads(
+                    run(
+                        str(python),
+                        "-I",
+                        str(
+                            repository
+                            / "scripts"
+                            / "installed_cache_continuation_smoke.py"
+                        ),
+                        str(root / "cache-continuation"),
+                        standard_binding["distribution"],
+                        cwd=root,
+                    ).stdout
+                )
+                cache_continuation.update(qualified=True, platform=sys.platform)
+            retained_catalog_discovery: dict[str, object] = {
+                "qualified": False,
+                "platform": sys.platform,
+                "reason": "public retained catalog fixture requires POSIX Make",
+            }
+            if os.name == "posix":
+                retained_catalog_discovery = json.loads(
+                    run(
+                        str(python),
+                        "-I",
+                        str(
+                            repository
+                            / "scripts"
+                            / "installed_retained_catalog_smoke.py"
+                        ),
+                        str(root / "retained-catalog-discovery"),
+                        standard_binding["distribution"],
+                        project_parent_source,
+                        cwd=root,
+                    ).stdout
+                )
+                if (
+                    retained_catalog_discovery.get("qualified") is not True
+                    or retained_catalog_discovery.get("distribution")
+                    != standard_binding["distribution"]
+                ):
+                    raise RuntimeError(
+                        "installed retained catalog fixture was not qualified"
+                    )
+                retained_catalog_discovery["platform"] = sys.platform
+            return {
+                "source_admission_lifecycle": source_admission_lifecycle,
+                "cache_continuation": cache_continuation,
+                "retained_catalog_discovery": retained_catalog_discovery,
+            }
+
+        def run_refresh_tree_migration_parallel_group() -> dict[str, object]:
+            parallel_checkpoint = assert_installed_parallel_checkpoint(python, root)
+            repository_refresh = assert_installed_repository_refresh(litai, root)
+            tree_html = json.loads(
+                run(
+                    str(python),
+                    "-I",
+                    "-B",
+                    str(repository / "tests/support/installed_tree_html_journey.py"),
+                    str(root / "tree-html-journey"),
+                    standard_binding["distribution"],
+                    project_parent_source,
+                    cwd=root,
+                ).stdout
+            )
+            identity_migration = json.loads(
+                run(
+                    str(python),
+                    "-I",
+                    "-B",
+                    str(
+                        repository
+                        / "tests/support/installed_identity_migration_journey.py"
+                    ),
+                    str(root / "identity-migration"),
+                    standard_binding["distribution"],
+                    project_parent_source,
+                    cwd=root,
+                ).stdout
+            )
+            if (
+                identity_migration.get("qualified") is not True
+                or identity_migration.get("framework_distribution")
+                != standard_binding["distribution"]
+                or identity_migration.get("renames") != 2
+                or identity_migration.get("synthetic_framework_observers") is not False
+            ):
+                raise RuntimeError(
+                    "installed project identity migration did not qualify"
+                )
+            return {
+                "parallel_checkpoint": parallel_checkpoint,
+                "repository_refresh": repository_refresh,
+                "tree_html": tree_html,
+                "identity_migration": identity_migration,
+            }
+
+        def run_starter_project_group() -> dict[str, object]:
+            project = root / "initialized-project"
+            initialized = json.loads(
+                run(
+                    str(litai),
+                    "init",
+                    str(project),
+                    "--from",
+                    project_parent_source,
+                    cwd=root,
+                ).stdout
+            )
+            initialization = initialized.get("result", {})
+            if (
+                not initialized["ok"]
+                or initialization.get("schema")
+                != "literate-ai/project-initialization@6"
+                or initialization.get("standard_binding") != "configured"
+                or not isinstance(initialization.get("initial_lock"), dict)
+                or not (project / "litai/SKILL.md").is_file()
+            ):
+                raise RuntimeError("installed wheel cannot initialize agent onboarding")
+            initialization_origin = json.loads(
+                (project / "litai/.literate/initialization-origin.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            if (
+                initialization_origin.get("repository_url") != repository_url
+                or initialization_origin.get("git_revision") != git_revision
+            ):
+                raise RuntimeError("installed wheel lost its exact Git build origin")
+            manifest = json.loads(
+                (project / "litai/literate.project.json").read_text(encoding="utf-8")
+            )
+            host_selector = f"+flavor://literate-ai/os-{host_flavor}"
+            expected_default_selectors = [
+                "+flavor://literate-ai/lang-python",
+                "+flavor://literate-ai/build-make",
+                "+flavor://literate-ai/package-pip",
+                host_selector,
+            ]
+            selected_directories = (
+                "lang-python",
+                "build-make",
+                "package-pip",
+                f"os-{host_flavor}",
+            )
+            starter_assets = (
+                "CHANGELOG.md",
+                "litai/literate.release.json",
+                "litai/docs/roadmap/active-work.md",
+                "litai/docs/user/test-matrix.md",
+                "litai/literate.test.example.json",
+                "litai/literate.workers.example.json",
+                "litai/samples/hello-component/component.md",
+                "litai/samples/hello-component/component.lock.json",
+                "litai/skills/specification-to-source/portable-application/SKILL.md",
+                "litai/skills/specification-to-source/python-portable-application/SKILL.md",
+                "litai/skills/specification-to-source/python-repository-layout/SKILL.md",
+                "litai/skills/specification-to-source/repository-layout/SKILL.md",
+                "litai/skills/specification-to-source/make-build-system/SKILL.md",
+                "litai/skills/agent/record-user-directed-work/SKILL.md",
+                "litai/skills/agent/release-project/SKILL.md",
+                "litai/flavors/build-make/standard-command-profile.json",
+                *(f"litai/flavors/{item}/flavor.md" for item in selected_directories),
+                *(
+                    f"litai/flavors/{item}/openspec/spec.md"
+                    for item in selected_directories
+                ),
+            )
+            if manifest.get(
+                "default_flavor_selectors"
+            ) != expected_default_selectors or not all(
+                (project / relative).is_file() for relative in starter_assets
+            ):
+                raise RuntimeError(
+                    "installed wheel lacks its complete portable starter authority"
+                )
+            scoped = root / "scoped-shape"
+            scoped_init = json.loads(
+                run(
+                    str(litai),
+                    "init",
+                    str(scoped),
+                    "--empty",
+                    "--from",
+                    project_parent_source,
+                    "--flavor",
+                    "python",
+                    "--flavor",
+                    "macos",
+                    cwd=root,
+                ).stdout
+            )
+            if not scoped_init.get("ok"):
+                raise RuntimeError(
+                    "installed wheel cannot initialize an explicit Flavor shape"
+                )
+            if (
+                not (
+                    scoped / "litai" / "flavors" / "lang-python" / "flavor.md"
+                ).is_file()
+                or not (
+                    scoped / "litai" / "flavors" / "os-macos" / "flavor.md"
+                ).is_file()
+            ):
+                raise RuntimeError(
+                    "explicit python+macos init omitted a declared Flavor directory"
+                )
+            scoped_manifest = json.loads(
+                (scoped / "litai/literate.project.json").read_text(encoding="utf-8")
+            )
+            if scoped_manifest.get("default_flavor_selectors") != [
+                "+flavor://literate-ai/lang-python",
+                "+flavor://literate-ai/os-macos",
+                "+flavor://literate-ai/build-make",
+                "+flavor://literate-ai/package-pip",
+            ]:
+                raise RuntimeError(
+                    "explicit python+macos init selected an unexpected Flavor shape"
+                )
+            lifecycle_driver = manifest.get("lifecycle_driver")
+            receipt_policy = manifest.get("test_receipt_policy")
+            if (
+                not isinstance(lifecycle_driver, dict)
+                or lifecycle_driver.get("binding") != "standard"
+                or lifecycle_driver.get("framework_distribution_identity", {}).get(
+                    "digest"
+                )
+                != standard_binding["distribution"].removeprefix("sha256:")
+                or lifecycle_driver.get("policy_identity", {}).get("digest")
+                != standard_binding["policy"].removeprefix("sha256:")
+                or not isinstance(receipt_policy, dict)
+            ):
+                raise RuntimeError(
+                    "initialized project lacks its exact Standard binding"
+                )
+            standard_project_version_check = assert_standard_project_version_check(
+                litai, project
+            )
+            installed_agent_bootstrap = assert_installed_agent_bootstrap(
+                python, litai, project
+            )
+            source_intelligence = manifest.get("source_intelligence")
+            if source_intelligence != {
+                "schema": (
+                    "urn:literate-ai:schema:v1:project-source-intelligence-policy"
+                ),
+                "provider_id": "none",
+                "command": None,
+                "minimum_version": None,
+                "artifact_path": None,
+                "stages": {
+                    "project-maintenance": "off",
+                    "source-generation": "off",
+                    "cache-consumption": "off",
+                    "source-to-specification": "off",
+                    "repository-source-admission": "off",
+                    "structural-review": "off",
+                },
+                "artifact_publication": "metadata-only",
+            }:
+                raise RuntimeError(
+                    "installed wheel does not default source intelligence to none"
+                )
+            validated = json.loads(
+                run(str(litai), "project", "validate", str(project), cwd=root).stdout
+            )
+            if not validated["ok"] or validated["result"]["profile"] != "canonical":
+                raise RuntimeError(
+                    "installed wheel cannot validate its project template"
+                )
+            graph_exports = assert_installed_graph_exports(
+                litai,
+                project,
+                expected_graph=validated["result"]["authority_graph"],
+            )
+            update = json.loads(
+                run(str(litai), "update", str(project), cwd=root).stdout
+            )
+            update_result = update.get("result", {})
+            framework_update = update_result.get("framework", {})
+            lineage_update = update_result.get("repository_lineage", {})
+            upstream_origin = framework_update.get("upstream_origin", {})
+            if (
+                not update.get("ok")
+                or update_result.get("schema")
+                != "literate-ai/composite-project-update@1"
+                or lineage_update.get("schema")
+                != "urn:literate-ai:schema:v1:repository-lineage-update-plan"
+                or upstream_origin.get("repository_url") != repository_url
+                or upstream_origin.get("git_revision") != git_revision
+            ):
+                raise RuntimeError(
+                    "installed wheel cannot plan against its exact initialization "
+                    f"origin: {update_result!r}"
+                )
+            reparent = json.loads(
+                run(
+                    str(litai),
+                    "reparent",
+                    project_parent_source,
+                    "--project",
+                    str(project),
+                    cwd=root,
+                ).stdout
+            )
+            if not reparent.get("ok") or reparent.get("result", {}).get("changed"):
+                raise RuntimeError(
+                    "installed wheel cannot plan an identical repository parent "
+                    "as a no-op"
+                )
+            after_plans = json.loads(
+                run(
+                    str(litai),
+                    "graph",
+                    "--project",
+                    str(project),
+                    "--format",
+                    "json",
+                    cwd=root,
+                ).stdout
+            )
+            if (
+                after_plans.get("result", {}).get("graph")
+                != validated["result"]["authority_graph"]
+            ):
+                raise RuntimeError(
+                    "update or reparent planning changed effective project authority"
+                )
+            resolved_flavors = {item["id"] for item in validated["result"]["flavors"]}
+            resolved_skills = {
+                item["skill_id"]
+                for item in validated["result"]["specification_to_source_skills"]
+            }
+            resolved_components = {
+                item["coordinate"] for item in validated["result"]["components"]
+            }
+            selected_flavors = {"lang-python", "build-make", f"os-{host_flavor}"}
+            if (
+                not selected_flavors.issubset(resolved_flavors)
+                or not resolved_skills
+                or "component://samples/hello-component" not in resolved_components
+            ):
+                raise RuntimeError(
+                    "installed wheel cannot resolve its starter authority: "
+                    f"selected flavors {sorted(selected_flavors)!r}, "
+                    f"resolved flavors {sorted(resolved_flavors)!r}, "
+                    f"skills {sorted(resolved_skills)!r}, "
+                    f"components {sorted(resolved_components)!r}"
+                )
+            locked = json.loads(
+                run(
+                    str(litai),
+                    "lock",
+                    "samples/hello-component",
+                    "--check",
+                    cwd=project,
+                ).stdout
+            )
+            if not locked["ok"] or not locked["result"]["current"]:
+                raise RuntimeError("installed starter lock is not current")
+
+            add_selected_flavor_packaging_provider(project)
+            provider_lock = json.loads(
+                run(
+                    str(litai),
+                    "lock",
+                    "components/wheel-package-publisher",
+                    cwd=project,
+                ).stdout
+            )
+            selected_lock = json.loads(
+                run(str(litai), "lock", "samples/hello-component", cwd=project).stdout
+            )
+            if not provider_lock.get("ok") or not selected_lock.get("ok"):
+                raise RuntimeError(
+                    "installed wheel cannot lock a selected-Flavor packaging provider"
+                )
             run(
-                str(litai),
-                "lock",
-                "components/wheel-package-publisher",
-                cwd=project,
-            ).stdout
-        )
-        selected_lock = json.loads(
-            run(str(litai), "lock", "samples/hello-component", cwd=project).stdout
-        )
-        if not provider_lock.get("ok") or not selected_lock.get("ok"):
-            raise RuntimeError(
-                "installed wheel cannot lock a selected-Flavor packaging provider"
-            )
-        run(
-            str(python),
-            "-c",
-            (
-                "import sys; "
-                "from pathlib import Path; "
-                "from literate_ai.adapters.project_initialization import "
-                "record_project_authority_review; "
-                "record_project_authority_review(Path(sys.argv[1]))"
-            ),
-            str(project),
-            cwd=root,
-        )
-        selected_validation = json.loads(
-            run(str(litai), "project", "validate", str(project), cwd=root).stdout
-        )
-        if (
-            not selected_validation.get("ok")
-            or selected_validation.get("result", {}).get("profile") != "canonical"
-        ):
-            raise RuntimeError(
-                "installed wheel cannot validate the selected-Flavor provider project"
-            )
-        starter_lock = json.loads(
-            (
-                project
-                / "litai"
-                / "samples"
-                / "hello-component"
-                / "component.lock.json"
-            ).read_text(encoding="utf-8")
-        )
-        root_node = next(
-            (
-                node
-                for node in starter_lock["nodes"]
-                if node["revision"]["coordinate"]["name"] == "hello-component"
-            ),
-            None,
-        )
-        provider_node = next(
-            (
-                node
-                for node in starter_lock["nodes"]
-                if node["revision"]["coordinate"]["name"] == "wheel-package-publisher"
-            ),
-            None,
-        )
-        flavor_requirement = (
-            None
-            if root_node is None
-            else next(
+                str(python),
+                "-c",
                 (
-                    item
-                    for item in root_node["revision"].get("flavor_requirements", [])
-                    if item["requirement"]["requirement_id"]
-                    == "publish-wheel-smoke-package"
+                    "import sys; "
+                    "from pathlib import Path; "
+                    "from literate_ai.adapters.project_initialization import "
+                    "record_project_authority_review; "
+                    "record_project_authority_review(Path(sys.argv[1]))"
+                ),
+                str(project),
+                cwd=root,
+            )
+            selected_validation = json.loads(
+                run(str(litai), "project", "validate", str(project), cwd=root).stdout
+            )
+            if (
+                not selected_validation.get("ok")
+                or selected_validation.get("result", {}).get("profile") != "canonical"
+            ):
+                raise RuntimeError(
+                    "installed wheel cannot validate the selected-Flavor provider "
+                    "project"
+                )
+            starter_lock = json.loads(
+                (
+                    project
+                    / "litai"
+                    / "samples"
+                    / "hello-component"
+                    / "component.lock.json"
+                ).read_text(encoding="utf-8")
+            )
+            root_node = next(
+                (
+                    node
+                    for node in starter_lock["nodes"]
+                    if node["revision"]["coordinate"]["name"] == "hello-component"
                 ),
                 None,
             )
-        )
-        packaging_edge = next(
-            (
-                edge
-                for edge in starter_lock["edges"]
-                if edge["requirement_id"] == "publish-wheel-smoke-package"
-            ),
-            None,
-        )
-        flavor_name = (
-            None
-            if flavor_requirement is None
-            else flavor_requirement["flavor_revision"]["definition"]["coordinate"][
-                "name"
-            ]
-        )
-        if (
-            root_node is None
-            or provider_node is None
-            or flavor_requirement is None
-            or flavor_name != "lang-python"
-            or packaging_edge is None
-            or packaging_edge["kind"] != "packaging"
-            or packaging_edge["consumer_revision"] != starter_lock["root_revision"]
-            or packaging_edge["provider_revision"] == starter_lock["root_revision"]
-        ):
-            raise RuntimeError(
-                "installed wheel did not preserve the exact selected-Flavor "
-                "packaging requirement and edge: "
-                f"root_present={root_node is not None}, "
-                f"provider_present={provider_node is not None}, "
-                f"flavor={flavor_name!r}, edge={packaging_edge!r}, "
-                f"root_revision={starter_lock['root_revision']!r}"
-            )
-        starter_lock_flavors = [
-            selected["value"]
-            for slot in root_node["target_flavor_selection"]["slots"]
-            for selected in slot["selected"]
-        ]
-        expected_lock_flavors = [
-            "make",
-            "python",
-            host_flavor,
-            "pip",
-        ]
-        if starter_lock_flavors != expected_lock_flavors:
-            raise RuntimeError(
-                "installed starter lock does not select the complete default build, "
-                "language, host, and package Flavors"
-            )
-        planned = json.loads(
-            run(str(litai), "plan", "samples/hello-component", cwd=project).stdout
-        )
-        if (
-            not planned["ok"]
-            or not planned["result"]["standard_component_execution"]["generation_plans"]
-        ):
-            raise RuntimeError("installed starter Component cannot be planned")
-        # Require HTML success before retaining any qualified HTML or wheel.
-        # Future.result preserves a child failure when other fixtures pass.
-        html_observability = json.loads(html_check.result().stdout)
-        # Reuse this actual installed wheel/prefix for the additive tree path;
-        # no synthetic framework observer or second wheel build qualifies it.
-        tree_html = json.loads(
-            run(
-                str(python),
-                "-I",
-                "-B",
-                str(repository / "tests/support/installed_tree_html_journey.py"),
-                str(root / "tree-html-journey"),
-                standard_binding["distribution"],
-                parent_source,
-                cwd=root,
-            ).stdout
-        )
-        identity_migration = json.loads(
-            run(
-                str(python),
-                "-I",
-                "-B",
-                str(
-                    repository / "tests/support/installed_identity_migration_journey.py"
+            provider_node = next(
+                (
+                    node
+                    for node in starter_lock["nodes"]
+                    if node["revision"]["coordinate"]["name"]
+                    == "wheel-package-publisher"
                 ),
-                str(root / "identity-migration"),
-                standard_binding["distribution"],
-                parent_source,
-                cwd=root,
-            ).stdout
-        )
-        if (
-            identity_migration.get("qualified") is not True
-            or identity_migration.get("framework_distribution")
-            != standard_binding["distribution"]
-            or identity_migration.get("renames") != 2
-            or identity_migration.get("synthetic_framework_observers") is not False
-        ):
-            raise RuntimeError("installed project identity migration did not qualify")
-        rust_harness = json.loads(
+                None,
+            )
+            flavor_requirement = (
+                None
+                if root_node is None
+                else next(
+                    (
+                        item
+                        for item in root_node["revision"].get("flavor_requirements", [])
+                        if item["requirement"]["requirement_id"]
+                        == "publish-wheel-smoke-package"
+                    ),
+                    None,
+                )
+            )
+            packaging_edge = next(
+                (
+                    edge
+                    for edge in starter_lock["edges"]
+                    if edge["requirement_id"] == "publish-wheel-smoke-package"
+                ),
+                None,
+            )
+            flavor_name = (
+                None
+                if flavor_requirement is None
+                else flavor_requirement["flavor_revision"]["definition"]["coordinate"][
+                    "name"
+                ]
+            )
+            if (
+                root_node is None
+                or provider_node is None
+                or flavor_requirement is None
+                or flavor_name != "lang-python"
+                or packaging_edge is None
+                or packaging_edge["kind"] != "packaging"
+                or packaging_edge["consumer_revision"] != starter_lock["root_revision"]
+                or packaging_edge["provider_revision"] == starter_lock["root_revision"]
+            ):
+                raise RuntimeError(
+                    "installed wheel did not preserve the exact selected-Flavor "
+                    "packaging requirement and edge: "
+                    f"root_present={root_node is not None}, "
+                    f"provider_present={provider_node is not None}, "
+                    f"flavor={flavor_name!r}, edge={packaging_edge!r}, "
+                    f"root_revision={starter_lock['root_revision']!r}"
+                )
+            starter_lock_flavors = [
+                selected["value"]
+                for slot in root_node["target_flavor_selection"]["slots"]
+                for selected in slot["selected"]
+            ]
+            expected_lock_flavors = [
+                "make",
+                "python",
+                host_flavor,
+                "pip",
+            ]
+            if starter_lock_flavors != expected_lock_flavors:
+                raise RuntimeError(
+                    "installed starter lock does not select the complete default "
+                    "build, language, host, and package Flavors"
+                )
+            planned = json.loads(
+                run(str(litai), "plan", "samples/hello-component", cwd=project).stdout
+            )
+            if (
+                not planned["ok"]
+                or not planned["result"]["standard_component_execution"][
+                    "generation_plans"
+                ]
+            ):
+                raise RuntimeError("installed starter Component cannot be planned")
+            return {
+                "project": project,
+                "manifest": manifest,
+                "validated": validated,
+                "graph_exports": graph_exports,
+                "upstream_origin": upstream_origin,
+                "lifecycle_driver": lifecycle_driver,
+                "source_intelligence": source_intelligence,
+                "standard_project_version_check": standard_project_version_check,
+                "installed_agent_bootstrap": installed_agent_bootstrap,
+                "locked": locked,
+                "starter_lock_flavors": starter_lock_flavors,
+                "packaging_edge": packaging_edge,
+                "planned": planned,
+            }
+
+        def run_reproducibility_and_second_install() -> str:
+            second_environment = root / "environment-two"
+            _create_environment(second_environment)
+            second_scripts = second_environment / (
+                "Scripts" if sys.platform == "win32" else "bin"
+            )
+            second_python = second_scripts / (
+                "python.exe" if sys.platform == "win32" else "python"
+            )
             run(
-                str(python),
-                "-I",
-                "-B",
-                str(repository / "tests/support/installed_rust_harness_journey.py"),
-                str(root / "rust library journey"),
-                standard_binding["distribution"],
+                str(second_python),
+                "-m",
+                "pip",
+                "install",
+                *dependency_install_arguments,
+                str(wheel_files[0]),
                 cwd=root,
-            ).stdout
+            )
+            second_standard_binding = json.loads(
+                run(str(second_python), "-c", STANDARD_BINDING_PROBE, cwd=root).stdout
+            )
+            if second_standard_binding != standard_binding:
+                raise RuntimeError(
+                    "Standard distribution or policy identity changed between "
+                    "clean installs"
+                )
+            repeated_source = root / "source-repeated"
+            project_clean_source(repository, repeated_source)
+            repeated_wheels = root / "wheels-repeated"
+            repeated_wheels.mkdir()
+            run(
+                sys.executable,
+                "-m",
+                "pip",
+                "wheel",
+                "--no-deps",
+                "--wheel-dir",
+                str(repeated_wheels),
+                str(repeated_source),
+                cwd=root,
+                env=build_environment,
+            )
+            repeated_wheel_files = tuple(repeated_wheels.glob("literate_ai-*.whl"))
+            if len(repeated_wheel_files) != 1:
+                raise RuntimeError(
+                    "repeated wheel build did not produce exactly one distribution"
+                )
+            repeated_environment = root / "environment-repeated-build"
+            _create_environment(repeated_environment)
+            repeated_scripts = repeated_environment / (
+                "Scripts" if sys.platform == "win32" else "bin"
+            )
+            repeated_python = repeated_scripts / (
+                "python.exe" if sys.platform == "win32" else "python"
+            )
+            run(
+                str(repeated_python),
+                "-m",
+                "pip",
+                "install",
+                *dependency_install_arguments,
+                str(repeated_wheel_files[0]),
+                cwd=root,
+            )
+            repeated_standard_binding = json.loads(
+                run(str(repeated_python), "-c", STANDARD_BINDING_PROBE, cwd=root).stdout
+            )
+            if repeated_standard_binding != standard_binding:
+                raise RuntimeError(
+                    "Standard distribution or policy identity changed between clean "
+                    "builds of the same exact revision and origin"
+                )
+            return _verify_standard_binding_and_tamper(
+                second_python, standard_binding, root=root
+            )
+
+        def run_rust_harness_group() -> dict[str, object]:
+            rust_harness = json.loads(
+                run(
+                    str(python),
+                    "-I",
+                    "-B",
+                    str(repository / "tests/support/installed_rust_harness_journey.py"),
+                    str(root / "rust library journey"),
+                    standard_binding["distribution"],
+                    cwd=root,
+                ).stdout
+            )
+            if (
+                type(rust_harness) is not dict
+                or type(rust_harness.get("qualified")) is not bool
+            ):
+                raise RuntimeError("closed installed Rust qualification cell required")
+            if rust_harness["qualified"] and (
+                rust_harness.get("framework_distribution")
+                != standard_binding["distribution"]
+                or rust_harness.get("receipt_committed") is not True
+                or rust_harness.get("synthetic_framework_observers") is not False
+            ):
+                raise RuntimeError(
+                    "actual installed Rust framework and receipt required"
+                )
+            return rust_harness
+
+        with ThreadPoolExecutor(
+            max_workers=int(plan["max_workers"]), thread_name_prefix="wheel-smoke"
+        ) as pool:
+            golden_html_future = pool.submit(run_golden_and_html_group)
+            starter_future = pool.submit(run_starter_project_group)
+            admission_future = pool.submit(run_admission_cache_catalog_group)
+            refresh_tree_future = pool.submit(run_refresh_tree_migration_parallel_group)
+            probes_future = pool.submit(run_fast_probes)
+
+            worker_future = (
+                pool.submit(
+                    bootstrap_real_worker_runtime,
+                    root,
+                    wheel_files[0],
+                    standard_binding["distribution"],
+                    wheel_directory=worker_wheel_directory,
+                )
+                if plan["worker_runtime_bootstrap"]
+                else None
+            )
+            uv_worker_future = (
+                pool.submit(
+                    bootstrap_uv_tool_worker_runtime,
+                    root,
+                    wheel_files[0],
+                    standard_binding["distribution"],
+                    wheel_directory=worker_wheel_directory,
+                )
+                if plan["uv_tool_worker_bootstrap"]
+                else None
+            )
+            repro_future = (
+                pool.submit(run_reproducibility_and_second_install)
+                if plan["repeated_wheel_build"]
+                else None
+            )
+            rust_future = (
+                pool.submit(run_rust_harness_group) if plan["rust_harness"] else None
+            )
+
+            probes = probes_future.result()
+            operator_golden_paths, html_observability = golden_html_future.result()
+            starter = starter_future.result()
+            admission = admission_future.result()
+            refresh_tree = refresh_tree_future.result()
+            worker_litai, worker_runtime = (
+                worker_future.result() if worker_future is not None else (None, None)
+            )
+            uv_tool_worker_runtime = (
+                uv_worker_future.result() if uv_worker_future is not None else None
+            )
+            tamper_code = repro_future.result() if repro_future is not None else None
+            rust_harness = (
+                rust_future.result()
+                if rust_future is not None
+                else {
+                    "qualified": False,
+                    "skipped_by_profile": plan["profile"],
+                    "reason": (
+                        "Rust harness gated to --profile full or "
+                        "--include-ecosystem rust"
+                    ),
+                }
+            )
+
+        # Runs after concurrent journeys finish so environment policy tamper
+        # check never races with another thread in single-environment pr-core.
+        lifecycle_codegraph_evidence = (
+            assert_lifecycle_does_not_require_project_codegraph(
+                worker_litai or litai, starter["project"]
+            )
         )
-        if (
-            type(rust_harness) is not dict
-            or type(rust_harness.get("qualified")) is not bool
-        ):
-            raise RuntimeError("closed installed Rust qualification cell required")
-        if rust_harness["qualified"] and (
-            rust_harness.get("framework_distribution")
-            != standard_binding["distribution"]
-            or rust_harness.get("receipt_committed") is not True
-            or rust_harness.get("synthetic_framework_observers") is not False
-        ):
-            raise RuntimeError("actual installed Rust framework and receipt required")
+        if tamper_code is None:
+            tamper_code = _verify_standard_binding_and_tamper(
+                python, standard_binding, root=root
+            )
+
         if worker_wheel_directory is not None and worker_dependency_inputs != {
             path.name: file_identity(path)
             for path in sorted(worker_wheel_directory.iterdir())
@@ -3504,79 +3763,97 @@ def _main() -> int:
             report["retained"] = _retain_qualified_html(
                 repository, root / "golden-created", report["artifact"]
             )
-        retained_manifest = _retain_qualified_wheel(
-            repository,
-            wheel_files[0],
-            revision=git_revision,
-            version=declared_version,
-            expected_identity=tested_wheel_identity,
-        )
-        if arguments.qualified_wheel_manifest is not None:
-            export_qualified_wheel(
+        retained_manifest = None
+        if arguments.profile == "full":
+            retained_manifest = _retain_qualified_wheel(
                 repository,
-                retained_manifest,
-                arguments.qualified_wheel_manifest,
+                wheel_files[0],
                 revision=git_revision,
                 version=declared_version,
+                expected_identity=tested_wheel_identity,
             )
+            if arguments.qualified_wheel_manifest is not None:
+                export_qualified_wheel(
+                    repository,
+                    retained_manifest,
+                    arguments.qualified_wheel_manifest,
+                    revision=git_revision,
+                    version=declared_version,
+                )
         print(
             json.dumps(
                 {
                     "ok": True,
-                    "version": version,
+                    "profile": plan["profile"],
+                    "plan": plan,
+                    "version": probes["version"],
                     "wheel": wheel_files[0].name,
                     "wheel_identity": tested_wheel_identity,
-                    "retained_manifest": retained_manifest.relative_to(
-                        repository
-                    ).as_posix(),
-                    "parallel_checkpoint": parallel_checkpoint,
-                    "operator_golden_paths": operator_golden_paths,
-                    "retained_catalog_discovery": retained_catalog_discovery,
-                    "repository_refresh": repository_refresh,
-                    "html_observability": html_observability,
-                    "tree_html": tree_html,
-                    "rust_library_harness": rust_harness,
-                    "project_identity_migration": identity_migration,
-                    "skills": sorted(installed),
-                    "snapshot_replication_schema": replication_schema,
-                    "version_contract": version_contract,
-                    "sbom_profile": sbom_profile,
-                    "schema_catalog": schema_catalog["catalog_id"],
-                    "published_schemas": schema_versions["published_v1"],
-                    "runtime_resources": installed_runtime_resources,
-                    "runtime_environment": runtime_environment,
-                    "evidence_signature_primitives": installed_evidence_signatures,
-                    "project_command_imports": project_command_imports,
-                    "worker_cpu": installed_worker_cpu,
-                    "windows_retained_context": windows_retained_context,
-                    "schema_catalog_versions": sorted(
-                        key for key in schema_versions if key.startswith("v")
+                    "retained_manifest": (
+                        retained_manifest.relative_to(repository).as_posix()
+                        if retained_manifest is not None
+                        else None
                     ),
-                    "version_check": version_check["result"]["ok"],
-                    "project_profile": validated["result"]["profile"],
-                    "project_graph_exports": graph_exports,
-                    "project_default_flavors": manifest["default_flavor_selectors"],
-                    "project_source_intelligence": source_intelligence,
+                    "parallel_checkpoint": refresh_tree["parallel_checkpoint"],
+                    "operator_golden_paths": operator_golden_paths,
+                    "retained_catalog_discovery": admission[
+                        "retained_catalog_discovery"
+                    ],
+                    "repository_refresh": refresh_tree["repository_refresh"],
+                    "html_observability": html_observability,
+                    "tree_html": refresh_tree["tree_html"],
+                    "rust_library_harness": rust_harness,
+                    "project_identity_migration": refresh_tree["identity_migration"],
+                    "skills": sorted(probes["installed"]),
+                    "snapshot_replication_schema": probes["replication_schema"],
+                    "version_contract": probes["version_contract"],
+                    "sbom_profile": probes["sbom_profile"],
+                    "schema_catalog": probes["schema_catalog"]["catalog_id"],
+                    "published_schemas": probes["schema_versions"]["published_v1"],
+                    "runtime_resources": probes["installed_runtime_resources"],
+                    "runtime_environment": probes["runtime_environment"],
+                    "evidence_signature_primitives": probes[
+                        "installed_evidence_signatures"
+                    ],
+                    "project_command_imports": probes["project_command_imports"],
+                    "worker_cpu": probes["installed_worker_cpu"],
+                    "windows_retained_context": probes["windows_retained_context"],
+                    "schema_catalog_versions": sorted(
+                        key for key in probes["schema_versions"] if key.startswith("v")
+                    ),
+                    "version_check": probes["version_check"]["result"]["ok"],
+                    "project_profile": starter["validated"]["result"]["profile"],
+                    "project_graph_exports": starter["graph_exports"],
+                    "project_default_flavors": starter["manifest"][
+                        "default_flavor_selectors"
+                    ],
+                    "project_source_intelligence": starter["source_intelligence"],
                     "project_codegraph_lifecycle": lifecycle_codegraph_evidence,
                     "worker_runtime": worker_runtime,
                     "worker_dependency_inputs": worker_dependency_inputs,
                     "uv_tool_worker_runtime": uv_tool_worker_runtime,
-                    "project_update_origin": upstream_origin,
+                    "project_update_origin": starter["upstream_origin"],
                     "project_reparent_noop": True,
-                    "project_standard_binding": lifecycle_driver,
-                    "project_standard_version_check": standard_project_version_check,
-                    "installed_agent_bootstrap": installed_agent_bootstrap,
-                    "starter_lock_current": locked["result"]["current"],
-                    "starter_lock_flavors": starter_lock_flavors,
+                    "project_standard_binding": starter["lifecycle_driver"],
+                    "project_standard_version_check": starter[
+                        "standard_project_version_check"
+                    ],
+                    "installed_agent_bootstrap": starter["installed_agent_bootstrap"],
+                    "starter_lock_current": starter["locked"]["result"]["current"],
+                    "starter_lock_flavors": starter["starter_lock_flavors"],
                     "selected_flavor_packaging_provider": {
-                        "capability": packaging_edge["capability"],
+                        "capability": starter["packaging_edge"]["capability"],
                         "flavor": "python",
                         "provider": "component://example/wheel-package-publisher",
-                        "requirement": packaging_edge["requirement_id"],
+                        "requirement": starter["packaging_edge"]["requirement_id"],
                     },
-                    "starter_recipe_identity": planned["result"]["recipe_identity"],
-                    "source_admission_lifecycle": source_admission_lifecycle,
-                    "cache_continuation": cache_continuation,
+                    "starter_recipe_identity": starter["planned"]["result"][
+                        "recipe_identity"
+                    ],
+                    "source_admission_lifecycle": admission[
+                        "source_admission_lifecycle"
+                    ],
+                    "cache_continuation": admission["cache_continuation"],
                     "standard_binding": standard_binding,
                     "standard_binding_tamper_code": tamper_code,
                 },
@@ -3586,17 +3863,33 @@ def _main() -> int:
     return 0
 
 
+def _run_with_budget() -> int:
+    budget_minutes = int(os.environ.get("LITAI_WHEEL_SMOKE_BUDGET_MINUTES", "0"))
+    started = time.monotonic()
+    try:
+        return _main()
+    finally:
+        elapsed = time.monotonic() - started
+        if budget_minutes > 0 and elapsed > budget_minutes * 60:
+            name = os.environ.get("LITAI_WHEEL_SMOKE_MATRIX_NAME", "Wheel smoke")
+            print(
+                f"::warning title=Shard duration budget exceeded::{name} took "
+                f"{elapsed:.0f}s, exceeding budget_minutes={budget_minutes}m",
+                file=sys.stderr,
+            )
+
+
 def main() -> int:
     run = attach_run()
     if run is None:
-        return _main()
+        return _run_with_budget()
     context = run.node(
         "installed/wheel-smoke",
         operation="installed.wheel-smoke",
         parent=os.environ.get("LITAI_EVIDENCE_PARENT"),
     )
     with context as node:
-        status = _main()
+        status = _run_with_budget()
         if status and isinstance(node, EvidenceNode):
             node.fail(f"wheel smoke exited with status {status}")
         return status

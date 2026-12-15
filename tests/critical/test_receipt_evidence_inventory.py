@@ -122,13 +122,28 @@ class ReleaseInventoryTests(unittest.TestCase):
             ]
             self.assertEqual(selectors, expected_patterns)
 
+    def test_full_wheel_and_lpt_shard_are_bindable_by_the_receipt_planner(self):
+        from literate_ai.application.receipt_evidence_pipeline import plan_job
+
+        checks = self.workflow["jobs"]["checks"]
+        wheel = next(row for row in self.rows if row["task"] == "wheel-smoke")
+        wheel_plan = plan_job("checks", wheel, checks, root=ROOT)
+        [step] = [step for step in wheel_plan.steps if step.evidence == E3_WHEEL]
+        self.assertEqual(step.ledger_step, "wheel-check")
+
+        shard = next(row for row in self.rows if row.get("shard") == "2/4")
+        shard_plan = plan_job("checks", shard, checks, root=ROOT)
+        [step] = [step for step in shard_plan.steps if step.evidence == E1_UNITTEST]
+        self.assertEqual(step.shard, "2/4")
+        self.assertEqual(step.report, "python-test-report-shard-2-of-4.json")
+
     def test_wheel_checks_belong_to_the_jobs_whose_conditions_select_them(self):
         owners = sorted(step.job for step in self.steps(self.derive(), E3_WHEEL))
         expected = sorted(
             [
-                f"checks/conformance/{row['os']}/{row['python']}/g{row['group']}"
+                f"checks/wheel-smoke/{row['os']}/{row['python']}/g{row['group']}"
                 for row in self.rows
-                if row["task"] == "conformance" and row.get("gates") != "tests"
+                if row["task"] == "wheel-smoke"
             ]
             + [
                 f"checks/windows-gates/{row['os']}/{row['python']}/g{row['group']}"

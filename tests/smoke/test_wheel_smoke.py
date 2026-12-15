@@ -309,6 +309,71 @@ class CleanWheelSourceProjectionTests(unittest.TestCase):
                 self.assertTrue(workspace.is_dir())
             self.assertFalse((real_tmp / "literate-wheel-smoke-case").exists())
 
+    def test_overbudget_failure_still_emits_warning(self) -> None:
+        with (
+            mock.patch.dict(os.environ, {"LITAI_WHEEL_SMOKE_BUDGET_MINUTES": "1"}),
+            mock.patch.object(wheel_smoke, "_main", side_effect=RuntimeError("failed")),
+            mock.patch.object(wheel_smoke.time, "monotonic", side_effect=(0, 61)),
+            mock.patch.object(sys, "stderr") as stderr,
+            self.assertRaisesRegex(RuntimeError, "failed"),
+        ):
+            wheel_smoke._run_with_budget()
+        self.assertIn(
+            "::warning title=Shard duration budget exceeded::", str(stderr.mock_calls)
+        )
+
+    def test_pr_wheel_cannot_export_release_custody(self) -> None:
+        with (
+            mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "wheel_smoke.py",
+                    "--profile",
+                    "pr-core",
+                    "--qualified-wheel-manifest",
+                    "manifest.json",
+                ],
+            ),
+            mock.patch.object(sys, "stderr") as stderr,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            wheel_smoke._main()
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("requires the full profile", str(stderr.mock_calls))
+
+    def test_wheel_smoke_profiles_and_ecosystem_gates(self) -> None:
+        default_args = wheel_smoke._build_argument_parser().parse_args([])
+        self.assertEqual(default_args.profile, "full")
+        self.assertEqual(default_args.max_workers, 4)
+        self.assertEqual(default_args.include_ecosystem, [])
+
+        full_plan = wheel_smoke.wheel_smoke_plan(profile="full")
+        self.assertTrue(full_plan["repeated_wheel_build"])
+        self.assertTrue(full_plan["second_environment_install"])
+        self.assertTrue(full_plan["worker_runtime_bootstrap"])
+        self.assertTrue(full_plan["uv_tool_worker_bootstrap"])
+        self.assertTrue(full_plan["rust_harness"])
+
+        pr_plan = wheel_smoke.wheel_smoke_plan(profile="pr-core")
+        self.assertFalse(pr_plan["repeated_wheel_build"])
+        self.assertFalse(pr_plan["second_environment_install"])
+        self.assertFalse(pr_plan["worker_runtime_bootstrap"])
+        self.assertFalse(pr_plan["uv_tool_worker_bootstrap"])
+        self.assertFalse(pr_plan["rust_harness"])
+
+        pr_rust_plan = wheel_smoke.wheel_smoke_plan(
+            profile="pr-core", include_ecosystems=("rust",), max_workers=2
+        )
+        self.assertFalse(pr_rust_plan["repeated_wheel_build"])
+        self.assertTrue(pr_rust_plan["rust_harness"])
+        self.assertEqual(pr_rust_plan["max_workers"], 2)
+
+        with self.assertRaises(ValueError):
+            wheel_smoke.wheel_smoke_plan(profile="invalid")
+        with self.assertRaises(ValueError):
+            wheel_smoke.wheel_smoke_plan(profile="pr-core", max_workers=0)
+
 
 if __name__ == "__main__":
     unittest.main()

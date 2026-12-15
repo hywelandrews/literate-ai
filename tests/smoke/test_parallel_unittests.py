@@ -1047,5 +1047,311 @@ raise SystemExit(run_unittest_suite(unittest.TestSuite([test, test]),
         self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"ok": True})
 
 
+class LptShardingAndModuleSelectionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        tests_dir = self.root / "tests"
+        tests_dir.mkdir()
+        (tests_dir / "__init__.py").write_text("", encoding="utf-8")
+        for name in ("alpha", "beta", "gamma", "delta", "epsilon", "rust_only"):
+            (tests_dir / f"test_{name}.py").write_text(
+                "import unittest\n"
+                "class Tests(unittest.TestCase):\n"
+                f"    def test_{name}(self):\n"
+                "        self.assertTrue(True)\n",
+                encoding="utf-8",
+            )
+
+    def _run_cli(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        env = {**os.environ, "PYTHONPATH": str(SOURCE)}
+        return subprocess.run(
+            [
+                sys.executable,
+                str(SOURCE.parent / "scripts/run_checkpointed_unittests.py"),
+                "--state",
+                str(self.root / "state.json"),
+                "--report",
+                str(self.root / "report.json"),
+                "--start-directory",
+                "tests",
+                "--workers",
+                "2",
+                *extra,
+            ],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_lpt_bin_packing_assigns_every_module_once_and_balances_durations(
+        self,
+    ) -> None:
+        from literate_ai.parallel_unittests import (
+            ModuleGroup,
+            load_module_durations,
+            order_groups_longest_first,
+            parse_shard_spec,
+            partition_modules_lpt,
+        )
+
+        self.assertEqual(parse_shard_spec("2/4"), (2, 4))
+        for bad in ("0/4", "5/4", "1/0", "bad", "1/2/3"):
+            with self.assertRaises(ValueError):
+                parse_shard_spec(bad)
+
+        modules = [f"tests.smoke.test_m{i}" for i in range(12)]
+        durations = {
+            "tests.smoke.test_m0": 100.0,
+            "tests.smoke.test_m1": 80.0,
+            "tests.smoke.test_m2": 60.0,
+            "tests.smoke.test_m3": 60.0,
+            "tests.smoke.test_m4": 40.0,
+            "tests.smoke.test_m5": 40.0,
+            "tests.smoke.test_m6": 20.0,
+            "tests.smoke.test_m7": 20.0,
+            "tests.smoke.test_m8": 20.0,
+            "tests.smoke.test_m9": 20.0,
+            "tests.smoke.test_m10": 10.0,
+            "tests.smoke.test_m11": 10.0,
+        }
+        shards = partition_modules_lpt(modules, 4, durations=durations)
+        self.assertEqual(len(shards), 4)
+        flattened = [m for shard in shards for m in shard]
+        self.assertEqual(len(flattened), len(modules))
+        self.assertEqual(set(flattened), set(modules))
+        loads = [sum(durations[m] for m in shard) for shard in shards]
+        self.assertEqual(loads, [120.0, 120.0, 120.0, 120.0])
+
+        # Also test flat NDJSON, ModuleTiming event NDJSON, and pytest .test_durations.
+        ndjson_path = self.root / "module-timing.ndjson"
+        ndjson_path.write_text(
+            '{"module": "tests.smoke.test_m0", "duration_s": 55.5}\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            load_module_durations(ndjson_path), {"tests.smoke.test_m0": 55.5}
+        )
+        ndjson_path.write_text(
+            json.dumps({"module": "tests.smoke.test_m0", "duration_s": 55.5})
+            + "\n"
+            + json.dumps({"module": "tests.smoke.test_m1", "elapsed_s": 12.25})
+            + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            load_module_durations(ndjson_path),
+            {"tests.smoke.test_m0": 55.5, "tests.smoke.test_m1": 12.25},
+        )
+        events_path = self.root / "module-events.ndjson"
+        events_path.write_text(
+            "\n".join(
+                json.dumps(rec)
+                for rec in (
+                    {"kind": "invocation", "pid": 1},
+                    {
+                        "kind": "selected",
+                        "module_id": 0,
+                        "module": "tests.smoke.test_m0",
+                    },
+                    {"kind": "setup_begin", "module_id": 0, "offset_ns": 1_000_000_000},
+                    {
+                        "kind": "exit_observed",
+                        "module_id": 0,
+                        "offset_ns": 6_500_000_000,
+                    },
+                )
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            load_module_durations(events_path), {"tests.smoke.test_m0": 5.5}
+        )
+        pytest_path = self.root / ".test_durations"
+        pytest_path.write_text(
+            json.dumps(
+                {
+                    "tests/smoke/test_m0.py::C::test_a": 3.5,
+                    "tests/smoke/test_m0.py::C::test_b": 4.5,
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            load_module_durations(pytest_path), {"tests.smoke.test_m0": 8.0}
+        )
+
+        # Longest-first worker scheduling preserves serial barriers.
+        groups = [
+            ModuleGroup("tests.smoke.test_fast", (0,), False),
+            ModuleGroup("tests.smoke.test_slow", (1,), False),
+            ModuleGroup("tests.smoke.test_barrier", (2,), True),
+            ModuleGroup("tests.smoke.test_after_fast", (3,), False),
+            ModuleGroup("tests.smoke.test_after_slow", (4,), False),
+        ]
+        ordered = order_groups_longest_first(
+            groups,
+            {
+                "tests.smoke.test_fast": 1.0,
+                "tests.smoke.test_slow": 50.0,
+                "tests.smoke.test_after_fast": 2.0,
+                "tests.smoke.test_after_slow": 40.0,
+            },
+        )
+        self.assertEqual(
+            [item.module for item in ordered],
+            [
+                "tests.smoke.test_slow",
+                "tests.smoke.test_fast",
+                "tests.smoke.test_barrier",
+                "tests.smoke.test_after_slow",
+                "tests.smoke.test_after_fast",
+            ],
+        )
+
+    def test_shard_distinguishes_empty_discovery_from_empty_bin(self) -> None:
+        for args in (("--pattern", "missing.py"), ("--start-directory", "missing")):
+            with self.subTest(args=args):
+                result = self._run_cli("--shard", "1/4", *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("matched no test modules", result.stderr)
+        empty_bin = self._run_cli("--shard", "2/4", "--pattern", "test_alpha.py")
+        self.assertEqual(empty_bin.returncode, 0, empty_bin.stderr)
+        self.assertIn("0 assigned test module", empty_bin.stderr)
+
+    def test_shard_selection_matches_independent_receipt_discovery(self) -> None:
+        import sys
+
+        durations = self.root / "durations.json"
+        durations.write_text('{"tests.test_alpha": 60}', encoding="utf-8")
+        result = self._run_cli("--shard", "1/4", "--durations-path", str(durations))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((self.root / "report.json").read_text())
+        # The actual receipt discovery job imports from a fresh interpreter.
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                """
+import json
+from pathlib import Path
+from literate_ai.test_checkpointing import unittest_selection
+selected = unittest_selection(
+    Path.cwd(), shard='1/4', durations_path=Path('durations.json')
+)
+print(json.dumps(selected))
+""",
+            ],
+            cwd=self.root,
+            env={**os.environ, "PYTHONPATH": str(SOURCE)},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        selection = json.loads(proc.stdout)
+        self.assertEqual(
+            selection["keys"], [item["test_key"] for item in report["outcomes"]]
+        )
+        self.assertEqual(selection["pin"], "sha256:" + report["pin_identity"]["digest"])
+
+    def test_filtered_suite_refuses_other_checkout_and_keeps_deferred_imports(
+        self,
+    ) -> None:
+        from literate_ai.test_checkpointing import (
+            _load_modules_suite,
+            discover_and_run_unittests,
+        )
+
+        name = f"test_{uuid.uuid4().hex}"
+        helper = name + "_helper"
+        self.addCleanup(sys.modules.pop, helper, None)
+        self.addCleanup(sys.modules.pop, name, None)
+        for checkout in (self.root / "first", self.root / "second"):
+            checkout.mkdir()
+            (checkout / f"{name}.py").write_text(
+                f"import unittest\nclass Case(unittest.TestCase):\n"
+                f"    def test_import(self):\n        import {helper}\n"
+                f"        self.assertEqual({helper}.value, 42)\n",
+                encoding="utf-8",
+            )
+            (checkout / f"{helper}.py").write_text("value = 42\n", encoding="utf-8")
+        modules = self.root / "modules.txt"
+        modules.write_text(name + "\n", encoding="utf-8")
+        stream = io.StringIO()
+        status = discover_and_run_unittests(
+            state_path=self.root / "state.json",
+            top_level_directory=self.root / "first",
+            stream=stream,
+            modules_file=modules,
+        )
+        self.assertEqual(status, 0, stream.getvalue())
+        with self.assertRaisesRegex(ImportError, "not imported from"):
+            _load_modules_suite(self.root / "second", [name])
+
+    def test_cli_modules_file_exclude_and_lpt_shards_execute_exact_partition(
+        self,
+    ) -> None:
+        modules_file = self.root / "modules.txt"
+        modules_file.write_text(
+            "# explicit subset\ntests.test_alpha\ntests.test_gamma\n",
+            encoding="utf-8",
+        )
+        res = self._run_cli("--modules-file", str(modules_file))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        report = json.loads((self.root / "report.json").read_text())
+        self.assertEqual(
+            {item["test_key"] for item in report["outcomes"]},
+            {
+                "tests.test_alpha.Tests.test_alpha",
+                "tests.test_gamma.Tests.test_gamma",
+            },
+        )
+
+        # Exclude via file + shard 1/3..3/3 across remaining 5 modules with durations.
+        exclude_file = self.root / "exclude.txt"
+        exclude_file.write_text("tests.test_rust_only\n", encoding="utf-8")
+        durations_file = self.root / "durations.json"
+        durations_file.write_text(
+            json.dumps(
+                {
+                    "modules": {
+                        "tests.test_alpha": 30.0,
+                        "tests.test_beta": 20.0,
+                        "tests.test_gamma": 15.0,
+                        "tests.test_delta": 10.0,
+                        "tests.test_epsilon": 5.0,
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        executed: list[str] = []
+        for idx in (1, 2, 3):
+            (self.root / "state.json").unlink(missing_ok=True)
+            (self.root / "report.json").unlink(missing_ok=True)
+            res = self._run_cli(
+                "--exclude-modules-file",
+                str(exclude_file),
+                "--shard",
+                f"{idx}/3",
+                "--durations-path",
+                str(durations_file),
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            report = json.loads((self.root / "report.json").read_text())
+            executed.extend(item["test_key"] for item in report["outcomes"])
+
+        expected = {
+            f"tests.test_{name}.Tests.test_{name}"
+            for name in ("alpha", "beta", "gamma", "delta", "epsilon")
+        }
+        self.assertEqual(len(executed), len(expected))
+        self.assertEqual(set(executed), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

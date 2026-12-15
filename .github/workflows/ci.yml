@@ -47,6 +47,9 @@ jobs:
       full_qualification: ${{ steps.select.outputs.full_qualification }}
       tier: ${{ steps.select.outputs.tier }}
       packs: ${{ steps.select.outputs.packs }}
+      exclude_packs: ${{ steps.select.outputs.exclude_packs }}
+      wheel_smoke_profile: ${{ steps.select.outputs.wheel_smoke_profile }}
+      run_installed_e2e: ${{ steps.select.outputs.run_installed_e2e }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,9 +68,10 @@ jobs:
   # Tiered qualification (ADR 0084 / TIER-QUAL-001):
   # - Scoped non-product edits (documentation, ci-policy, labs, qualification-fixtures)
   #   receive their narrow focused feedback cells.
-  # - Tier 1 (default fast core) runs sharded Linux Python 3.11 conformance
-  #   (fast-core + slow-integration) and Linux sample-composition on recognized
-  #   core PRs and main pushes.
+  # - Tier 1 (default fast core) runs 4 duration-balanced LPT Linux Python 3.11
+  #   conformance shards (excluding inactive Tier 2 ecosystem modules on PRs),
+  #   parallel wheel-smoke, and Linux sample-composition on recognized core PRs
+  #   and main pushes (main pushes run 100% of tests with full wheel smoke).
   # - Tier 2 ecosystem and non-core OS packs (C++/Bazel/Conan, all 6 Elixir/Mix
   #   cells, Rust/Cargo, macOS, Windows, FreeBSD) trigger when matching paths
   #   change or via manual dispatch. Any unrecognized/unmapped path fails closed
@@ -114,8 +118,8 @@ jobs:
 
   checks:
     # Inactive receipt evidence: the discovery job runs only when
-    # vars.LITAI_RECEIPT_EVIDENCE is 'enabled' (unset today); its result never
-    # skips these checks.
+    # full qualification is selected and vars.LITAI_RECEIPT_EVIDENCE is enabled
+    # (unset today); its result never skips these checks.
     needs: [profile, receipt-evidence-discovery]
     if: ${{ !cancelled() && needs.profile.result == 'success' }}
     permissions:
@@ -289,8 +293,48 @@ jobs:
         run: >-
           python -m unittest
           tests.conformance.test_sample_ladder.NeutralSampleLadderTests.test_all_host_recipes_compose_from_specs_and_real_flavors
-          tests.critical.test_guarded_builder.GuardedCppBuilderTests
+          tests.critical.test_cpp_guarded_builder.GuardedCppBuilderTests
           tests.e2e.test_rebuild_source_cache_protocol
+
+      # wheel-smoke (decoupled parallel Tier 1 / Tier 3 wheel qualification)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.task == 'wheel-smoke'
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.task == 'wheel-smoke'
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.task == 'wheel-smoke'
+        with:
+          node-version: "24"
+          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: |
+            tools/openspec/package-lock.json
+            tools/documentation/package-lock.json
+      - name: Install wheel smoke contributor tools
+        if: matrix.task == 'wheel-smoke'
+        run: python -m pip install -e ".[dev]"
+      - name: Verify the installed wheel outside the checkout
+        if: matrix.task == 'wheel-smoke'
+        timeout-minutes: 90
+        env:
+          WHEEL_SMOKE_PROFILE: ${{ needs.profile.outputs.wheel_smoke_profile == 'pr-core' && 'pr-core' || '' }}
+          WHEEL_SMOKE_EXTRA_ARGS: ${{ needs.profile.outputs.wheel_smoke_profile == 'pr-core' && contains(format(',{0},', needs.profile.outputs.packs), ',rust,') && '--include-ecosystem rust' || '' }}
+          LITAI_WHEEL_SMOKE_BUDGET_MINUTES: ${{ matrix.budget_minutes || 0 }}
+          LITAI_WHEEL_SMOKE_MATRIX_NAME: ${{ matrix.name }}
+        run: make wheel-check PYTHON=python
+      - name: Upload the smoke-tested wheel and exact manifest
+        if: matrix.task == 'wheel-smoke' && needs.profile.outputs.wheel_smoke_profile == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: qualified-wheel-${{ matrix.os }}-${{ matrix.python }}
+          path: _build/ci-wheels
+          if-no-files-found: error
 
       # conformance
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -328,42 +372,78 @@ jobs:
             mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
       - name: Run conformance gates
         if: matrix.task == 'conformance'
-        # Sharded Linux 3.11 fast-core/slow-integration partitions; Python 3.14 runs full.
+        # Duration-balanced LPT shards; inactive Tier 2 ecosystem modules are
+        # excluded on ordinary PRs and fully included on matching PRs, main, and Tier 3.
         timeout-minutes: 180
         env:
           # Inactive unless receipt evidence is enabled.
-          PYTHON_TEST_RELEASE_EVIDENCE: ${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
+          PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
           TEST_PATTERNS: ${{ matrix.test_patterns || 'test*.py' }}
+          TEST_SHARD: ${{ matrix.shard || '' }}
           GATES: ${{ matrix.gates || 'validate' }}
+          EXCLUDE_PACKS: ${{ needs.profile.outputs.exclude_packs || '' }}
+          RUN_INSTALLED_E2E: ${{ needs.profile.outputs.run_installed_e2e || 'true' }}
           SHARD_BUDGET_MINUTES: ${{ matrix.budget_minutes || 0 }}
+          MATRIX_NAME: ${{ matrix.name }}
           LITAI_DOCS_CHECK_ALL: ${{ needs.profile.outputs.full_qualification == 'true' && '1' || '0' }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          read -r -a patterns <<< "$TEST_PATTERNS"
-          if [ "$GATES" = tests ]; then
-            make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}"
-          else
-            make validate PYTHON=python RUFF=ruff PYTHON_TEST_PATTERN="${patterns[0]}"
+          SHARD_START=$(date +%s)
+          warn_shard_budget() {
+            ELAPSED=$(( $(date +%s) - SHARD_START ))
+            if [ "${SHARD_BUDGET_MINUTES:-0}" -gt 0 ] && [ "$ELAPSED" -gt $(( SHARD_BUDGET_MINUTES * 60 )) ]; then
+              ELAPSED_MIN=$(( (ELAPSED + 59) / 60 ))
+              echo "::warning title=Shard duration budget exceeded::${MATRIX_NAME} took ${ELAPSED_MIN}m (${ELAPSED}s), exceeding budget_minutes=${SHARD_BUDGET_MINUTES}m"
+            fi
+          }
+          trap warn_shard_budget EXIT
+          EXCLUDE_FILE=""
+          if [ -n "$EXCLUDE_PACKS" ]; then
+            EXCLUDE_FILE="$PWD/_build/tier2-exclude-modules.txt"
+            python scripts/select_ci_profile.py --write-exclude-modules "$EXCLUDE_FILE" --packs "$EXCLUDE_PACKS"
           fi
-          for index in "${!patterns[@]}"; do
-            [ "$index" -eq 0 ] && continue
-            make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[$index]}" \
-              PYTHON_TEST_CHECKPOINT="$PWD/_build/python-test-checkpoint-$index.json" \
-              PYTHON_TEST_REPORT="$PWD/_build/python-test-report-$index.json"
-          done
-      - name: Verify the installed wheel outside the checkout
-        if: matrix.task == 'conformance' && matrix.gates != 'tests'
-        timeout-minutes: 90
-        run: make wheel-check PYTHON=python
-      - name: Upload the smoke-tested wheel and exact manifest
-        if: matrix.task == 'conformance' && matrix.gates != 'tests'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: qualified-wheel-${{ matrix.os }}-${{ matrix.python }}
-          path: _build/ci-wheels
-          if-no-files-found: error
+          DURATIONS_FILE="$PWD/.github/ci-module-durations.json"
+          if [ -n "$TEST_SHARD" ]; then
+            if [ "$GATES" = tests ]; then
+              make python-check PYTHON=python \
+                PYTHON_TEST_SHARD="$TEST_SHARD" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+            elif [ "$RUN_INSTALLED_E2E" = "true" ]; then
+              make validate PYTHON=python RUFF=ruff \
+                PYTHON_TEST_SHARD="$TEST_SHARD" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+            else
+              make validate-preflight PYTHON=python RUFF=ruff
+              make python-check PYTHON=python \
+                PYTHON_TEST_SHARD="$TEST_SHARD" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+              make driver-review runner-review PYTHON=python
+            fi
+          else
+            read -r -a patterns <<< "$TEST_PATTERNS"
+            if [ "$GATES" = tests ]; then
+              make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+            else
+              make validate PYTHON=python RUFF=ruff PYTHON_TEST_PATTERN="${patterns[0]}" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+            fi
+            for index in "${!patterns[@]}"; do
+              [ "$index" -eq 0 ] && continue
+              make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[$index]}" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_CHECKPOINT="$PWD/_build/python-test-checkpoint-$index.json" \
+                PYTHON_TEST_REPORT="$PWD/_build/python-test-report-$index.json"
+            done
+          fi
       - name: Upload release evidence
         if: matrix.task == 'conformance' && (always())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -405,7 +485,7 @@ jobs:
           tests.e2e.test_cli_build_identity
           tests.e2e.test_native_project_bootstrap
           tests.e2e.test_native_bootstrap_publication
-          tests.critical.test_guarded_builder.GuardedCppBuilderTests
+          tests.critical.test_cpp_guarded_builder.GuardedCppBuilderTests
           tests.smoke.test_bootstrap_litai.GeneratedBootstrapTests
       - name: Upload smoke diagnostics (not release evidence)
         if: matrix.task == 'platform-smoke' && (always())
@@ -823,12 +903,12 @@ jobs:
         if: matrix.task == 'cpp-native'
         env:
           # Inactive unless receipt evidence is enabled.
-          PYTHON_TEST_RELEASE_EVIDENCE: ${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
+          PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
         run: >-
           python -m pytest -q -rA -o junit_logging=all
           --junitxml=cpp-native-qualification.xml
           tests/e2e/test_cpp_bazel_outputs.py::CppBazelOutputTests::test_locked_cpp_library_runs_through_complete_filesystem_runtime
-          tests/critical/test_guarded_builder.py::GuardedCppBuilderTests
+          tests/critical/test_cpp_guarded_builder.py::GuardedCppBuilderTests
       - name: Reject skipped or incomplete native qualification
         if: matrix.task == 'cpp-native'
         shell: python
@@ -872,17 +952,20 @@ jobs:
       - name: Qualify Rust and Cargo ecosystem tests
         if: matrix.task == 'rust-native'
         shell: bash
-        timeout-minutes: 45
+        timeout-minutes: 90
         env:
-          PYTHON_TEST_RELEASE_EVIDENCE: ${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
-          TEST_PATTERNS: ${{ matrix.test_patterns || 'test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py' }}
+          PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
+          TEST_PATTERNS: ${{ matrix.test_patterns || 'test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_native_candidate_repair.py' }}
         run: |
           set -euo pipefail
+          DURATIONS_FILE="$PWD/.github/ci-module-durations.json"
           read -r -a patterns <<< "$TEST_PATTERNS"
-          make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}"
+          make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}" \
+            PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE"
           for index in "${!patterns[@]}"; do
             [ "$index" -eq 0 ] && continue
             make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[$index]}" \
+              PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
               PYTHON_TEST_CHECKPOINT="$PWD/_build/python-test-checkpoint-$index.json" \
               PYTHON_TEST_REPORT="$PWD/_build/python-test-report-$index.json"
           done
@@ -990,24 +1073,24 @@ jobs:
             _build/elixir/native-qualification.xml
           if-no-files-found: error
       - name: Provision the receipt-evidence collector
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - name: Install the receipt-evidence collector
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 15
         shell: bash
         run: python -m pip install -e .
       - name: Download receipt-evidence discovery
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 10
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --name "receipt-evidence-discovery-checks-${{ strategy.job-index }}" --dir _build/receipt-evidence-discovery
       - name: Collect receipt evidence
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 15
         shell: bash
         env:
@@ -1016,7 +1099,7 @@ jobs:
           RECEIPT_EVIDENCE_DISCOVERY: _build/receipt-evidence-discovery
         run: python scripts/receipt_evidence.py collect --job checks --row "$RECEIPT_EVIDENCE_ROW" --discovery "$RECEIPT_EVIDENCE_DISCOVERY" --obj-dir _build --out _build/receipt-evidence/job.zip
       - name: Upload receipt evidence
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: receipt-evidence-checks-${{ strategy.job-index }}
@@ -1115,7 +1198,7 @@ jobs:
           PYTHON_TEST_WORKER_TIMEOUT: ${{ matrix.worker_timeout || 3600 }}
           # Inactive: fresh release-evidence reports only when receipt evidence is
           # enabled (unset today), otherwise the unchanged default.
-          PYTHON_TEST_RELEASE_EVIDENCE: ${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
+          PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
           TEST_PATTERNS: ${{ matrix.test_patterns }}
           GATES: ${{ matrix.gates || 'validate' }}
           LITAI_DOCS_CHECK_ALL: "1"
@@ -1153,14 +1236,14 @@ jobs:
             _build/python-test-checkpoint.json
           if-no-files-found: warn
       - name: Download receipt-evidence discovery
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 10
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --name "receipt-evidence-discovery-macos-${{ matrix.python }}" --dir _build/receipt-evidence-discovery
       - name: Collect receipt evidence
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 15
         shell: bash
         env:
@@ -1169,7 +1252,7 @@ jobs:
           RECEIPT_EVIDENCE_DISCOVERY: _build/receipt-evidence-discovery/g${{ matrix.group }}
         run: python scripts/receipt_evidence.py collect --job macos-qualification --row "$RECEIPT_EVIDENCE_ROW" --discovery "$RECEIPT_EVIDENCE_DISCOVERY" --obj-dir _build --out _build/receipt-evidence/job.zip
       - name: Upload receipt evidence
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: receipt-evidence-macos-${{ matrix.python }}-${{ matrix.group }}
@@ -1180,7 +1263,7 @@ jobs:
     # Inactive. Each checks row's pre-execution selections, discovered in a job
     # separate from the executing row on the same runner image.
     needs: profile
-    if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+    if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
     name: receipt-evidence discovery / ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
