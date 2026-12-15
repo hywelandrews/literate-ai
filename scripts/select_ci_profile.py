@@ -727,6 +727,7 @@ def _only_scoped_feedback_steps_changed() -> bool:
     if not base or not head:
         return False
     try:
+        raw_versions = []
         versions = []
         for revision in (base, head):
             result = subprocess.run(
@@ -758,8 +759,9 @@ def _only_scoped_feedback_steps_changed() -> bool:
                     block,
                 )
             ]
+            raw_versions.append(text)
             versions.append(text[: match.start()] + "".join(kept) + text[match.end() :])
-        return versions[0] == versions[1]
+        return raw_versions[0] != raw_versions[1] and versions[0] == versions[1]
     except (OSError, UnicodeDecodeError, subprocess.TimeoutExpired):
         return False
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import unittest
 import xml.etree.ElementTree as ET
@@ -18,6 +19,12 @@ PIN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}")
 
 
 class CiActionPinTests(unittest.TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        env_patch = mock.patch.dict(os.environ, {"CI_BASE_SHA": "", "CI_HEAD_SHA": ""})
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+
     @staticmethod
     def selector():
         spec = importlib.util.spec_from_file_location(
@@ -267,6 +274,7 @@ class CiActionPinTests(unittest.TestCase):
         scoped = before.replace("run: old-check", "run: new-check")
         for after, expected in (
             (scoped, False),
+            (before, True),
             ("permissions:\n  contents: write\n" + scoped, True),
             (
                 scoped.replace(

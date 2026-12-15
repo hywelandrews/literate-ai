@@ -68,6 +68,7 @@ from importlib.resources import files
 
 package = files("literate_ai.project_template")
 required = (
+    "docs/impact-map.json",
     "workflows/production/staging/dev/workflow.md",
     "routing/production/staging/dev/routing.json",
     "skills/agent/record-user-directed-work/SKILL.md",

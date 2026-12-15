@@ -283,6 +283,8 @@ class GeneratedBootstrapTests(GeneratedBootstrapFixture):
                     "scripts/bootstrap_litai.py",
                     "scripts/_bootstrap_processes.py",
                     "docs/user/bootstrap.md",
+                    # The 1.5.2 impact map postdates bootstrap and cites it.
+                    "docs/impact-map.json",
                 }
             }
             old_starter_docs = dict(project_initialization._STARTER_DOCS)
@@ -305,6 +307,14 @@ class GeneratedBootstrapTests(GeneratedBootstrapFixture):
                     return text.replace(
                         "Before the first `litai` command, follow "
                         "[project bootstrap](docs/user/bootstrap.md).\n\n",
+                        "",
+                    )
+                if resource == "docs/roadmap/active-work.md":
+                    return text.replace(
+                        "Map code changes to affected documentation in\n"
+                        "the [documentation impact map](../impact-map.json) and "
+                        "verify it with `litai docs impact`\n"
+                        "and `litai docs check --changed`.\n",
                         "",
                     )
                 return text

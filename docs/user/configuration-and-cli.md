@@ -157,6 +157,8 @@ litai project test-checkpoint annotate
 litai project test-checkpoint revalidate
 litai project test-checkpoint clear
 litai project test-checkpoint import
+litai docs impact
+litai docs check
 litai component migrate
 litai learn
 litai design refine
@@ -669,6 +671,8 @@ root-integration acceptance still remain.
 | `project source-intelligence check [PATH] [--binary COMMAND] [--on-demand]` | Verify the external provider, current source binding, and project-local artifact without changing the project (`--on-demand` allows explicit read-only checking when `provider_id` is `none`). |
 | `project documentation-update [PATH] [--apply --allow-model-egress] [--model MODEL]` | Produce a deterministic, read-only documentation-drift plan by default; with both explicit authorizations, request bounded documentation-only replacements from the selected coding CLI. |
 | `project documentation-review [PATH] [--record] [--require-current]` | Calculate the exact marker for the current reviewed authority and documentation graph; `--record` atomically replaces the one existing marker and verifies it became current. `--require-current` is an opt-in legacy diagnostic that refuses a stale or missing marker; ordinary validation and release do not require it. |
+| `docs impact [PATH] [--base REF] [--changed-file PATH ...]` | Compute affected documentation, matched [impact-map](../impact-map.json) rules, 1-hop link neighbors, and unmapped public surfaces for a diff or explicit changed-file list. |
+| `docs check [PATH] [--changed \| --all] [--base REF] [--changed-file PATH ...]` | Validate the project documentation graph, links, anchors, and optional cached Mermaid diagrams (`--all` by default; `--changed` scopes reporting to impacted docs). |
 | `project agent-entrypoints [PATH]` | Audit owned coding-agent delegates against the declared onboarding skill without writes; exit 1 reports missing, stale or unsafe entries requiring reviewed authored repair. |
 | `project parent-readme [PATH] [--apply] [--browser-url REPOSITORY=URL]` | Plan or reconcile root README links to validated direct parents using the installed framework runtime; preserve authored content and require explicit browser identity for local-only parents. |
 | `spec scxml-review CHART [--trace SIDECAR ...]` | Read-only bounded structural validation and supported-subset trace replay for one exact SCXML 1.0 chart and its explicit JSON sidecars. |
