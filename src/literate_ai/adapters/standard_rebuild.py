@@ -57,7 +57,10 @@ from .lifecycle import (
     LocalSourceTreeRegistry,
     LocalStandardLifecycleError,
 )
-from .project_validation import validated_project_authority_identity
+from .project_validation import (
+    component_scoped_project_authority_identity,
+    validated_project_authority_identity,
+)
 from .retained_source import RetainedSourceInput
 from .shared_cache_config import BoundSharedCache, load_shared_cache
 from .standard_lifecycle_binding import (
@@ -106,6 +109,7 @@ class FilesystemStandardRebuildRequest:
     # Live caller constraint, not another field in the legacy wire request. The
     # existing wire already binds the actual execution plan selected below.
     expected_execution_plan_identity: ContentIdentity | None = None
+    specification_scope: str = "project"
 
     def __post_init__(self) -> None:
         if not isinstance(self.prepared, PreparedLockedGeneration):
@@ -118,6 +122,8 @@ class FilesystemStandardRebuildRequest:
             raise TypeError("update_receipt must be a bool")
         if type(self.accepted_source_only) is not bool:
             raise TypeError("accepted_source_only must be a bool")
+        if self.specification_scope not in {"component", "project"}:
+            raise ValueError("specification_scope must be 'component' or 'project'")
         if self.expected_execution_plan_identity is not None and not isinstance(
             self.expected_execution_plan_identity, ContentIdentity
         ):
@@ -172,6 +178,7 @@ class FilesystemStandardRebuildAdapter:
         shared_cache: BoundSharedCache | None = None,
         action_workers: CommandActionWorkerPool | None = None,
         action_execution: BoundActionExecution | None = None,
+        specification_scope: str | None = None,
     ) -> None:
         if not isinstance(project, LoadedProject):
             raise TypeError("project must be a LoadedProject")
@@ -203,6 +210,7 @@ class FilesystemStandardRebuildAdapter:
         )
         self.source_cache_configuration = source_cache_configuration
         self.authority_validator = authority_validator
+        self.specification_scope = specification_scope
         self.retained_source = retained_source
         if shared_cache is not None and not isinstance(shared_cache, BoundSharedCache):
             raise TypeError("shared cache must bind private configuration")
@@ -253,12 +261,29 @@ class FilesystemStandardRebuildAdapter:
             self.shared_cache.require_unchanged()
         self._require_action_configuration()
         snapshot.require_unchanged()
-        validated = self.authority_validator(self.project.root)
+        use_component_scope = (
+            request.specification_scope == "component" and not request.update_receipt
+        )
+        if self.specification_scope == "component" and not use_component_scope:
+            raise FilesystemStandardRebuildError(
+                "standard_rebuild.authority_scope_mismatch",
+                "a component-scoped runtime cannot qualify project receipt authority",
+            )
+        validated = (
+            component_scoped_project_authority_identity(self.project.root)
+            if use_component_scope
+            else self.authority_validator(self.project.root)
+        )
         if self.retained_source is not None:
+            retained_authority = (
+                self.authority_validator(self.project.root)
+                if use_component_scope
+                else validated
+            )
             self.retained_source.require_unchanged()
             if (
                 request.accepted_source_only
-                or self.retained_source.project_authority_identity != validated
+                or self.retained_source.project_authority_identity != retained_authority
                 or self.retained_source.component_lock_identity
                 != snapshot.authority.lock.identity
                 or self.retained_source.target != snapshot.authority.lock.target_name
@@ -447,7 +472,12 @@ class FilesystemStandardRebuildAdapter:
         self._require_action_configuration()
         self.binding.require_unchanged()
         snapshot.require_unchanged()
-        if self.authority_validator(self.project.root) != validated:
+        current_authority = (
+            component_scoped_project_authority_identity(self.project.root)
+            if use_component_scope
+            else self.authority_validator(self.project.root)
+        )
+        if current_authority != validated:
             raise FilesystemStandardRebuildError(
                 "standard_rebuild.project_changed",
                 "project authority changed during the Standard rebuild",
@@ -648,6 +678,7 @@ def assemble_filesystem_standard_rebuild_adapter(
     authority_validator: ProjectAuthorityValidator = (
         validated_project_authority_identity
     ),
+    specification_scope: str = "project",
 ) -> FilesystemStandardRebuildAdapter:
     """Compose every production Standard host capability behind one adapter."""
 
@@ -693,7 +724,13 @@ def assemble_filesystem_standard_rebuild_adapter(
             "supplied Standard binding differs from project authority",
         )
     selected_binding.require_unchanged()
-    project_authority_identity = authority_validator(project.root)
+    if specification_scope not in {"component", "project"}:
+        raise ValueError("specification_scope must be 'component' or 'project'")
+    project_authority_identity = (
+        component_scoped_project_authority_identity(project.root)
+        if specification_scope == "component" and retained_source is None
+        else authority_validator(project.root)
+    )
     if retained_source is not None:
         retained_source.require_authorization(retained_source_authorization)
         if (
@@ -998,6 +1035,9 @@ def assemble_filesystem_standard_rebuild_adapter(
                 str(exc),
             ) from exc
     else:
+        # Only this Component root's exact lock closure is projected. A prior
+        # lock or accepted-source hit cannot stand in for current build and test
+        # evidence for another node inside that closure.
         closure = project_locked_standard_toolchain_closure(
             snapshot,
             planned.execution_plan,
@@ -1262,6 +1302,7 @@ def assemble_filesystem_standard_rebuild_adapter(
         shared_cache=shared_cache,
         action_workers=action_workers,
         action_execution=action_execution,
+        specification_scope=specification_scope,
     )
 
 
@@ -1305,6 +1346,83 @@ def execute_production_action_dag(
     )
 
 
+_LOCK_SNAPSHOT_SCHEMA = "literate-ai/component-lock-snapshot@1"
+
+
+def _lock_snapshot_path(checkpoint_root: Path, component_label: str) -> Path:
+    import hashlib
+
+    digest = hashlib.sha256(component_label.encode("utf-8")).hexdigest()
+    return checkpoint_root / "lock-snapshots" / f"{digest}.json"
+
+
+def load_previous_component_lock(
+    checkpoint_root: Path, component_label: str
+) -> object | None:
+    """Load the previously accepted ComponentLock snapshot, failing closed to None."""
+
+    import json
+
+    from literate_ai.contracts.component_locking import (
+        ComponentAuthoring,
+        ComponentLock,
+    )
+
+    path = _lock_snapshot_path(checkpoint_root, component_label)
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            not isinstance(raw, dict)
+            or raw.get("schema") != _LOCK_SNAPSHOT_SCHEMA
+            or not isinstance(raw.get("lock"), dict)
+            or not isinstance(raw.get("authorings"), list)
+        ):
+            return None
+        authorings = tuple(
+            ComponentAuthoring.from_dict(item) for item in raw["authorings"]
+        )
+        return ComponentLock.from_dict(raw["lock"], authorings=authorings)
+    except Exception:
+        return None
+
+
+def save_component_lock_snapshot(
+    checkpoint_root: Path, component_label: str, lock: object
+) -> None:
+    """Persist one validated ComponentLock snapshot for subsequent lock-diff runs."""
+
+    import tempfile
+
+    from literate_ai.contracts import canonical_json_bytes
+    from literate_ai.contracts.component_locking import ComponentLock
+
+    if not isinstance(lock, ComponentLock):
+        raise TypeError("lock must be a ComponentLock")
+    path = _lock_snapshot_path(checkpoint_root, component_label)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = canonical_json_bytes(
+            {
+                "schema": _LOCK_SNAPSHOT_SCHEMA,
+                "lock": lock.to_dict(),
+                "authorings": [item.to_dict() for item in lock._authorings],
+            }
+        )
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".lock-snapshot-")
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(payload)
+            os.replace(tmp, path)
+        except Exception:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+    except OSError:
+        return
+
+
 __all__ = [
     "FilesystemStandardRebuildAdapter",
     "FilesystemStandardRebuildError",
@@ -1312,4 +1430,6 @@ __all__ = [
     "FilesystemStandardRebuildResult",
     "assemble_filesystem_standard_rebuild_adapter",
     "execute_production_action_dag",
+    "load_previous_component_lock",
+    "save_component_lock_snapshot",
 ]

@@ -147,6 +147,7 @@ _COMPATIBILITY_WRITE_CONTRACT_ALLOWLIST = frozenset(
         "literate-ai/retained-cargo-workspace-plan@1",
         "literate-ai/retained-python-workspace-plan@1",
         "literate-ai/retained-python-bridge-binding@1",
+        "urn:literate-ai:schema:v2:documentation-impact-map",
         "literate-ai/retained-python-source-retirement@1",
         "literate-ai/retained-python-bridge-receipt@1",
         "literate-ai/version-check@1",

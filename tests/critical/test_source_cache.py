@@ -449,6 +449,29 @@ class SourceCacheResolverTests(unittest.TestCase):
                 read_only=1,
             )
 
+    def test_cross_lock_resolver_keeps_legacy_target_readable(self):
+        current = SourceCacheTarget("current", SourceCacheRootKind.OPERATOR_BOUND, "v2")
+        legacy = SourceCacheTarget(
+            "legacy", SourceCacheRootKind.OPERATOR_BOUND, "v1", format="filesystem-v1"
+        )
+        resolver = SourceCacheResolver.from_configuration(
+            _configuration(SourceCacheMode.READ_WRITE, current, legacy),
+            operator_roots={"v1": self.root / "old", "v2": self.root / "current"},
+        )
+        resolver.publish(self.entry, caller_cas=self.caller_cas)
+        identity = self.entry.derivation.component_lock_identity
+        self.assertEqual(
+            [
+                candidate.identity
+                for candidate in resolver.resolve(
+                    self.key,
+                    component_lock_identity=identity,
+                    require_exact_lock=False,
+                )
+            ],
+            [self.entry.identity],
+        )
+
     def test_standard_write_only_lookup_stays_unreadable_without_default_fallback(self):
         from literate_ai.adapters.cache.lookup import readonly_standard_source_caches
 

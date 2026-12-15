@@ -19,6 +19,7 @@ from literate_ai.ci_impact_run import (
     IMPACT_MAP_IDENTITY_NAME,
     IMPACT_MAP_NAME,
     inspect_impact_map,
+    inspect_test_impact_policy,
 )
 
 CI_TEST_PLAN_SCHEMA = "literate-ai/ci-test-plan@1"
@@ -217,9 +218,10 @@ def plan_ci_tests(path: Path, *, mode: str = "compose") -> dict[str, Any]:
     detected = _detect_frameworks(root)
     authored = _authored_wiring(root)
     trust = inspect_impact_map(root)
-    impact_trusted = trust.trusted
+    policy, policy_refusal = inspect_test_impact_policy(root, trust)
+    impact_allowed = trust.trusted and policy_refusal is None
     frameworks = tuple(
-        _framework_entry(framework_id, evidence, authored, impact_trusted)
+        _framework_entry(framework_id, evidence, authored, impact_allowed)
         for framework_id, evidence in detected
     )
     shard_status = _aggregate(frameworks, "shard")
@@ -234,13 +236,15 @@ def plan_ci_tests(path: Path, *, mode: str = "compose") -> dict[str, Any]:
     if (
         mode in {"impact", "compose"}
         and impact_status == "available"
-        and impact_trusted
+        and impact_allowed
     ):
         selection = "impact_then_shard" if mode == "compose" else "impact"
     elif mode == "compose" and shard_status in {"available", "partial"}:
         selection = "shard_full_suite"
     elif mode == "shard" and shard_status in {"available", "partial"}:
         selection = "shard"
+    docs_impact = _documentation_impact_plan(root)
+    dependency_closure = _dependency_closure_plan(policy, policy_refusal)
     return {
         "schema": CI_TEST_PLAN_SCHEMA,
         "project_root": str(root),
@@ -253,12 +257,14 @@ def plan_ci_tests(path: Path, *, mode: str = "compose") -> dict[str, Any]:
             "select the full suite, then shard if a shard mechanism exists"
         ),
         "selection": selection,
-        "impact_map_trusted": impact_trusted,
+        "impact_map_trusted": trust.trusted,
         "impact_map_reason": trust.reason,
-        "fail_closed_to_full_suite": not impact_trusted,
+        "fail_closed_to_full_suite": not impact_allowed,
         "checkpoint_jobs": _checkpoint_decision(detected),
         "frameworks": list(frameworks),
         "already_authored": authored,
+        "documentation_impact": docs_impact,
+        "upstream_dependency_closure": dependency_closure,
     }
 
 
@@ -446,6 +452,75 @@ def _checkpoint_decision(
         "reason": (
             "load_completed requires completed == tests[:len(completed)]; "
             "do not convert Linux/macOS checkpointed jobs to pytest-split"
+        ),
+    }
+
+
+def _read_project_json(root: Path) -> dict[str, Any] | None:
+    for candidate in (
+        root / "literate.project.json",
+        root / "litai" / "literate.project.json",
+    ):
+        if candidate.is_file():
+            try:
+                loaded = json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                return None
+            return loaded if isinstance(loaded, dict) else None
+    return None
+
+
+def _documentation_impact_plan(root: Path) -> dict[str, Any]:
+    project_doc = _read_project_json(root)
+    impact_setting = (
+        project_doc.get("documentation_impact")
+        if isinstance(project_doc, dict)
+        else None
+    )
+    default_candidates = (
+        root / "docs" / "impact-map.json",
+        root / "litai" / "docs" / "impact-map.json",
+    )
+    map_path: str | None = None
+    if isinstance(impact_setting, str):
+        map_path = impact_setting
+    elif isinstance(impact_setting, dict):
+        map_path = "literate.project.json#documentation_impact"
+    else:
+        for candidate in default_candidates:
+            if candidate.is_file():
+                map_path = candidate.relative_to(root).as_posix()
+                break
+    return {
+        "status": "available" if map_path is not None else "advisory",
+        "impact_map": map_path,
+        "impact_command": "litai docs impact .",
+        "check_changed_command": "litai docs check --changed .",
+        "check_all_command": "litai docs check --all .",
+        "pr_impact_command": 'litai docs impact . --base "$CI_BASE_SHA"',
+        "pr_check_changed_command": (
+            'litai docs check . --changed --base "$CI_BASE_SHA"'
+        ),
+    }
+
+
+def _dependency_closure_plan(
+    policy: dict[str, Any] | None, refusal: str | None
+) -> dict[str, Any]:
+    settings = policy or {}
+    return {
+        "policy": "per_test_upstream_dependency_closure",
+        "configured": policy is not None,
+        "selection_refusal": refusal,
+        "mode": settings.get("mode", "auto"),
+        "shared_core_globs": list(settings.get("shared_core_globs", ())),
+        "ecosystem_tiers": list(settings.get("ecosystem_tiers", ())),
+        "max_impact_ratio": settings.get("max_impact_ratio"),
+        "guidance": (
+            "Pin each impacted test to its upstream dependency closure (component "
+            "lock pin, direct interface contracts, and selected-flavor toolchains); "
+            "fall back to full suite when shared_core_globs match or impact ratio "
+            "exceeds max_impact_ratio."
         ),
     }
 

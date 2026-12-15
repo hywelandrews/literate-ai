@@ -1262,6 +1262,8 @@ class ProjectDefinition:
     scale_limits: ProjectScaleLimits | None = None
     framework_directory: str | None = None
     agent_entrypoints: tuple[str, ...] | None = None
+    documentation_impact: str | dict[str, Any] | None = None
+    test_impact: dict[str, Any] | None = None
 
     SCHEMA: ClassVar[str] = PROJECT_DEFINITION_SCHEMA
 
@@ -1292,6 +1294,80 @@ class ProjectDefinition:
             self.scale_limits, ProjectScaleLimits
         ):
             fail("ProjectDefinition.scale_limits", "must be ProjectScaleLimits")
+        if self.documentation_impact is not None:
+            if isinstance(self.documentation_impact, str):
+                _relative_path(
+                    self.documentation_impact,
+                    "ProjectDefinition.documentation_impact",
+                )
+            elif isinstance(self.documentation_impact, dict):
+                if (
+                    self.documentation_impact.get("schema")
+                    != "urn:literate-ai:schema:v2:documentation-impact-map"
+                    or not isinstance(self.documentation_impact.get("entries"), list)
+                ):
+                    fail(
+                        "ProjectDefinition.documentation_impact",
+                        "inline mapping must use schema "
+                        "'urn:literate-ai:schema:v2:documentation-impact-map' "
+                        "with an entries list",
+                    )
+            else:
+                fail(
+                    "ProjectDefinition.documentation_impact",
+                    "must be a relative POSIX path or inline impact-map object",
+                )
+        if self.test_impact is not None:
+            if not isinstance(self.test_impact, dict):
+                fail("ProjectDefinition.test_impact", "must be an object")
+            allowed_keys = {
+                "mode",
+                "shared_core_globs",
+                "ecosystem_tiers",
+                "max_impact_ratio",
+            }
+            unknown_keys = set(self.test_impact) - allowed_keys
+            if unknown_keys:
+                fail(
+                    "ProjectDefinition.test_impact",
+                    f"unknown fields: {', '.join(sorted(unknown_keys))}",
+                )
+            mode = self.test_impact.get("mode", "auto")
+            if not isinstance(mode, str) or mode not in {
+                "auto",
+                "impact",
+                "full",
+                "off",
+            }:
+                fail(
+                    "ProjectDefinition.test_impact.mode",
+                    "must be one of: auto, impact, full, off",
+                )
+            for list_key in ("shared_core_globs", "ecosystem_tiers"):
+                if list_key in self.test_impact:
+                    raw_items = self.test_impact[list_key]
+                    if (
+                        not isinstance(raw_items, list)
+                        or any(
+                            not isinstance(item, str) or not item for item in raw_items
+                        )
+                        or len(set(raw_items)) != len(raw_items)
+                    ):
+                        fail(
+                            f"ProjectDefinition.test_impact.{list_key}",
+                            "must be a list of unique non-empty strings",
+                        )
+            if "max_impact_ratio" in self.test_impact:
+                ratio = self.test_impact["max_impact_ratio"]
+                if (
+                    isinstance(ratio, bool)
+                    or not isinstance(ratio, (int, float))
+                    or not (0 < float(ratio) <= 1.0)
+                ):
+                    fail(
+                        "ProjectDefinition.test_impact.max_impact_ratio",
+                        "must be a number in (0, 1]",
+                    )
         string_value(self.project_id, "ProjectDefinition.project_id")
         semantic_version(self.version, "ProjectDefinition.version")
         string_value(self.profile, "ProjectDefinition.profile")
@@ -1582,6 +1658,10 @@ class ProjectDefinition:
             value["framework_directory"] = self.framework_directory
         if self.agent_entrypoints is not None:
             value["agent_entrypoints"] = list(self.agent_entrypoints)
+        if self.documentation_impact is not None:
+            value["documentation_impact"] = self.documentation_impact
+        if self.test_impact is not None:
+            value["test_impact"] = self.test_impact
         return value
 
     @classmethod
@@ -1688,10 +1768,14 @@ class ProjectDefinition:
                     "scale_limits",
                     "framework_directory",
                     "agent_entrypoints",
+                    "documentation_impact",
+                    "test_impact",
                 }
             ),
         )
         return cls(
+            documentation_impact=data.get("documentation_impact"),
+            test_impact=data.get("test_impact"),
             agent_entrypoints=(
                 string_tuple(data["agent_entrypoints"], f"{path}.agent_entrypoints")
                 if "agent_entrypoints" in data

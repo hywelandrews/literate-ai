@@ -191,6 +191,36 @@
             },
             "jira_issue": {"type": "string", "minLength": 1}
           }
+        },
+        "documentation_impact": {
+          "description": "Optional code/feature/bug to documentation impact map path (e.g., 'docs/impact-map.json') or inline mapping policy.",
+          "oneOf": [
+            {"$ref": "urn:literate-ai:schema:v2:project-skill-contracts#/$defs/relativePath"},
+            {"$ref": "urn:literate-ai:schema:v2:documentation-impact-map"}
+          ]
+        },
+        "test_impact": {
+          "description": "Optional test-impact selection policy for CI and local fast checks.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {"enum": ["auto", "impact", "full", "off"]},
+            "shared_core_globs": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"type": "string", "minLength": 1}
+            },
+            "ecosystem_tiers": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"type": "string", "minLength": 1}
+            },
+            "max_impact_ratio": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            }
+          }
         }
       }
     },

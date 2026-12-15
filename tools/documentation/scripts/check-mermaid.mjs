@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rename,
   rm,
   stat,
@@ -21,7 +22,9 @@ import { renderMermaid } from "@mermaid-js/mermaid-cli";
 import puppeteer from "puppeteer";
 import {
   hasChangedFilesUnderPrefix,
+  isMarkdownPath,
   markdownFiles,
+  matchesAnyPrefix,
   normalizePrefix,
 } from "./markdown-files.mjs";
 import {
@@ -99,6 +102,7 @@ export function parseArgs(
     : defaultConcurrency();
   const excludePrefixes = [];
   const excludePrefixesIfUnchanged = [];
+  const explicitFiles = [];
   let forceAll = isTruthyEnv(environment.LITAI_DOCS_CHECK_ALL);
   let changed = false;
   let baseRef = null;
@@ -177,13 +181,27 @@ export function parseArgs(
       );
       continue;
     }
+    if (arg === "--file" || arg.startsWith("--file=")) {
+      const filename =
+        arg === "--file" ? argv[index + 1] : arg.slice("--file=".length);
+      if (!filename || (arg === "--file" && filename.startsWith("-"))) {
+        throw new Error("--file requires a Markdown path relative to the repository root");
+      }
+      explicitFiles.push(filename);
+      if (arg === "--file") {
+        index += 1;
+      }
+      continue;
+    }
     if (arg === "--changed") {
       changed = true;
       const next = argv[index + 1];
       if (next && !next.startsWith("-")) {
         const remainingPositionals = argv
           .slice(index + 2)
-          .filter((token) => !token.startsWith("-"));
+          .filter((token, offset, remaining) =>
+            !token.startsWith("-") && remaining[offset - 1] !== "--file"
+          );
         if (
           configuredRoot !== null ||
           remainingPositionals.length > 0 ||
@@ -224,6 +242,7 @@ export function parseArgs(
     forceAll,
     changed: forceAll ? false : changed,
     baseRef: forceAll ? null : baseRef,
+    explicitFiles: forceAll || explicitFiles.length === 0 ? null : explicitFiles,
   };
 }
 
@@ -334,6 +353,32 @@ function sourceLabel(root, filename) {
   return path.relative(root, filename).split(path.sep).join("/");
 }
 
+async function selectExplicitMarkdownFiles(root, requestedFiles, excludePrefixes) {
+  const canonicalRoot = await realpath(root);
+  const files = new Set();
+  for (const requested of requestedFiles) {
+    const filename = path.resolve(root, requested);
+    const relative = sourceLabel(root, filename);
+    if (
+      path.isAbsolute(requested) ||
+      path.isAbsolute(relative) ||
+      relative.startsWith("../") ||
+      !isMarkdownPath(relative)
+    ) {
+      throw new Error(`--file must name a Markdown file within the repository: ${requested}`);
+    }
+    if (matchesAnyPrefix(relative, excludePrefixes)) {
+      continue;
+    }
+    const canonicalFile = path.resolve(canonicalRoot, relative);
+    if (await realpath(filename) !== canonicalFile || !(await stat(filename)).isFile()) {
+      throw new Error(`--file must name a regular, non-symlink Markdown file: ${requested}`);
+    }
+    files.add(filename);
+  }
+  return [...files].sort((left, right) => left.localeCompare(right, "en"));
+}
+
 function isSvg(content) {
   const text = content.toString("utf-8");
   return /<svg(?:\s|>)/u.test(text) && /<\/svg>\s*$/u.test(text);
@@ -412,6 +457,7 @@ export async function checkMermaid({
   excludePrefixesIfUnchanged = [],
   changed = false,
   baseRef = null,
+  explicitFiles = null,
   environment = process.env,
   toolFingerprint = null,
   launchBrowserFn = launchBrowser,
@@ -441,11 +487,18 @@ export async function checkMermaid({
     }
   }
 
-  const files = await markdownFilesFn(repositoryRoot, {
-    excludePrefixes: effectiveExcludes,
-    changed,
-    baseRef,
-  });
+  const scoped = changed || explicitFiles !== null;
+  const files = explicitFiles !== null
+    ? await selectExplicitMarkdownFiles(
+        repositoryRoot,
+        explicitFiles,
+        effectiveExcludes.map(normalizePrefix)
+      )
+    : await markdownFilesFn(repositoryRoot, {
+        excludePrefixes: effectiveExcludes,
+        changed,
+        baseRef,
+      });
 
   const diagrams = [];
   for (const filename of files) {
@@ -459,7 +512,7 @@ export async function checkMermaid({
     diagrams.push(...extractMermaidFences(markdown, label));
   }
 
-  if (diagrams.length === 0 && !changed) {
+  if (diagrams.length === 0 && !scoped) {
     throw new Error("documentation contains no Mermaid fenced diagrams");
   }
 
@@ -603,7 +656,7 @@ export async function checkMermaid({
   const scopeNote =
     effectiveExcludes.length > 0
       ? ` [excluded: ${effectiveExcludes.join(", ")}]`
-      : changed
+      : scoped
         ? " [changed]"
         : "";
   const summaryLine =

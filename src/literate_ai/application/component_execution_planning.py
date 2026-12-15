@@ -10,7 +10,7 @@ from literate_ai.authority_graph import (
     AuthorityGraphError,
     AuthorityGraphNode,
 )
-from literate_ai.contracts.component_locking import ComponentLock
+from literate_ai.contracts.component_locking import ComponentLock, ComponentLockNode
 from literate_ai.contracts.executable_components import (
     AuthoredBinaryAsset,
     ComponentActionPhase,
@@ -161,6 +161,30 @@ def _require_generation_interfaces(
                 f"generation requirement {edge.requirement_id!r} does not select one "
                 "exact provider public interface",
             )
+
+
+def node_provider_resolution_identities(
+    lock: ComponentLock,
+    node: ComponentLockNode,
+) -> tuple[ContentIdentity, ...]:
+    """Return resolutions owned by this node's graph-unique declarations."""
+
+    declared_ids = {
+        declaration.resolution_id
+        for declaration in node.revision.definition.provider_resolutions
+    }
+    # A shared Flavor can override another node's declaration. It is provenance
+    # for that resolution, not a transfer of resolution ownership.
+    return tuple(
+        sorted(
+            {
+                item.identity
+                for item in lock.provider_resolutions
+                if item.request.resolution_id in declared_ids
+            },
+            key=lambda item: item.uri,
+        )
+    )
 
 
 def plan_component_execution(
@@ -321,8 +345,8 @@ def plan_component_execution(
                 )
             ),
             direct_public_interface_identities=direct_interfaces,
-            provider_resolution_identities=tuple(
-                item.identity for item in lock.provider_resolutions
+            provider_resolution_identities=node_provider_resolution_identities(
+                lock, node
             ),
             native_sdk_input_identities=sdk_inputs.get(revision_uri, ()),
         )
@@ -369,5 +393,6 @@ __all__ = [
     "COMPONENT_EXECUTION_PLANNER_IDENTITY",
     "ComponentExecutionPlanningError",
     "authored_assets_from_lock",
+    "node_provider_resolution_identities",
     "plan_component_execution",
 ]

@@ -41,6 +41,7 @@
     "urn:literate-ai:schema:v2:lifecycle-driver-trust-binding",
     "urn:literate-ai:schema:v2:component-invalidation-decision",
     "urn:literate-ai:schema:v2:component-invalidation-table",
+    "urn:literate-ai:schema:v2:documentation-impact-map",
     "urn:literate-ai:schema:v2:candidate-repair-diagnostic",
     "urn:literate-ai:schema:v2:candidate-repair-request",
     "urn:literate-ai:schema:v2:candidate-attempt",

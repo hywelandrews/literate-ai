@@ -44,6 +44,7 @@ from literate_ai.diagnostics import (
 from literate_ai.perf import PerformanceRecorder
 from literate_ai.source_to_specification import SourceToSpecificationError
 
+from .docs_impact import add_docs_parser, docs_from_args
 from .errors import (
     CLI_ERROR_MESSAGE_CHARS,
     CLI_ERROR_SCHEMA,
@@ -129,6 +130,7 @@ _TOP_LEVEL_COMMANDS = frozenset(
         "shadow",
         "task",
         "video",
+        "docs",
     }
 )
 _CLI_CATALOG_EPILOG = """
@@ -184,6 +186,7 @@ SDLC catalog (verbs unchanged; grouped for flow):
     litai project test-receipt require-current-evidence
     litai project source-intelligence sync | check
     litai project mac-contract
+    litai docs impact | check
     litai component migrate
     litai learn
     litai design refine | explain | accept
@@ -543,6 +546,8 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         from .profile import profile_from_args
 
         return profile_from_args(args), 0
+    if args.command == "docs":
+        return docs_from_args(args)
     return spec_from_args(args)
 
 
@@ -3248,6 +3253,11 @@ def _parser() -> JsonArgumentParser:
     generate.add_argument("--recipe-id")
     generate.add_argument("--target", default="host")
     generate.add_argument(
+        "--force-regeneration",
+        action="store_true",
+        help="regenerate every Component instead of reusing local source candidates",
+    )
+    generate.add_argument(
         "--model",
         help="pipeline-default coding-CLI model; narrower scopes may override it",
     )
@@ -3271,8 +3281,8 @@ def _parser() -> JsonArgumentParser:
         "--admit",
         action="store_true",
         help=(
-            "independently execute source tests and publish verifier-admitted "
-            "source-only cache membership"
+            "freshly generate source, independently execute its tests, and publish "
+            "verifier-admitted source-only cache membership"
         ),
     )
     generate.add_argument(
@@ -3519,6 +3529,7 @@ def _parser() -> JsonArgumentParser:
     profile.add_argument("--allow-host-execution", action="store_true")
 
     add_spec_parser(commands)
+    add_docs_parser(commands)
     return parser
 
 

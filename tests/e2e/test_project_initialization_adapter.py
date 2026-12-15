@@ -31,6 +31,7 @@ from literate_ai.contracts import (
     RepositoryParentSelection,
     StandardLanguageCommandProfile,
 )
+from literate_ai.documentation_impact import compute_documentation_impact
 from tests.support.root_parent_adapter import (
     RootParentProjectInitializationAdapter as FilesystemProjectInitializationAdapter,
 )
@@ -125,6 +126,24 @@ class FilesystemProjectInitializationAdapterTests(unittest.TestCase):
             self.assertFalse((target / "literate.project.json").exists())
             self.assertNotIn("README.md", result["created"])
             self.assertNotIn("README.md", {item.path for item in baseline.files})
+            impact = compute_documentation_impact(
+                target,
+                changed_files=(
+                    "litai/literate.project.json",
+                    "litai/components/demo/component.md",
+                    ".github/workflows/ci.yml",
+                ),
+            )
+            self.assertEqual(impact["impact_map_source"], "litai/docs/impact-map.json")
+            rules = {rule["id"]: rule for rule in impact["matched_rules"]}
+            self.assertEqual(
+                rules["project-components"]["matched_files"],
+                ["litai/components/demo/component.md", "litai/literate.project.json"],
+            )
+            self.assertEqual(
+                rules["project-testing-and-ci"]["matched_files"],
+                [".github/workflows/ci.yml"],
+            )
 
     def test_credential_bearing_repository_origin_is_never_persistable(self) -> None:
         for repository_url in (

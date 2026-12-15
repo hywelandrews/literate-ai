@@ -84,10 +84,15 @@ def capture_selected_harness_evidence(
         raise ValueError(
             "Selected harness scope is stale; explicit evidence refresh required"
         )
-    expected_wrapper = render_harness_wrapper(
-        inventory, legacy_directory=source.layout.implementation_directory
-    ).encode("utf-8")
-    if wrapper_raw != expected_wrapper:
+    if not any(
+        wrapper_raw
+        == render_harness_wrapper(
+            inventory,
+            legacy_directory=source.layout.implementation_directory,
+            _include_documentation_targets=include_documentation_targets,
+        ).encode("utf-8")
+        for include_documentation_targets in (True, False)
+    ):
         raise ValueError("Selected harness wrapper differs from its recorded inventory")
     source.require_current()
     with tempfile.TemporaryDirectory(

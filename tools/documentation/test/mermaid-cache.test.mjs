@@ -443,6 +443,64 @@ test("scoping supports --exclude-prefix, --exclude-prefix-if-unchanged, --change
   }
 });
 
+test("explicit files bypass Git discovery, reuse cache, and cannot narrow --all", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "litai-mermaid-files-"));
+  try {
+    await writeFile(
+      path.join(root, "impacted.md"),
+      "```mermaid\nflowchart LR\n  Impacted --> Ready\n```\n"
+    );
+    await writeFile(path.join(root, "without fences.md"), "# Notes\n");
+    await writeFile(
+      path.join(root, "unrelated.md"),
+      "```mermaid\nflowchart LR\n  BROKEN\n```\n"
+    );
+    const argv = [
+      "--changed", root, "--file", "impacted.md", "--file=without fences.md",
+      "--file=./impacted.md",
+    ];
+    const options = parseArgs(argv, { environment: {} });
+    assert.equal(options.repositoryRoot, root);
+    assert.equal(options.baseRef, null);
+    const renderer = createFakeRenderer({ failOn: "BROKEN" });
+    const renderOptions = {
+      toolFingerprint: "lock:v1",
+      launchBrowserFn: renderer.launchBrowserFn,
+      renderMermaidFn: renderer.renderMermaidFn,
+    };
+    const cold = await checkMermaid({ ...options, ...renderOptions });
+    assert.equal(cold.filesScanned, 2);
+    assert.equal(cold.diagramsTotal, 1);
+    assert.equal(cold.renderedCount, 1);
+
+    const warm = await checkMermaid({ ...options, ...renderOptions });
+    assert.equal(warm.cacheHits, 1);
+    assert.equal(warm.browserLaunched, false);
+
+    const noFences = await checkMermaid({
+      ...parseArgs([root, "--file=without fences.md"], { environment: {} }),
+      ...renderOptions,
+    });
+    assert.equal(noFences.filesScanned, 1);
+    assert.equal(noFences.diagramsTotal, 0);
+    assert.equal(noFences.browserLaunched, false);
+
+    await assert.rejects(
+      checkMermaid({
+        ...parseArgs([...argv, "--all"], { environment: {} }),
+        ...renderOptions,
+      }),
+      /unrelated\.md:3: error: Mermaid render failed:/u
+    );
+    await assert.rejects(
+      checkMermaid({ ...options, explicitFiles: ["../outside.md"], ...renderOptions }),
+      /must name a Markdown file within the repository/u
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("parseArgs supports CLI flags, environment overrides, and rejects unknown options", () => {
   const parsed = parseArgs(
     [
@@ -467,7 +525,7 @@ test("parseArgs supports CLI flags, environment overrides, and rejects unknown o
   assert.equal(parsed.noCache, false);
 
   const envControlled = parseArgs(
-    ["/tmp/repo", "--exclude-prefix", "labs/", "--changed"],
+    ["/tmp/repo", "--exclude-prefix", "labs/", "--changed", "--file=one.md"],
     {
       environment: {
         LITAI_MERMAID_NO_CACHE: "1",
@@ -481,7 +539,9 @@ test("parseArgs supports CLI flags, environment overrides, and rejects unknown o
   assert.equal(envControlled.forceAll, true);
   assert.deepEqual(envControlled.excludePrefixes, []);
   assert.equal(envControlled.changed, false);
+  assert.equal(envControlled.explicitFiles, null);
 
+  assert.throws(() => parseArgs(["--file", "--all"], { environment: {} }), /--file requires/u);
   assert.throws(() => parseArgs(["--unknown-flag"], { environment: {} }), /unknown option/u);
   assert.throws(
     () => parseArgs(["--concurrency", "0"], { environment: {} }),

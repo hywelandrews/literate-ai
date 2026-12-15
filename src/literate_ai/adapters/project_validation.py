@@ -1193,10 +1193,28 @@ def validated_project_authority_identity(
     )
 
 
+def component_scoped_project_authority_identity(
+    selected: Path,
+) -> ContentIdentity:
+    """Return repository-lineage authority for single-Component Standard rebuilds.
+
+    Consistent with ``component_lock_planning._effective_authority_graph_identity``,
+    unrelated documentation, sibling Components, and unrelated Flavors do not
+    churn this identity while repository lineage changes still fail closed.
+    """
+
+    from literate_ai.project_authority_graph import (
+        project_lineage_authority_identity,
+    )
+
+    return ContentIdentity.parse_uri(project_lineage_authority_identity(selected))
+
+
 __all__ = [
     "FilesystemProjectValidationAdapter",
     "PROJECT_VALIDATION_SCHEMA",
     "ProjectValidationError",
+    "component_scoped_project_authority_identity",
     "validate_project",
     "validated_project_authority_identity",
 ]

@@ -952,6 +952,104 @@ class GenerationRecipe:
             )
         return canonical_identity(value).uri
 
+    @property
+    def node_recipe_identity(self) -> str:
+        """Return a lock-independent identity for this node's generation semantics.
+
+        Excludes whole-graph ``component_lock_identity``, the whole-graph
+        ``("component_lock", ...)`` resolved input, and whole-graph SBOM custody
+        while hashing every node-scoped authority input (documents, selected
+        Flavors/skills, generation key, direct public interfaces, and node-scoped
+        SBOM components/edges). ``identity`` retains full lock custody for audit
+        and provenance contracts.
+        """
+
+        value: dict[str, object] = {
+            "schema": "literate-ai/node-generation-recipe@1",
+            "recipe_id": self.recipe_id,
+            "application_id": self.application_id,
+            "generation_mode": self.generation_mode,
+            "documents": [
+                {"path": item.path, "identity": item.identity}
+                for item in self.documents
+            ],
+            "flavors": [
+                {
+                    "flavor_id": item.flavor_id,
+                    "axis": item.axis,
+                    "value": item.value,
+                    "documents": [
+                        {"path": document.path, "identity": document.identity}
+                        for document in item.documents
+                    ],
+                    "models": list(item.models),
+                    "conflicts": list(item.conflicts),
+                    "coordinate_uri": item.coordinate_uri,
+                    "revision_identity": item.revision_identity,
+                    "specification_set_identity": item.specification_set_identity,
+                    "skills": [skill.to_dict() for skill in item.skills],
+                }
+                for item in self.flavors
+            ],
+            "required_entrypoint": self.required_entrypoint,
+            "models": list(self.models),
+            "skills": [skill.to_dict() for skill in self.skills],
+            "closed_skills": [skill.to_dict() for skill in self.resolved_skills],
+            "resolved_inputs": [
+                list(item)
+                for item in self.resolved_inputs
+                if item[0] != "component_lock"
+            ],
+            "node_sbom_graph": (
+                None
+                if self.managed_sbom_graph is None
+                else {
+                    "root_ref": self.managed_sbom_graph.root_ref,
+                    "components": [
+                        item.to_dict() for item in self.managed_sbom_graph.components
+                    ],
+                    "edges": [item.to_dict() for item in self.managed_sbom_graph.edges],
+                }
+            ),
+            "model_scope": (
+                None if self.model_scope is None else self.model_scope.to_dict()
+            ),
+        }
+        flavor_bindings = [
+            {
+                "slot_id": slot_id,
+                "flavor_id": flavor.flavor_id,
+                "revision_identity": flavor.revision_identity,
+            }
+            for flavor in self.flavors
+            for slot_id in flavor.slot_ids
+        ]
+        if flavor_bindings:
+            value["flavor_bindings"] = flavor_bindings
+        if self.required_entrypoints:
+            value["required_entrypoints"] = list(self.required_entrypoints)
+        if self.deployment_units:
+            value["deployment_units"] = [
+                item.to_dict() for item in self.deployment_units
+            ]
+        if self.library_import_surface is not None:
+            value["library_import_surface"] = self.library_import_surface.to_dict()
+        if self.cpp_library_build is not None:
+            value["cpp_library_build"] = self.cpp_library_build.to_dict()
+        if self.library_dependencies:
+            value["library_dependencies"] = [
+                item.to_dict() for item in self.library_dependencies
+            ]
+        if self.native_sdk_dependencies:
+            value["native_sdk_dependencies"] = [
+                item.to_dict() for item in self.native_sdk_dependencies
+            ]
+        if self.generated_test_coverage_authority is not None:
+            value["generated_test_coverage"] = (
+                self.generated_test_coverage_authority.to_dict()
+            )
+        return canonical_identity(value).uri
+
     def model_for(self, coding_cli: str) -> str | None:
         if self.model_scope is not None:
             if self.model_scope.provider_id != coding_cli:

@@ -1,0 +1,33 @@
+{
+  "schema": "urn:literate-ai:schema:v2:documentation-impact-map",
+  "entries": [
+    {
+      "id": "project-components",
+      "kind": "subsystem",
+      "code_globs": [
+        "components/**",
+        "literate.project.json"
+      ],
+      "docs": [
+        "docs/README.md",
+        "docs/roadmap/active-work.md"
+      ],
+      "conference_site_relevant": false
+    },
+    {
+      "id": "project-testing-and-ci",
+      "kind": "subsystem",
+      "code_globs": [
+        "tests/**",
+        "Makefile",
+        "litai.harness.mk",
+        ".github/workflows/**"
+      ],
+      "docs": [
+        "docs/user/test-matrix.md",
+        "docs/user/bootstrap.md"
+      ],
+      "conference_site_relevant": false
+    }
+  ]
+}

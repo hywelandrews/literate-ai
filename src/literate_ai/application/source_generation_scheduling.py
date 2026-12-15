@@ -60,6 +60,16 @@ class ComponentSourceGenerationRunner(Protocol):
     ) -> SourceGenerationRunOutput: ...
 
 
+class ComponentSourceGenerationResumeProvider(Protocol):
+    """Materialize and validate a candidate in the current node workspace."""
+
+    def __call__(
+        self,
+        prepared: PreparedComponentGenerationNode[Any, Any],
+        /,
+    ) -> SourceGenerationResumeCandidate | None: ...
+
+
 class ComponentContextEvidenceRecorder(Protocol):
     """Receive the final exact bounded request/result pair for durable projection."""
 
@@ -357,6 +367,7 @@ def execute_component_source_generation_node(
     explicitly_invalid: bool,
     runner: ComponentSourceGenerationRunner,
     context_evidence_recorder: ComponentContextEvidenceRecorder | None = None,
+    resume_provider: ComponentSourceGenerationResumeProvider | None = None,
 ) -> ComponentSourceGenerationExecution:
     """Reuse or generate source for one complete prepared node, then stop."""
 
@@ -366,21 +377,19 @@ def execute_component_source_generation_node(
     )
     if not callable(runner):
         raise TypeError("runner must be callable")
-    if reused is not None:
-        execution = ComponentSourceGenerationExecution(
-            _result(
-                prepared,
-                recipe_identity,
-                SourceGenerationDisposition.REUSED,
-                output=reused,
-            ),
-            reused,
-        )
-        if context_evidence_recorder is not None:
-            context_evidence_recorder.record(prepared, execution.result)
-        return execution
     try:
-        output = runner(prepared)
+        if reused is None and not explicitly_invalid and resume_provider is not None:
+            restored = resume_provider(prepared)
+            reused = reusable_source_generation_output(
+                prepared, restored, explicitly_invalid=False
+            )
+            if restored is not None and reused is None:
+                # The restored workspace may already contain bytes; do not run the
+                # model there if current custody or budget admission fails.
+                raise ComponentSourceGenerationRunError(
+                    "restored-output-identity-mismatch"
+                )
+        output = reused if reused is not None else runner(prepared)
         if not isinstance(output, SourceGenerationRunOutput):
             raise ComponentSourceGenerationRunError("runner-output-invalid")
         if not _output_matches(output, prepared, recipe_identity):
@@ -395,12 +404,16 @@ def execute_component_source_generation_node(
                 prepared,
                 recipe_identity,
                 (
-                    SourceGenerationDisposition.RETAINED
+                    SourceGenerationDisposition.REUSED
+                    if reused is not None
+                    else SourceGenerationDisposition.RETAINED
                     if output.provenance.retained_source_identity is not None
                     else SourceGenerationDisposition.GENERATED
                 ),
                 output=output,
-                runtime_observation=output.runtime_observation,
+                runtime_observation=(
+                    None if reused is not None else output.runtime_observation
+                ),
             ),
             output,
         )
@@ -518,6 +531,7 @@ def schedule_source_generation_executions(
     runner: ComponentSourceGenerationRunner,
     max_parallelism: int = 1,
     context_evidence_recorder: ComponentContextEvidenceRecorder | None = None,
+    resume_provider: ComponentSourceGenerationResumeProvider | None = None,
 ) -> tuple[ComponentSourceGenerationExecution, ...]:
     """Schedule source-only work while retaining each full typed runner output."""
 
@@ -532,6 +546,8 @@ def schedule_source_generation_executions(
         )
     if not callable(runner):
         raise TypeError("runner must be callable")
+    if resume_provider is not None and not callable(resume_provider):
+        raise TypeError("resume_provider must be callable")
     nodes = dict(prepared_nodes)
     candidates = {} if resume_candidates is None else dict(resume_candidates)
     plans = _preflight(execution_plan, invalidation, nodes, candidates)
@@ -585,6 +601,7 @@ def schedule_source_generation_executions(
                     explicitly_invalid=uri in explicitly_invalid,
                     runner=runner,
                     context_evidence_recorder=context_evidence_recorder,
+                    resume_provider=resume_provider,
                 )
                 pending[future] = (uri, prepared, recipe_identity)
 
@@ -611,6 +628,7 @@ __all__ = [
     "ComponentContextEvidenceRecorder",
     "ComponentSourceGenerationRunError",
     "ComponentSourceGenerationRunner",
+    "ComponentSourceGenerationResumeProvider",
     "SourceGenerationSchedulingError",
     "execute_component_source_generation_node",
     "schedule_source_generation",

@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 
 from literate_ai._cache_lock import (
@@ -43,6 +44,11 @@ from literate_ai.adapters.models.coding_cli import (
     _planned_generation_prompt,
     _requested_route_digests,
     _requested_stage_ids,
+    _require_recipe_authority_sbom,
+    validate_cpp_bazel_rule_attributes,
+    validate_javascript_generation_handoff,
+    validate_make_language_tool_quoting,
+    validate_rust_bazel_source_closure,
 )
 from literate_ai.application.models import GenerationExecutionPlan
 from literate_ai.cache_directories import (
@@ -52,6 +58,8 @@ from literate_ai.cache_directories import (
 )
 from literate_ai.contracts import (
     CYCLONEDX_SOURCE_SBOM_PATH,
+    LEGACY_LITERATE_COMPONENT_COMPOSITION_IDENTITY_PROPERTY,
+    LITERATE_RESOLVED_GRAPH_IDENTITY_PROPERTY,
     ContentIdentity,
     CycloneDxLifecycle,
     SourceCacheModelBinding,
@@ -68,6 +76,7 @@ from literate_ai.contracts.model_scopes import (
     RETAINED_SOURCE_NO_MODEL_SELECTOR,
     RETAINED_SOURCE_PROVIDER,
 )
+from literate_ai.contracts.paths import canonical_relative_posix_paths
 from literate_ai.generated_tests import (
     GENERATED_TEST_SUITE_PATH,
     validate_generated_test_suite,
@@ -92,10 +101,89 @@ _NON_REUSABLE_STAGE_PLAN_FIELDS = frozenset(
 )
 
 
+_NON_REUSABLE_NODE_STAGE_PLAN_FIELDS = frozenset(
+    {
+        *_NON_REUSABLE_STAGE_PLAN_FIELDS,
+        # ComponentGenerationPlan binds component_graph_identity (whole-graph
+        # ComponentLock.identity), ContextManifest segment 0 hashes the envelope
+        # carrying whole-lock custody tokens, and recipe_identity hashes
+        # component_lock_identity. Per-node accepted-source lookup binds
+        # generation_key_identity, node_recipe_identity, and the normalized
+        # bounded prompt instead so editing sibling Component A never invalidates
+        # unchanged sibling Component B.
+        "component_generation_plan_identity",
+        "context_manifest_identity",
+        "recipe_identity",
+    }
+)
+
+
+def _normalize_lock_custody_text(text: str, recipe: GenerationRecipe) -> str:
+    """Replace whole-graph lock custody tokens while preserving all node semantics."""
+
+    normalized = text.replace(recipe.identity, recipe.node_recipe_identity)
+    lock_uri = recipe.component_lock_identity.uri
+    lock_digest = recipe.component_lock_identity.digest
+    normalized = normalized.replace(lock_uri, "<component-lock-custody>")
+    normalized = normalized.replace(lock_digest, "<component-lock-custody-digest>")
+    return normalized
+
+
+def _normalize_lock_custody_bytes(content: bytes, recipe: GenerationRecipe) -> bytes:
+    """Byte-level equivalent of ``_normalize_lock_custody_text``."""
+
+    normalized = content.replace(
+        recipe.identity.encode("ascii"),
+        recipe.node_recipe_identity.encode("ascii"),
+    )
+    normalized = normalized.replace(
+        recipe.component_lock_identity.uri.encode("ascii"),
+        b"<component-lock-custody>",
+    )
+    normalized = normalized.replace(
+        recipe.component_lock_identity.digest.encode("ascii"),
+        b"<component-lock-custody-digest>",
+    )
+    return normalized
+
+
+def _node_execution_plan_identity(
+    execution_plan: GenerationExecutionPlan,
+    recipe: GenerationRecipe,
+) -> ContentIdentity:
+    """Compute a lock-independent execution-plan identity for per-node cache lookup."""
+
+    plan_dict = execution_plan.to_dict()
+    stages = plan_dict.get("model_stages")
+    if isinstance(stages, list) and len(stages) == len(execution_plan.model_stages):
+        normalized_stages = []
+        for stage, stage_dict in zip(execution_plan.model_stages, stages, strict=True):
+            normalized_instructions = _normalize_lock_custody_text(
+                stage.instructions, recipe
+            )
+            normalized_stages.append(
+                {
+                    **stage_dict,
+                    "instructions_digest": canonical_identity(
+                        normalized_instructions
+                    ).uri,
+                }
+            )
+        plan_dict["model_stages"] = normalized_stages
+    return canonical_identity(plan_dict)
+
+
+def _is_node_scoped(stage_request: Mapping[str, object]) -> bool:
+    prior = stage_request.get("prior_stage_outputs")
+    plan = prior.get("plan") if isinstance(prior, Mapping) else None
+    return isinstance(plan, Mapping) and "generation_key_identity" in plan
+
+
 def _accepted_source_semantics_identity(
     stage_request: Mapping[str, object],
     *,
     bounded_prompt: bytes | None,
+    recipe: GenerationRecipe | None = None,
 ) -> ContentIdentity:
     """Identify source-affecting stage input without session transaction custody."""
 
@@ -113,18 +201,27 @@ def _accepted_source_semantics_identity(
             "accepted-source stage outputs must be a canonical object"
         )
     plan = prior.get("plan")
+    is_node_scoped = _is_node_scoped(semantic_request)
     if isinstance(plan, dict):
-        prior["plan"] = {
-            key: value
-            for key, value in plan.items()
-            if key not in _NON_REUSABLE_STAGE_PLAN_FIELDS
-        }
+        stripped = (
+            _NON_REUSABLE_NODE_STAGE_PLAN_FIELDS
+            if is_node_scoped
+            else _NON_REUSABLE_STAGE_PLAN_FIELDS
+        )
+        filtered = {key: value for key, value in plan.items() if key not in stripped}
+        if is_node_scoped and recipe is not None:
+            filtered["node_recipe_identity"] = recipe.node_recipe_identity
+        prior["plan"] = filtered
     semantic_request["prior_stage_outputs"] = prior
-    prompt_identity = (
-        None
-        if bounded_prompt is None
-        else "sha256:" + hashlib.sha256(bounded_prompt).hexdigest()
-    )
+    if bounded_prompt is None:
+        prompt_identity = None
+    else:
+        normalized_prompt = (
+            _normalize_lock_custody_bytes(bounded_prompt, recipe)
+            if is_node_scoped and recipe is not None
+            else bounded_prompt
+        )
+        prompt_identity = "sha256:" + hashlib.sha256(normalized_prompt).hexdigest()
     return canonical_identity(
         {
             "schema": "literate-ai/accepted-source-request-semantics@2",
@@ -148,30 +245,80 @@ class CachedCodingCliSourceGenerator:
         cache_root: Path,
         project_root: Path,
         force_regeneration: bool = False,
+        source_only: bool = False,
     ) -> None:
         if not isinstance(delegate, CodingCliSourceGenerator):
             raise TypeError("generated-source cache requires CodingCliSourceGenerator")
         self.delegate = delegate
         self.selection = delegate.selection
         self.project_root = Path(project_root).resolve(strict=True)
+        if not isinstance(force_regeneration, bool) or not isinstance(
+            source_only, bool
+        ):
+            raise TypeError("generated-source cache controls must be boolean")
+        self.force_regeneration = force_regeneration
+        self.source_only = source_only
+        exact_entries = Path("sources") / "sha256"
+        entries = Path("source-only") / "sha256" if source_only else exact_entries
         self.cache_root = ensure_cache_directory(
             cache_root,
             kind="generated-source",
             project_root=project_root,
-            required_subdirectories=(Path("sources") / "sha256", Path("staging")),
+            required_subdirectories=(exact_entries, entries, Path("staging")),
         )
-        self.entries = self.cache_root / "sources" / "sha256"
-        if not isinstance(force_regeneration, bool):
-            raise TypeError("force_regeneration must be boolean")
-        self.force_regeneration = force_regeneration
+        self.entries = self.cache_root / entries
         self.hits = 0
         self.misses = 0
         self.hit_seconds = 0.0
         self.generation_seconds = 0.0
         self._state_lock = threading.Lock()
         self._pending: dict[
-            int, tuple[Path, SourceDerivationCacheKey, str, CodingCliGeneration]
+            int,
+            tuple[
+                Path,
+                SourceDerivationCacheKey,
+                str,
+                CodingCliGeneration,
+                ContentIdentity,
+            ],
         ] = {}
+
+    def restore_source_only(
+        self,
+        recipe: GenerationRecipe,
+        *,
+        output_root: Path,
+        execution_plan: GenerationExecutionPlan,
+        stage_request: Mapping[str, object],
+        bounded_prompt: bytes,
+    ) -> CodingCliGeneration | None:
+        """Restore validated source bytes, not acceptance evidence."""
+        if (
+            not self.source_only
+            or self.force_regeneration
+            or not getattr(self.delegate, "cacheable", True)
+        ):
+            return None
+        key, prompt = self._key(
+            recipe, execution_plan, stage_request, bounded_prompt=bounded_prompt
+        )
+        entry = self.entries / key.accepted_source_lookup_identity.digest
+        if not entry.exists() and not path_is_link_or_reparse(entry):
+            return None
+        started = time.monotonic()
+        generated = self._load(
+            entry,
+            key=key,
+            prompt=prompt,
+            recipe=recipe,
+            output_root=output_root,
+            execution_plan=execution_plan,
+            stage_request=stage_request,
+        )
+        with self._state_lock:
+            self.hits += 1
+            self.hit_seconds += time.monotonic() - started
+        return generated
 
     def planned_request_identity(self, *args, **kwargs):
         return self.delegate.planned_request_identity(*args, **kwargs)
@@ -220,10 +367,21 @@ class CachedCodingCliSourceGenerator:
         key, prompt = self._key(
             recipe, execution_plan, stage_request, bounded_prompt=bounded_prompt
         )
-        entry = self.entries / key.identity.digest
+        entry = self.entries / (
+            key.accepted_source_lookup_identity.digest
+            if self.source_only
+            else key.identity.digest
+        )
         started = time.monotonic()
         cacheable = getattr(self.delegate, "cacheable", True)
-        if entry.exists() and not self.force_regeneration and cacheable:
+        # Source-only reuse is admitted separately by the scheduler, which may have
+        # explicitly invalidated this node. A runner call always generates afresh.
+        if (
+            not self.source_only
+            and entry.exists()
+            and not self.force_regeneration
+            and cacheable
+        ):
             generated = self._load(
                 entry,
                 key=key,
@@ -249,22 +407,46 @@ class CachedCodingCliSourceGenerator:
         # result may still seed an empty key after the outer lifecycle accepts it.
         with self._state_lock:
             if cacheable and not entry.exists():
-                self._pending[id(generated)] = (entry, key, prompt, generated)
+                self._pending[id(generated)] = (
+                    entry,
+                    key,
+                    prompt,
+                    generated,
+                    recipe.component_lock_identity,
+                )
             self.misses += 1
             self.generation_seconds += time.monotonic() - started
         return generated
 
     def accept(self, generation: CodingCliGeneration) -> None:
         """Publish one fresh result only after the caller completed acceptance."""
+        if self.source_only:
+            raise GeneratedSourceCacheError(
+                "source-only cache cannot publish acceptance"
+            )
+        self._publish_pending(generation)
 
+    def remember_validated_source(self, generation: CodingCliGeneration) -> None:
+        """Store an unaccepted candidate in the isolated source-only namespace."""
+        if not self.source_only:
+            raise GeneratedSourceCacheError("source-only cache was not configured")
+        self._publish_pending(generation)
+
+    def _publish_pending(self, generation: CodingCliGeneration) -> None:
         with self._state_lock:
             pending = self._pending.pop(id(generation), None)
         if pending is None:
             return
-        entry, key, prompt, expected = pending
+        entry, key, prompt, expected, lock_identity = pending
         if generation is not expected:
-            raise GeneratedSourceCacheError("accepted generation object changed")
-        self._publish(entry, key=key, prompt=prompt, generation=generation)
+            raise GeneratedSourceCacheError("cache generation object changed")
+        self._publish(
+            entry,
+            key=key,
+            prompt=prompt,
+            generation=generation,
+            lock_identity=lock_identity,
+        )
 
     def report(
         self,
@@ -337,6 +519,9 @@ class CachedCodingCliSourceGenerator:
             raise GeneratedSourceCacheError(
                 "coding-CLI planned request changed during cache-key construction"
             )
+        node_scoped = _is_node_scoped(stage_request)
+        if self.source_only and (not node_scoped or bounded_prompt is None):
+            raise GeneratedSourceCacheError("source-only cache requires a bounded node")
         key = SourceDerivationCacheKey(
             recipe_identity=ContentIdentity.parse_uri(recipe.identity),
             execution_plan_identity=execution_plan.identity,
@@ -353,6 +538,17 @@ class CachedCodingCliSourceGenerator:
             source_semantics_identity=_accepted_source_semantics_identity(
                 stage_request,
                 bounded_prompt=bounded_prompt,
+                recipe=recipe,
+            ),
+            node_recipe_identity=(
+                ContentIdentity.parse_uri(recipe.node_recipe_identity)
+                if node_scoped
+                else None
+            ),
+            node_execution_plan_identity=(
+                _node_execution_plan_identity(execution_plan, recipe)
+                if node_scoped
+                else None
             ),
         )
         return key, prompt
@@ -364,6 +560,7 @@ class CachedCodingCliSourceGenerator:
         key: SourceDerivationCacheKey,
         prompt: str,
         generation: CodingCliGeneration,
+        lock_identity: ContentIdentity,
     ) -> None:
         root_lock = cache_lock_path(
             self.project_root, self.cache_root, "lifecycle.lock"
@@ -376,7 +573,11 @@ class CachedCodingCliSourceGenerator:
                     project_root=self.project_root,
                 )
                 self._publish_locked(
-                    destination, key=key, prompt=prompt, generation=generation
+                    destination,
+                    key=key,
+                    prompt=prompt,
+                    generation=generation,
+                    lock_identity=lock_identity,
                 )
         except (CacheLockError, CacheDirectoryError) as exc:
             raise GeneratedSourceCacheError(
@@ -390,6 +591,7 @@ class CachedCodingCliSourceGenerator:
         key: SourceDerivationCacheKey,
         prompt: str,
         generation: CodingCliGeneration,
+        lock_identity: ContentIdentity,
     ) -> None:
         files = {
             path: content.encode("utf-8") for path, content in generation.files.items()
@@ -425,6 +627,8 @@ class CachedCodingCliSourceGenerator:
                 ),
             },
         }
+        if self.source_only:
+            manifest["component_lock_identity"] = lock_identity.uri
         try:
             ensure_safe_directory(self.cache_root / "staging")
             ensure_safe_directory(destination.parent)
@@ -452,7 +656,12 @@ class CachedCodingCliSourceGenerator:
             try:
                 with exclusive_cache_lock(lock_path):
                     if destination.exists() or path_is_link_or_reparse(destination):
-                        self._verify_entry(destination, key=key, prompt=prompt)
+                        self._verify_entry(
+                            destination,
+                            key=key,
+                            prompt=prompt,
+                            allow_node_match=self.source_only,
+                        )
                         shutil.rmtree(staging)
                     else:
                         os.replace(staging, destination)
@@ -475,13 +684,56 @@ class CachedCodingCliSourceGenerator:
         execution_plan: GenerationExecutionPlan,
         stage_request: Mapping[str, object],
     ) -> CodingCliGeneration:
-        manifest, files = self._verify_entry(entry, key=key, prompt=prompt)
+        manifest, files = self._verify_entry(
+            entry, key=key, prompt=prompt, allow_node_match=self.source_only
+        )
+        stored_key = SourceDerivationCacheKey.from_dict(manifest["cache_key"])
+        generation = manifest.get("generation")
+        if not isinstance(generation, dict):
+            raise GeneratedSourceCacheError(
+                "generated-source cache provenance is missing"
+            )
+        expected_stages = _requested_stage_ids(execution_plan, stage_request)
+        expected_routes = _requested_route_digests(execution_plan, stage_request)
+        old_suite = _validate_suite(files, recipe, stored_key.recipe_identity.uri)
+        if (
+            generation.get("generation_mode") != old_suite.generation_mode
+            or generation.get("generated_test_suite_identity")
+            != old_suite.content_identity
+            or generation.get("requested_model_stages") != list(expected_stages)
+            or generation.get("requested_route_decision_digests")
+            != list(expected_routes)
+        ):
+            raise GeneratedSourceCacheError(
+                "generated-source cache provenance differs from the current plan"
+            )
+        suite = old_suite
+        if self.source_only:
+            old_lock = ContentIdentity.parse_uri(
+                str(manifest.get("component_lock_identity"))
+            )
+            if (
+                stored_key.recipe_identity != key.recipe_identity
+                or old_lock != recipe.component_lock_identity
+            ):
+                _rebind_source_metadata(files, recipe, old_lock)
+                suite = _validate_suite(files, recipe, recipe.identity)
+            _require_recipe_authority_sbom(files[CYCLONEDX_SOURCE_SBOM_PATH], recipe)
+        source_sbom = validate_cyclonedx_bom(
+            files[CYCLONEDX_SOURCE_SBOM_PATH],
+            lifecycle=CycloneDxLifecycle.SOURCE,
+            managed_graph=recipe.managed_sbom_graph,
+        )
         supplied_root = Path(output_root)
         if path_is_link_or_reparse(supplied_root):
             raise GeneratedSourceCacheError(
                 "generated-source cache output root cannot be a link or reparse point"
             )
         root = supplied_root.resolve()
+        if self.source_only and root != supplied_root:
+            raise GeneratedSourceCacheError(
+                "source-only cache output root cannot be redirected"
+            )
         if path_is_link_or_reparse(root) or (
             root.exists() and (not root.is_dir() or any(root.iterdir()))
         ):
@@ -489,24 +741,23 @@ class CachedCodingCliSourceGenerator:
                 "generated-source cache output root must be new or empty"
             )
         root.mkdir(parents=True, exist_ok=True)
+        require_safe_directory(root)
         for path, content in files.items():
             target = root.joinpath(*path.split("/"))
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
-
-        suite = validate_generated_test_suite(
-            files[GENERATED_TEST_SUITE_PATH].decode("utf-8"),
-            recipe_identity=recipe.identity,
-            specification_references=recipe.non_acceptance_document_paths,
-            acceptance_arguments=_acceptance_argument_vectors(recipe),
-            result_shape=_acceptance_result_shape(recipe),
-            coverage_authority=recipe.generated_test_coverage_authority,
-        )
-        source_sbom = validate_cyclonedx_bom(
-            files[CYCLONEDX_SOURCE_SBOM_PATH],
-            lifecycle=CycloneDxLifecycle.SOURCE,
-            managed_graph=recipe.managed_sbom_graph,
-        )
+            with target.open("xb") as stream:
+                stream.write(content)
+        text_files = {path: content.decode("utf-8") for path, content in files.items()}
+        if self.source_only:
+            if (
+                self.delegate._collect(root, recipe.all_required_entrypoints)
+                != text_files
+            ):
+                raise GeneratedSourceCacheError("restored source workspace changed")
+            validate_cpp_bazel_rule_attributes(text_files)
+            validate_javascript_generation_handoff(text_files)
+            validate_make_language_tool_quoting(text_files)
+            validate_rust_bazel_source_closure(text_files)
         source_tree_identity = generated_source_tree_identity(files)
         provider = self.delegate.source_intelligence_provider
         source_intelligence = None
@@ -526,20 +777,6 @@ class CachedCodingCliSourceGenerator:
         elif status == "off":
             status = "off"
 
-        generation = manifest["generation"]
-        assert isinstance(generation, dict)
-        expected_stages = _requested_stage_ids(execution_plan, stage_request)
-        expected_routes = _requested_route_digests(execution_plan, stage_request)
-        if (
-            generation.get("generation_mode") != suite.generation_mode
-            or generation.get("generated_test_suite_identity") != suite.content_identity
-            or generation.get("requested_model_stages") != list(expected_stages)
-            or generation.get("requested_route_decision_digests")
-            != list(expected_routes)
-        ):
-            raise GeneratedSourceCacheError(
-                "generated-source cache provenance differs from the current plan"
-            )
         model = recipe.model_for(self.selection.name)
         # Cache hits reconstruct current invocation metadata without launching a
         # child. Own the same private provider state while constructing argv.
@@ -552,7 +789,7 @@ class CachedCodingCliSourceGenerator:
         )
         self.selection.require_unchanged()
         return CodingCliGeneration(
-            files={path: content.decode("utf-8") for path, content in files.items()},
+            files=text_files,
             coding_cli=self.selection.name,
             executable=self.selection.executable,
             model=model,
@@ -583,6 +820,7 @@ class CachedCodingCliSourceGenerator:
         *,
         key: SourceDerivationCacheKey,
         prompt: str,
+        allow_node_match: bool = False,
     ) -> tuple[dict[str, object], dict[str, bytes]]:
         try:
             require_safe_directory(entry)
@@ -616,12 +854,20 @@ class CachedCodingCliSourceGenerator:
             raise GeneratedSourceCacheError(
                 "generated-source cache manifest is invalid"
             ) from exc
+        if not isinstance(manifest, dict) or manifest.get("schema") != _SCHEMA:
+            raise GeneratedSourceCacheError(
+                "generated-source cache manifest is invalid"
+            )
+        stored_key = SourceDerivationCacheKey.from_dict(manifest.get("cache_key"))
+        prompt_identity = canonical_identity(prompt_text)
         if (
-            not isinstance(manifest, dict)
-            or manifest.get("schema") != _SCHEMA
-            or SourceDerivationCacheKey.from_dict(manifest.get("cache_key")) != key
-            or manifest.get("prompt_identity") != canonical_identity(prompt).uri
-            or prompt_text != prompt
+            manifest.get("prompt_identity") != prompt_identity.uri
+            or stored_key.request_identity != prompt_identity
+            or (
+                stored_key.accepted_source_lookup != key.accepted_source_lookup
+                if allow_node_match
+                else stored_key != key or prompt_text != prompt
+            )
         ):
             raise GeneratedSourceCacheError(
                 "generated-source cache entry does not match its derivation"
@@ -649,6 +895,9 @@ class CachedCodingCliSourceGenerator:
                     "generated-source cache repeats a file path"
                 )
             expected[path] = (int(item["size"]), str(item["identity"]))
+        canonical_relative_posix_paths(
+            expected, label="generated-source cache file path"
+        )
         files: dict[str, bytes] = {}
         actual_metadata = {_MANIFEST, _PROMPT}
         for path, metadata in _cache_entry_files(entry):
@@ -684,6 +933,47 @@ class CachedCodingCliSourceGenerator:
                 "generated-source cache tree identity changed"
             )
         return manifest, files
+
+
+def _validate_suite(
+    files: Mapping[str, bytes], recipe: GenerationRecipe, identity: str
+):
+    return validate_generated_test_suite(
+        files[GENERATED_TEST_SUITE_PATH],
+        recipe_identity=identity,
+        specification_references=recipe.non_acceptance_document_paths,
+        acceptance_arguments=_acceptance_argument_vectors(recipe),
+        result_shape=_acceptance_result_shape(recipe),
+        coverage_authority=recipe.generated_test_coverage_authority,
+    )
+
+
+def _rebind_source_metadata(
+    files: dict[str, bytes], recipe: GenerationRecipe, old_lock: ContentIdentity
+) -> None:
+    """Rebind only framework-owned, exact-lock fields of validated artifacts."""
+    suite = json.loads(files[GENERATED_TEST_SUITE_PATH])
+    suite["recipe_identity"] = recipe.identity
+    files[GENERATED_TEST_SUITE_PATH] = canonical_json_bytes(suite)
+    graph = recipe.managed_sbom_graph
+    if graph is None:
+        raise GeneratedSourceCacheError("source-only cache requires a managed graph")
+    if old_lock == graph.resolved_graph_identity:
+        return
+    sbom = files[CYCLONEDX_SOURCE_SBOM_PATH]
+    validate_cyclonedx_bom(
+        sbom,
+        lifecycle=CycloneDxLifecycle.SOURCE,
+        managed_graph=replace(graph, resolved_graph_identity=old_lock),
+    )
+    document = json.loads(sbom)
+    for prop in document["metadata"]["properties"]:
+        if prop["name"] in {
+            LITERATE_RESOLVED_GRAPH_IDENTITY_PROPERTY,
+            LEGACY_LITERATE_COMPONENT_COMPOSITION_IDENTITY_PROPERTY,
+        }:
+            prop["value"] = graph.resolved_graph_identity.uri
+    files[CYCLONEDX_SOURCE_SBOM_PATH] = canonical_json_bytes(document)
 
 
 def _cache_entry_files(entry: Path) -> Iterator[tuple[Path, os.stat_result]]:

@@ -1641,10 +1641,11 @@ Component receives a distinct freshly allocated child workspace. The command's
 generation key, workspace identity and locator, node result, source candidate, and
 provenance. Consumers must locate a tree through that envelope rather than guessing an
 output path. Without `--admit`, this phase performs no indexing, build, test, execution,
-acceptance, or publication. With `--admit`, it performs only verifier-owned source
-tests and source-only publication; object and later claims remain absent. Cache hits
-are consumed only when previously accepted membership exists; new candidates do not
-become reusable merely because generation succeeded.
+acceptance, or publication to the accepted-source cache. It can restore unchanged,
+locally validated source candidates into fresh workspaces without another model call.
+These candidates are not accepted-source evidence. `--force-regeneration` bypasses
+source reuse. With `--admit`, the command runs verifier-owned source tests and
+publishes exact admitted source; object and later claims remain absent.
 
 ```console
 litai lock samples/full-stack-rust-js \
@@ -2234,6 +2235,28 @@ maintained mechanism exists for pytest, Jest, Go, cargo-nextest, GoogleTest/CTes
 Swift, or says the mechanism is unavailable. Missing or untrusted impact maps select
 the full suite. Compose is impact then shard. This repository's checkpointed
 Linux/macOS unittest jobs stay unsharded.
+
+An optional `test_impact` policy can require stricter selection. `full` and `off`
+never omit tests. For `auto` and `impact`, shared-core changes force the full
+suite. A coverage database by itself does not prove the per-test Component lock,
+public interfaces, and selected Flavor/toolchain closure, or the configured
+`max_impact_ratio`; missing proof also selects the full suite. Inspect
+`upstream_dependency_closure.selection_refusal` in the CI plan for the reason.
+
+For a pull request, pass the CI-provided base commit explicitly:
+
+```bash
+litai docs impact . --base "$CI_BASE_SHA"
+litai docs check . --changed --base "$CI_BASE_SHA"
+```
+
+`docs impact` combines [authored rules](../impact-map.json) with Markdown reverse
+references and the immediate link neighbors of edited Markdown. Adopting projects
+can supply `documentation_impact` as a project-relative JSON path or inline map;
+without it, the CLI looks for `docs/impact-map.json` in the scaffold. Use repeatable
+`--changed-file PATH` flags to inspect an explicit change set. `docs check --changed`
+validates the graph and scopes the optional cached Mermaid renderer to impacted
+Markdown; `docs check --all` keeps full documentation coverage.
 
 `litai project mac-contract RESOLVED_BOM --platform HOST_FAMILY [...]` is the
 interoperability bridge for MAC runners and their OpenShell sandboxes. It accepts one

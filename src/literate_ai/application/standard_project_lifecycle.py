@@ -1916,6 +1916,9 @@ class StandardProjectLifecycleService:
                         edge.provider_revision.uri
                     )
         regenerate = {item.uri for item in invalidation.regenerate}
+        rebuild_set = {item.uri for item in invalidation.rebuild}
+        retest_set = {item.uri for item in invalidation.retest}
+        strict_invalidation = (rebuild_set < expected) or (retest_set < expected)
         generated: dict[str, SourceGenerationNodeResult] = {}
         planned: dict[str, StandardComponentBuildPlan] = {}
         results: dict[str, StandardNodeLifecycleResult] = {}
@@ -2207,6 +2210,11 @@ class StandardProjectLifecycleService:
                             if scoped_execution
                             else None,
                             partial(accepted_build_providers, uri),
+                            must_rebuild=(strict_invalidation and uri in rebuild_set),
+                            must_retest=(strict_invalidation and uri in retest_set),
+                            in_invalidation_scope=(
+                                uri in rebuild_set or uri in retest_set
+                            ),
                         )
                         advance_step(uri)
                         continue
@@ -3679,6 +3687,9 @@ class StandardProjectLifecycleService:
         | None = None,
         initial_attempts: tuple[CandidateAttempt, ...] = (),
         initial_repair_request: CandidateRepairRequest | None = None,
+        must_rebuild: bool = False,
+        must_retest: bool = False,
+        in_invalidation_scope: bool = True,
     ) -> Generator[
         _LifecycleStep,
         object,
@@ -3714,6 +3725,11 @@ class StandardProjectLifecycleService:
                 artifact_inputs,
                 execution_inputs,
                 accepted_build_providers,
+                must_rebuild=(must_rebuild if attempt_index == 0 else True),
+                must_retest=(must_retest if attempt_index == 0 else True),
+                in_invalidation_scope=(
+                    in_invalidation_scope if attempt_index == 0 else True
+                ),
             )
             if (
                 result.failure_evidence is not None
@@ -3729,6 +3745,9 @@ class StandardProjectLifecycleService:
                 if (
                     self.candidate_repair_port is None
                     or output.provenance.retained_source_identity is not None
+                    or isinstance(
+                        source_cache_membership, StandardSourceAdmissionMembership
+                    )
                 ):
                     diagnostic = CandidateRepairDiagnostic(
                         result.component_revision,
@@ -3877,17 +3896,23 @@ class StandardProjectLifecycleService:
         generation_candidate = None
         if candidate is not None:
             generation_candidate = candidate.generation
+        elif isinstance(source_cache_membership, StandardSourceAdmissionMembership):
+            generation_candidate = rebind_standard_source_admission_generation(
+                execution_plan, prepared, source_cache_membership
+            )
+            if (
+                reusable_source_generation_output(
+                    prepared, generation_candidate, explicitly_invalid=False
+                )
+                is None
+            ):
+                raise StandardProjectLifecycleError(
+                    "standard_lifecycle.source_admission_mismatch",
+                    "verifier-admitted source cannot fall back to generation",
+                )
         elif source_cache_membership is not None:
-            generation_candidate = (
-                rebind_standard_source_admission_generation(
-                    execution_plan, prepared, source_cache_membership
-                )
-                if isinstance(
-                    source_cache_membership, StandardSourceAdmissionMembership
-                )
-                else rebind_standard_source_cache_generation(
-                    execution_plan, prepared, source_cache_membership
-                )
+            generation_candidate = rebind_standard_source_cache_generation(
+                execution_plan, prepared, source_cache_membership
             )
         elif source_generation_resume is not None:
             generation_candidate = source_generation_resume
@@ -3955,6 +3980,10 @@ class StandardProjectLifecycleService:
             [], tuple[StandardComponentAcceptanceEvidence, ...]
         ]
         | None = None,
+        *,
+        must_rebuild: bool = False,
+        must_retest: bool = False,
+        in_invalidation_scope: bool = True,
     ) -> Generator[
         _LifecycleStep,
         object,
@@ -4304,8 +4333,10 @@ class StandardProjectLifecycleService:
             plan.identity,
         )
         if (
-            execution_inputs is None
-            and candidate is not None
+            candidate is not None
+            and not must_rebuild
+            and not must_retest
+            and (execution_inputs is None or not in_invalidation_scope)
             and self._resume_matches(candidate, plan)
         ):
             return generation, plan, self._reused(plan, candidate, generation, output)

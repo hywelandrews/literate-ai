@@ -16,6 +16,7 @@ from literate_ai.ci_impact_run import (
     resolve_pytest_impact_run,
     write_impact_map_identity,
 )
+from literate_ai.ci_test_plan import plan_ci_tests
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _FAKE_SQLITE = b"SQLite format 3\x00" + b"\x00" * 64
@@ -86,6 +87,38 @@ class ImpactMapTrustTests(unittest.TestCase):
                 self.assertFalse(decision["use_testmon"])
                 self.assertIn("--no-testmon", decision["argv"])
                 self.assertNotIn("test_alpha.py::test_alpha", decision["argv"])
+
+
+    def test_project_policy_refuses_unverified_test_reduction(self) -> None:
+        cases = (
+            ({"mode": "full"}, "test_impact_disabled"),
+            ({"mode": "off"}, "test_impact_disabled"),
+            ({"shared_core_globs": ["core.py"]}, "test_impact_shared_core_changed"),
+            ({"max_impact_ratio": 0.5}, "test_impact_ratio_unverified"),
+            ({"mode": "impact"}, "test_impact_closure_unverified"),
+            ({"mode": []}, "test_impact_policy_invalid"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _init_git(root)
+            _write_trusted_map(root)
+            (root / "pyproject.toml").write_text("[tool.pytest.ini_options]\n")
+            (root / "core.py").write_text("# a shared input\n")
+            manifest = json.loads((REPO_ROOT / "literate.project.json").read_bytes())
+            for policy, reason in cases:
+                with self.subTest(policy=policy):
+                    manifest["test_impact"] = policy
+                    (root / "literate.project.json").write_text(json.dumps(manifest))
+                    decision = resolve_pytest_impact_run(root, testmon_available=True)
+                    self.assertTrue(decision["trust"]["trusted"])
+                    self.assertFalse(decision["use_testmon"])
+                    self.assertEqual(decision["reason"], reason)
+                    plan = plan_ci_tests(root, mode="impact")
+                    self.assertEqual(plan["selection"], "full_suite")
+                    self.assertTrue(plan["fail_closed_to_full_suite"])
+                    self.assertEqual(
+                        plan["upstream_dependency_closure"]["selection_refusal"], reason
+                    )
 
 
 class ReleaseGateSkipTests(unittest.TestCase):

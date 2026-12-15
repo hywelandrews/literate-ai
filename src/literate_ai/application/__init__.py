@@ -58,6 +58,10 @@ from .component_generation_scheduling import (
     execute_component_generation_node,
     schedule_component_generation,
 )
+from .component_invalidation import (
+    build_invalidation_table,
+    compute_invalidation_decision,
+)
 from .cutover import (
     FinalCutoverManifest,
     ObservationDecision,
@@ -486,6 +490,8 @@ __all__ = [
     "apply_flavor_selectors",
     "project_locked_generation_authority",
     "authored_assets_from_lock",
+    "build_invalidation_table",
+    "compute_invalidation_decision",
     "plan_component_execution",
     "plan_isolated_materialization",
     "prepare_component_generation_context",
