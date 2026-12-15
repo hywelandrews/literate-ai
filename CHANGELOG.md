@@ -6,6 +6,11 @@
 
 - **Contained `litai/` project identity-migration validation:** Resolve `project-identity-migrations/` history, manifest, and `conversion-authority.json` coordinates through `ProjectConfigurationStore.context` in `src/literate_ai/adapters/project_identity_migration.py` (and report the layout-relative conversion-authority path in `litai project convert-stage`), preserving strict fail-closed validation and root-layout compatibility so `litai status`, `litai verify`, and conversion-authority reads succeed after ADR 0071 `litai/` layout migration.
 
+### Performance & CI Hygiene (`1.5.2`)
+
+- **Content-addressed Mermaid render cache, bounded concurrency & scoped preflight:** Add deterministic SHA-256 content-addressed caching (keyed on cache schema version, `tools/documentation/package-lock.json` fingerprint, Puppeteer render options, and normalized diagram source) with atomic cache writes, bounded concurrent page rendering (`--concurrency`), and zero-Chromium launch on 100% cache hit in `tools/documentation/scripts/check-mermaid.mjs`; add `--exclude-prefix`, `--exclude-prefix-if-unchanged`, `--changed [base_ref]`, and `--all` / `LITAI_DOCS_CHECK_ALL=1` scoping across `markdown-files.mjs`, `check-mermaid.mjs`, and `Makefile` so `validate-preflight` skips untouched `labs/` while `documentation-check`, `release-check`, and Tier 3 CI continue verifying 100% of Markdown files; persist `_build/cache/mermaid` via pinned `actions/cache` in `.github/workflows/ci.yml`.
+- **Conference website PR trigger hygiene:** Narrow `pull_request.paths` in `.github/workflows/conference-pages.yml` to conference and attendee-facing documentation, labs, media, and site tooling so internal engineering updates (`docs/architecture/design-traceability.md`, `docs/roadmap/**`, `CHANGELOG.md`) no longer trigger redundant conference site builds on unrelated PRs while `push` to `main` preserves full site publication.
+
 ## 1.5.1 - 2026-12-14
 
 [README.md](https://github.com/jordanhubbard/literate-ai/blob/v1.5.1/README.md)

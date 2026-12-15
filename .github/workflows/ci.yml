@@ -179,6 +179,14 @@ jobs:
         run: |
           python -m pip install -e .
           make documentation-tools-install PYTHON=python
+      - name: Restore and save Mermaid render cache
+        if: matrix.task == 'documentation'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/mermaid
+          key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
       - name: Validate documentation and presentation artifacts
         if: matrix.task == 'documentation'
         run: >-
@@ -310,6 +318,14 @@ jobs:
       - name: Install isolated OpenSpec tooling
         if: matrix.task == 'conformance' && matrix.gates != 'tests'
         run: make tools-install
+      - name: Restore and save Mermaid render cache
+        if: matrix.task == 'conformance' && matrix.gates != 'tests'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/mermaid
+          key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
       - name: Run conformance gates
         if: matrix.task == 'conformance'
         # Sharded Linux 3.11 fast-core/slow-integration partitions; Python 3.14 runs full.
@@ -320,6 +336,9 @@ jobs:
           TEST_PATTERNS: ${{ matrix.test_patterns || 'test*.py' }}
           GATES: ${{ matrix.gates || 'validate' }}
           SHARD_BUDGET_MINUTES: ${{ matrix.budget_minutes || 0 }}
+          LITAI_DOCS_CHECK_ALL: ${{ needs.profile.outputs.full_qualification == 'true' && '1' || '0' }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           read -r -a patterns <<< "$TEST_PATTERNS"
@@ -536,6 +555,14 @@ jobs:
         shell: pwsh
         run: |
           ruff check src tests scripts
+      - name: Restore and save Mermaid render cache
+        if: matrix.task == 'windows-gates'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/mermaid
+          key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
       - name: Validate OpenSpec and documentation
         if: matrix.task == 'windows-gates'
         shell: pwsh
@@ -1066,6 +1093,14 @@ jobs:
       - name: Install isolated OpenSpec tooling
         timeout-minutes: 15
         run: make tools-install
+      - name: Restore and save Mermaid render cache
+        if: matrix.gates != 'tests'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/mermaid
+          key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
       - name: Require native Go toolchain before collection
         timeout-minutes: 5
         env:
@@ -1083,6 +1118,7 @@ jobs:
           PYTHON_TEST_RELEASE_EVIDENCE: ${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
           TEST_PATTERNS: ${{ matrix.test_patterns }}
           GATES: ${{ matrix.gates || 'validate' }}
+          LITAI_DOCS_CHECK_ALL: "1"
         run: |
           set -euo pipefail
           read -r -a patterns <<< "$TEST_PATTERNS"

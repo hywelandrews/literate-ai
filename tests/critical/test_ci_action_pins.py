@@ -1023,3 +1023,117 @@ class CiActionPinTests(unittest.TestCase):
             workflow_text,
         )
         self.assertIn("matrix.task == 'rust-native'", workflow_text)
+
+    def test_ci_workflow_caches_mermaid_renders_and_enforces_tier3_full_docs(
+        self,
+    ) -> None:
+        workflow_text = (ROOT / ".github/workflows/ci.yml").read_text()
+        workflow = load_yaml_subset(workflow_text)
+        checks_steps = workflow["jobs"]["checks"]["steps"]
+        cache_steps = [
+            step
+            for step in checks_steps
+            if str(step.get("uses", "")).startswith("actions/cache@")
+        ]
+        self.assertEqual(len(cache_steps), 3)
+        for step in cache_steps:
+            self.assertRegex(
+                step["uses"].strip(),
+                r"^actions/cache@[0-9a-f]{40}$",
+            )
+            self.assertEqual(step["with"]["path"], "_build/cache/mermaid")
+            self.assertIn(
+                "hashFiles('tools/documentation/package-lock.json')",
+                step["with"]["key"],
+            )
+        cache_ifs = {step.get("if") for step in cache_steps}
+        self.assertEqual(
+            cache_ifs,
+            {
+                "matrix.task == 'documentation'",
+                "matrix.task == 'conformance' && matrix.gates != 'tests'",
+                "matrix.task == 'windows-gates'",
+            },
+        )
+        conformance_step = next(
+            step for step in checks_steps if step.get("name") == "Run conformance gates"
+        )
+        self.assertIn(
+            "needs.profile.outputs.full_qualification == 'true'",
+            conformance_step["env"]["LITAI_DOCS_CHECK_ALL"],
+        )
+
+        macos_steps = workflow["jobs"]["macos-qualification"]["steps"]
+        macos_cache = [
+            step
+            for step in macos_steps
+            if str(step.get("uses", "")).startswith("actions/cache@")
+        ]
+        self.assertEqual(len(macos_cache), 1)
+        self.assertEqual(macos_cache[0]["with"]["path"], "_build/cache/mermaid")
+        macos_run = next(
+            step
+            for step in macos_steps
+            if step.get("name") == "Run full macOS conformance partition"
+        )
+        self.assertEqual(macos_run["env"]["LITAI_DOCS_CHECK_ALL"], "1")
+
+    def test_conference_pages_pr_triggers_skip_internal_engineering_docs(self) -> None:
+        from fnmatch import fnmatch
+
+        workflow = load_yaml_subset(
+            (ROOT / ".github/workflows/conference-pages.yml").read_text()
+        )
+        pr_paths = workflow["on"]["pull_request"]["paths"]
+        push_paths = workflow["on"]["push"]["paths"]
+
+        def matches(patterns: list[str], candidate: str) -> bool:
+            for pattern in patterns:
+                if pattern.endswith("/**"):
+                    prefix = pattern[:-3]
+                    if candidate == prefix or candidate.startswith(prefix + "/"):
+                        return True
+                elif fnmatch(candidate, pattern):
+                    return True
+            return False
+
+        # Internal engineering files must NOT trigger conference website PR builds.
+        for internal_path in (
+            "docs/architecture/design-traceability.md",
+            "docs/roadmap/active-work.md",
+            "docs/roadmap/release-goals.json",
+            "docs/development/release-gates.md",
+            "CHANGELOG.md",
+            "src/literate_ai/cli.py",
+        ):
+            with self.subTest(internal_path=internal_path):
+                self.assertFalse(
+                    matches(pr_paths, internal_path),
+                    f"{internal_path} must not trigger conference-pages on PR",
+                )
+
+        # Actual conference and attendee docs MUST still trigger on PR.
+        for attendee_path in (
+            "docs/README.md",
+            "docs/conference/attendee-setup.md",
+            "docs/presentations/literate-ai-evolution-conference/index.html",
+            "docs/courses/01-greenfield-first-project/README.md",
+            "docs/user/getting-started.md",
+            "labs/00-grumpy-counter/index.html",
+            "media/courses/eight-hours-to-make-coffee/poster.png",
+            "README.md",
+            "scripts/build_conference_site.mjs",
+            "scripts/verify_conference_site.py",
+            "tools/documentation/scripts/check-mermaid.mjs",
+            ".github/workflows/conference-pages.yml",
+        ):
+            with self.subTest(attendee_path=attendee_path):
+                self.assertTrue(
+                    matches(pr_paths, attendee_path),
+                    f"{attendee_path} must trigger conference-pages on PR",
+                )
+
+        # Push to main continues to publish full site content.
+        self.assertIn("docs/**", push_paths)
+        self.assertIn("labs/**", push_paths)
+        self.assertIn("CHANGELOG.md", push_paths)

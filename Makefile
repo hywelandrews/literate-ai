@@ -69,6 +69,8 @@ OPENSPEC_RUNTIME_DIR := $(OBJ_DIR)/tools/openspec
 OPENSPEC_TOOL_SOURCES := $(wildcard $(OPENSPEC_TOOL_DIR)/*.json $(OPENSPEC_TOOL_DIR)/scripts/* $(OPENSPEC_TOOL_DIR)/test/*)
 OPENSPEC_TOOL_STAMP := $(OPENSPEC_RUNTIME_DIR)/.installed
 PUPPETEER_CACHE_DIR := $(OBJ_DIR)/tools/puppeteer
+MERMAID_CACHE_DIR ?= $(OBJ_DIR)/cache/mermaid
+DOCS_CHECK_ARGS ?=
 PYTHON_BYTECODE_DIR := $(OBJ_DIR)/pycache
 OPENSPEC ?= $(OPENSPEC_RUNTIME_DIR)/node_modules/.bin/openspec
 SAMPLE_PYTHON := tests/conformance/support/sample_runner.py scripts/run_samples.py tests/conformance/support/self_hosting_proof.py scripts/run_source_to_specification_fixtures.py scripts/capture_migration_baseline.py scripts/refresh_migration_characterization.py scripts/fanout_samples.py scripts/remote_sample_worker.py scripts/remote_source_guard.py scripts/install_litai.py scripts/uninstall_litai.py scripts/installed_project_smoke.py scripts/installed_roundtrip.py scripts/run_checkpointed_gates.py scripts/run_checkpointed_unittests.py scripts/check_public_export.py
@@ -292,7 +294,7 @@ openspec-check: python-version $(RUNTIME_PREREQUISITE) $(OPENSPEC_TOOL_STAMP) ##
 
 documentation-check: python-version $(RUNTIME_PREREQUISITE) $(DOCUMENTATION_TOOL_STAMP) ## Extract and render every Mermaid diagram in Markdown.
 	PYTHONPATH=src $(RUN_PYTHON_COMMAND) scripts/check_roadmap_dependencies.py .
-	$(STEP) documentation-check -- $(NPM) --prefix "$(DOCUMENTATION_RUNTIME_DIR)" run documentation:check -- "$(CURDIR)"
+	$(STEP) documentation-check -- $(NPM) --prefix "$(DOCUMENTATION_RUNTIME_DIR)" run documentation:check -- "$(CURDIR)" --cache-dir "$(MERMAID_CACHE_DIR)" $(if $(filter preflight core,$(MERMAID_SCOPE)),--exclude-prefix-if-unchanged labs/,) $(if $(filter changed,$(MERMAID_SCOPE)),--changed,) $(if $(filter all,$(MERMAID_SCOPE)),--all,) $(DOCS_CHECK_ARGS)
 
 documentation-review: python-version $(RUNTIME_PREREQUISITE) ## Optional legacy diagnostic: require a current narrative marker.
 	PYTHONPATH=src $(RUN_PYTHON_COMMAND) -m literate_ai.cli project documentation-review . --require-current
@@ -334,6 +336,7 @@ runner-review-record: python-version $(RUNTIME_PREREQUISITE) ## Re-pin the revie
 # parallel Make and indirect callers such as bootstrap. Explicit sibling goals
 # remain independently requested work under normal Make semantics.
 .PHONY: validate-preflight
+validate-preflight: MERMAID_SCOPE ?= preflight
 validate-preflight: repository-layout-check lint openspec-check documentation-check driver-review runner-review ## Refuse cheap validation failures before the long workload.
 
 # Complete cheap validation and authority preflight before scheduling costly gates,
@@ -347,7 +350,7 @@ release: python-version $(RUNTIME_PREREQUISITE) ## Check the exact plan in RELEA
 # Refuse stale review authority before native qualification. The ordered gate list
 # retains its later driver-review so intervening source drift still refuses.
 release-check: python-version $(RUNTIME_PREREQUISITE) driver-review runner-review ## Preflight authority, then run resumable release gates.
-	BUILD_DIR="$(BUILD_DIR)" OBJ_DIR="$(OBJ_DIR)" QUALIFIED_WHEEL_MANIFEST="$(RELEASE_QUALIFIED_WHEEL_MANIFEST)" $(RUN_PYTHON_COMMAND) scripts/run_checkpointed_gates.py --state "$(RELEASE_CHECKPOINT)" --make "$(MAKE)" $(RELEASE_GATES)
+	LITAI_DOCS_CHECK_ALL=1 BUILD_DIR="$(BUILD_DIR)" OBJ_DIR="$(OBJ_DIR)" QUALIFIED_WHEEL_MANIFEST="$(RELEASE_QUALIFIED_WHEEL_MANIFEST)" $(RUN_PYTHON_COMMAND) scripts/run_checkpointed_gates.py --state "$(RELEASE_CHECKPOINT)" --make "$(MAKE)" $(RELEASE_GATES)
 
 release-check-reset: python-version $(RUNTIME_PREREQUISITE) ## Discard the diagnostic release checkpoint so the next run starts at gate one.
 	$(RUN_PYTHON_COMMAND) scripts/run_checkpointed_gates.py --state "$(RELEASE_CHECKPOINT)" --reset
