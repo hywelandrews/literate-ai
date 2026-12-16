@@ -397,7 +397,7 @@ def _parser() -> argparse.ArgumentParser:
         metavar="CLI",
         help=(
             "override the live-test coding CLI from literate.test.json "
-            "(codex, claude, cursor-agent, or opencode)"
+            "(codex, claude, cursor-agent, opencode, or pi)"
         ),
     )
     parser.add_argument(

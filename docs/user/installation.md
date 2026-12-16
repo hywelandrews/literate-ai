@@ -710,7 +710,7 @@ hello-project E2E, the release-blocking live sample ladder documented in
 [Samples and tutorials](samples.md), and a check that the committed passing receipt binds
 the current full authority revision. It therefore
 requires the host toolchains selected by the sample matrix, an authenticated `codex`,
-`claude`, `cursor-agent`, or `opencode` command, and a current
+`claude`, `cursor-agent`, `opencode`, or `pi` command, and a current
 `verification/current.json`; none is
 a bootstrap dependency of the framework package. Use `make validate` for the complete
 non-live contributor gate.

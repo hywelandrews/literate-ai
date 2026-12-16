@@ -216,7 +216,7 @@ selects another prefix. If an APT, Homebrew, or WinGet prerequisite is missing, 
 target asks before installing it; automation uses
 `LITAI_INSTALL_DEPENDENCIES=yes make install`.
 The generated application also needs its selected host compiler or interpreter and an
-authenticated coding CLI: `codex`, `claude`, `cursor-agent`, or `opencode`. Set
+authenticated coding CLI: `codex`, `claude`, `cursor-agent`, `opencode`, or `pi`. Set
 `CODING_CLI` to pick one explicitly; otherwise LitAI uses the first available command
 from `PATH`.
 

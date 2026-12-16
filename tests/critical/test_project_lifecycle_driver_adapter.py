@@ -94,6 +94,8 @@ class ProjectLifecycleDriverAdapterTests(unittest.TestCase):
             {
                 "PATH": "/one",
                 "CODEX_API_KEY": "secret-one",
+                "GEMINI_API_KEY": "gemini-one",
+                "OPENROUTER_API_KEY": "router-one",
                 "LITAI_INHERITED_SESSION_AUTH_KEY": "aa" * 32,
             }
         )
@@ -101,6 +103,8 @@ class ProjectLifecycleDriverAdapterTests(unittest.TestCase):
             {
                 "PATH": "/one",
                 "CODEX_API_KEY": "secret-two",
+                "GEMINI_API_KEY": "gemini-two",
+                "OPENROUTER_API_KEY": "router-two",
                 "LITAI_INHERITED_SESSION_AUTH_KEY": "bb" * 32,
             }
         )
@@ -108,7 +112,12 @@ class ProjectLifecycleDriverAdapterTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(
             first["credential_key_presence"],
-            ["CODEX_API_KEY", "LITAI_INHERITED_SESSION_AUTH_KEY"],
+            [
+                "CODEX_API_KEY",
+                "GEMINI_API_KEY",
+                "LITAI_INHERITED_SESSION_AUTH_KEY",
+                "OPENROUTER_API_KEY",
+            ],
         )
         self.assertNotIn("secret-one", json.dumps(first))
 

@@ -110,6 +110,9 @@ Literate AI **1.5.0** consolidates the 1.4/1.5 framework evolution into a faster
 
 ### Detailed Change Log
 
+- Add Pi Coding Agent for local generation and structured tasks. Default discovery
+  tries `pi` last; explicit CLI priority lists exclude unlisted harnesses.
+
 - Add reviewed `litai project native-child` (`plan-add`, `plan-revise`, `apply`,
   `status`, `recover`) membership transactions with recoverable journaled
   publication, complete accepted-specification intent comparison, wide native

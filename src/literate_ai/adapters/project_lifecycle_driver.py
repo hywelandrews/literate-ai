@@ -45,8 +45,10 @@ _CREDENTIAL_VALUE_ENVIRONMENT_KEYS = frozenset(
         "CODEX_ACCESS_TOKEN",
         "CODEX_API_KEY",
         "CURSOR_API_KEY",
+        "GEMINI_API_KEY",
         "LITAI_INHERITED_SESSION_AUTH_KEY",
         "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
     }
 )
 

@@ -44,7 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--platform", choices=("macos", "linux", "windows", "freebsd"))
     parser.add_argument("--flavor", action="append", default=[], metavar="SELECTOR")
     parser.add_argument(
-        "--coding-cli", choices=("codex", "claude", "cursor-agent", "opencode")
+        "--coding-cli", choices=("codex", "claude", "cursor-agent", "opencode", "pi")
     )
     parser.add_argument("--install-missing", action="store_true")
     return parser
