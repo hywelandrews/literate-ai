@@ -1,0 +1,13 @@
+{
+  "level": "13",
+  "title": "Workers, Tasks, DAG Cache & Release Train",
+  "subtitle": "Align workers, queue tasks, hit the LAN action-DAG cache, and dry-run a tiered release train.",
+  "learning": "Compose litai worker align & telemetry, linked git worktrees, litai task queue, action-DAG LAN caching, shadow qualification, tiered CI, and litai release plan --dry-run under production workflow.",
+  "stage": "Fleet telemetry, action DAG & release train console",
+  "media": [
+    "html",
+    "math"
+  ],
+  "diagram_kind": "resolved-authority-graph",
+  "graph_source": "project/litai/components/frontend-application/workers-tasks-release/component.lock.json"
+}

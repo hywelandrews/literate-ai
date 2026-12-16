@@ -24,7 +24,7 @@ from .._processes import (
     process_tree_termination_wait_seconds,
 )
 from .._processes import terminate_process_tree as _terminate_process_tree
-from .python import BuildError
+from ._errors import BuildError
 
 _PIPE_READ_BYTES = 64 * 1024
 _PIPE_CLOSE_TIMEOUT_SECONDS = 5.0

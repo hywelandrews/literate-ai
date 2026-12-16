@@ -38,6 +38,8 @@ TEMPLATE = """<!doctype html>
 
 class CanonicalLab(NamedTuple):
     project: Path
+    authority_root: Path
+    manifest_path: Path
     component: Path
     manifest_bytes: bytes
     lock_bytes: bytes
@@ -62,16 +64,30 @@ def _project_file(root: Path, uri: str) -> Path:
     return path
 
 
+def _manifest_uri(lab: Path) -> str | None:
+    for candidate in ("project/litai/literate.project.json", "project/literate.project.json"):
+        if (lab / candidate).exists():
+            return candidate
+    return None
+
+
 def _canonical_lab(lab: Path) -> CanonicalLab:
-    manifest_path = _project_file(lab, "project/literate.project.json")
-    project = manifest_path.parent
+    manifest_uri = _manifest_uri(lab)
+    if manifest_uri is None:
+        raise ValueError(f"canonical project manifest missing under {lab}")
+    manifest_path = _project_file(lab, manifest_uri)
+    project = lab / "project"
     manifest_bytes = manifest_path.read_bytes()
     manifest = json.loads(manifest_bytes)
+    framework_dir = manifest.get("framework_directory")
+    authority_root = project / framework_dir if framework_dir else project
     declared = manifest["repository_policy"]["default_component"]
     lock_path = _project_file(project, f"{declared}/component.lock.json")
     lock_bytes = lock_path.read_bytes()
     return CanonicalLab(
         project,
+        authority_root,
+        manifest_path,
         lock_path.parent,
         manifest_bytes,
         lock_bytes,
@@ -112,8 +128,11 @@ def _authoring_references(revision: dict) -> list[dict]:
     ]
 
 
-def _matching_receipt_present(project: Path, lock_bytes: bytes) -> bool:
-    receipt_path = project / "verification/current.json"
+def _matching_receipt_present(
+    project: Path, manifest: dict, lock_bytes: bytes
+) -> bool:
+    receipt_rel = manifest.get("test_receipt") or "verification/current.json"
+    receipt_path = project / receipt_rel
     if not receipt_path.is_file() or receipt_path.is_symlink():
         return False
     try:
@@ -126,7 +145,7 @@ def _matching_receipt_present(project: Path, lock_bytes: bytes) -> bool:
 
 
 def source_records(lab: Path, authority: CanonicalLab | None = None) -> list[dict]:
-    if authority is None and (lab / "project/literate.project.json").exists():
+    if authority is None and _manifest_uri(lab) is not None:
         authority = _canonical_lab(lab)
     common = [
         lab / "lab.json",
@@ -145,8 +164,10 @@ def source_records(lab: Path, authority: CanonicalLab | None = None) -> list[dic
         bound: dict[Path, str] = {}
         observed: dict[Path, bytes] = {}
     else:
-        project, component = authority.project, authority.component
-        manifest_path = project / "literate.project.json"
+        project = authority.project
+        authority_root = authority.authority_root
+        component = authority.component
+        manifest_path = authority.manifest_path
         lock_path = component / "component.lock.json"
         comp_dirs = _component_directories(project, authority.manifest)
         paths = [
@@ -177,7 +198,9 @@ def source_records(lab: Path, authority: CanonicalLab | None = None) -> list[dic
             references.extend(
                 (node_dir, ref) for ref in revision.get("public_interfaces", [])
             )
-            references.extend((project, ref) for ref in _authoring_references(revision))
+            references.extend(
+                (authority_root, ref) for ref in _authoring_references(revision)
+            )
             for base, ref in references:
                 path = _project_file(base, ref["uri"])
                 identity = ref["identity"]
@@ -194,7 +217,7 @@ def source_records(lab: Path, authority: CanonicalLab | None = None) -> list[dic
         for selector in authority.manifest["default_flavor_selectors"]:
             paths.append(
                 _project_file(
-                    project, f"flavors/{selector.rsplit('/', 1)[-1]}/flavor.md"
+                    authority_root, f"flavors/{selector.rsplit('/', 1)[-1]}/flavor.md"
                 )
             )
 
@@ -217,7 +240,7 @@ def source_paths(lab: Path) -> list[Path]:
 
 def build_page(lab: Path) -> str:
     config = json.loads((lab / "lab.json").read_text())
-    canonical = (lab / "project/literate.project.json").exists()
+    canonical = _manifest_uri(lab) is not None
     if canonical:
         return build_canonical_page(lab, config)
     config["spec"] = (lab / "component.md").read_bytes().decode("utf-8")
@@ -389,6 +412,12 @@ def build_canonical_page(lab: Path, config: dict) -> str:
             for ref in node["revision"]["authoring_inputs"]
         }
     )
+    framework_dir = manifest.get("framework_directory")
+    manifest_rel = authority.manifest_path.relative_to(lab).as_posix()
+    receipt_rel = (
+        f"project/{manifest.get('test_receipt') or 'verification/current.json'}"
+    )
+    inputs_root = f"project/{framework_dir}" if framework_dir else "project"
     config["harness"] = {
         "project": manifest["project_id"],
         "version": manifest["version"],
@@ -400,10 +429,14 @@ def build_canonical_page(lab: Path, config: dict) -> str:
         "skills": skills,
         "component_root": True,
         "documentation_root": True,
-        "framework_version": "1.3.1",
+        "framework_version": "1.5.1",
+        "layout": "litai-contained" if framework_dir == "litai" else "legacy-root",
+        "manifest_path": manifest_rel,
+        "receipt_path": receipt_rel,
+        "inputs_root": inputs_root,
         "lock_sha256": hashlib.sha256(authority.lock_bytes).hexdigest(),
         "receipt_present": _matching_receipt_present(
-            authority.project, authority.lock_bytes
+            authority.project, manifest, authority.lock_bytes
         ),
     }
     serialized = json.dumps(config, separators=(",", ":")).replace("<", "\\u003c")

@@ -15,6 +15,14 @@ const EXPECTED_LABS = {
   '03-impossible-furniture': {components: 3, deps: 4, flavors: 5, inspectNode: 'chair-geometry', match: /Component unprompted\/chair-geometry/},
   '04-glitch-opera': {components: 3, deps: 4, flavors: 5, inspectNode: 'capture-envelope', match: /Component unprompted\/capture-envelope/},
   '05-component-cathedral': {components: 5, deps: 8, flavors: 5, inspectNode: 'choir-score', match: /Component unprompted\/choir-score/},
+  '06-contained-catalog': {components: 2, deps: 2, flavors: 5, inspectNode: 'wheel-portability-ledger', match: /Component unprompted\/wheel-portability-ledger/, button: 'Run status probe', readoutMatch: /PyYAML==6\.0\.4/},
+  '07-layout-migration-sandbox': {components: 2, deps: 2, flavors: 4, inspectNode: 'layout-transaction-planner', match: /Component unprompted\/layout-transaction-planner/, button: 'Apply transaction', readoutMatch: /phase=applied/},
+  '08-native-adoption-desk': {components: 2, deps: 2, flavors: 3, inspectNode: 'adoption-profile-classifier', match: /Component unprompted\/adoption-profile-classifier/, button: 'Explicit --profile convert', readoutMatch: /mode=convert/},
+  '09-lineage-update-merge': {components: 3, deps: 4, flavors: 4, inspectNode: 'lineage-cache-resolver', match: /Component unprompted\/lineage-cache-resolver/, button: 'Plan rebind-standard', readoutMatch: /minimal diff3/},
+  '10-native-child-ledger': {components: 3, deps: 4, flavors: 4, inspectNode: 'custody-identity-verifier', match: /Component unprompted\/custody-identity-verifier/, button: 'Crash & recover', readoutMatch: /journal=recovered/},
+  '11-authored-qualify-graph': {components: 3, deps: 4, flavors: 5, inspectNode: 'bounded-repair-controller', match: /Component unprompted\/bounded-repair-controller/, button: 'Promote retained receipt', readoutMatch: /PROMOTED/},
+  '12-cargo-typescript-sdk': {components: 3, deps: 4, flavors: 7, inspectNode: 'cargo-crate-core', match: /Component unprompted\/cargo-crate-core/, button: 'Pulse MCP stdio frame', readoutMatch: /frames=1/},
+  '13-workers-tasks-release': {components: 4, deps: 6, flavors: 5, inspectNode: 'action-dag-release-train', match: /Component unprompted\/action-dag-release-train/, button: 'Dry-run release plan', readoutMatch: /v1\.5\.1 dry-run/},
 };
 
 (async () => {
@@ -43,7 +51,10 @@ const EXPECTED_LABS = {
       const lab = path.join(root, '00-grumpy-counter');
       await page.goto(pathToFileURL(path.join(lab, 'index.html')).href);
       assert.match(await page.locator('[data-inventory]').innerText(), /1 resolved Component\(s\) · 3 selected Flavors/);
-      assert.equal(await page.locator('[data-spec]').textContent(), fs.readFileSync(path.join(lab, 'project/components/frontend-application/grumpy-counter/component.md'), 'utf8'));
+      assert.equal(
+        await page.locator('[data-spec]').textContent(),
+        fs.readFileSync(path.join(lab, 'project/litai/components/frontend-application/grumpy-counter/component.md'), 'utf8'),
+      );
       const slider = page.getByRole('slider', {name: 'Modulus'});
       assert.equal(await slider.inputValue(), '37');
       assert.equal(await slider.getAttribute('min'), '7');
@@ -110,33 +121,42 @@ const EXPECTED_LABS = {
       results.push({width, dots: 239, sourceFiles: records.length, errors, network});
       await context.close();
     }
-    // Shared-shell compatibility, resolved multi-Component graph inspection, and offline loading for every lesson.
+    // Shared-shell compatibility, resolved multi-Component graph inspection, interactive Track II controls, and offline loading for all 14 labs.
     const labChecks = [];
-    for (const name of fs.readdirSync(root).filter(n => /^\d\d-/.test(n)).sort()) {
+    const labNames = fs.readdirSync(root).filter(n => /^\d\d-/.test(n)).sort();
+    assert.equal(labNames.length, 14, `expected 14 labs, found ${labNames.length}`);
+    for (const name of labNames) {
       const expect = EXPECTED_LABS[name];
-      const context = await browser.newContext({viewport: {width: 1440, height: 1000}, offline: true});
-      const page = await context.newPage(), errors = [], network = [];
-      page.on('pageerror', e => errors.push(String(e)));
-      page.on('console', m => {if (m.type() === 'error') errors.push(m.text());});
-      page.on('request', r => {if (!r.url().startsWith('file:')) network.push(r.url());});
-      await page.goto(pathToFileURL(path.join(root, name, 'index.html')).href);
-      assert.ok(await page.locator('[data-source-path]').count() >= 14);
-      const inventory = await page.locator('[data-inventory]').textContent();
-      assert.match(inventory, new RegExp(`${expect.components} resolved Component\\(s\\)`));
-      assert.match(inventory, new RegExp(`${expect.flavors} selected Flavors`));
-      if (expect.deps > 0) {
-        assert.match(inventory, new RegExp(`${expect.deps} dependency edge\\(s\\)`));
-        assert.ok(await page.locator('.edge.dep-edge').count() >= 1);
+      assert.ok(expect, `missing EXPECTED_LABS entry for ${name}`);
+      for (const width of [1440, 390]) {
+        const context = await browser.newContext({viewport: {width, height: 1000}, offline: true});
+        const page = await context.newPage(), errors = [], network = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        page.on('console', m => {if (m.type() === 'error') errors.push(m.text());});
+        page.on('request', r => {if (!r.url().startsWith('file:')) network.push(r.url());});
+        await page.goto(pathToFileURL(path.join(root, name, 'index.html')).href);
+        assert.ok(await page.locator('[data-source-path]').count() >= 14);
+        const inventory = await page.locator('[data-inventory]').textContent();
+        assert.match(inventory, new RegExp(`${expect.components} resolved Component\\(s\\)`));
+        assert.match(inventory, new RegExp(`${expect.flavors} selected Flavors`));
+        if (expect.deps > 0) {
+          assert.match(inventory, new RegExp(`${expect.deps} dependency edge\\(s\\)`));
+          assert.ok(await page.locator('.edge.dep-edge').count() >= 1);
+        }
+        assert.equal(await page.locator('.node[data-kind="component"]').count(), expect.components);
+        await page.getByRole('button', {name: expect.inspectNode, exact: true}).click();
+        assert.match(await page.locator('[data-authority]').textContent(), expect.match);
+        if (expect.button && width === 1440) {
+          await page.getByRole('button', {name: expect.button, exact: true}).click();
+          assert.match(await page.locator('[data-readout]').textContent(), expect.readoutMatch);
+        }
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `horizontal overflow in ${name} at width ${width}`);
+        assert.deepEqual(errors, []); assert.deepEqual(network, []);
+        await context.close();
       }
-      assert.equal(await page.locator('.node[data-kind="component"]').count(), expect.components);
-      await page.getByRole('button', {name: expect.inspectNode, exact: true}).click();
-      assert.match(await page.locator('[data-authority]').textContent(), expect.match);
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      assert.deepEqual(errors, []); assert.deepEqual(network, []);
       labChecks.push({lab: name, components: expect.components, dependencyEdges: expect.deps, flavors: expect.flavors});
-      await context.close();
     }
     fs.writeFileSync(path.join(evidence, 'results.json'), JSON.stringify({status: 'passed', viewports: results, sharedLabs: labChecks}, null, 2));
-    console.log('PASS: actual offline Chromium, desktop/mobile Grumpy interactions, 239-dot arithmetic, source parity, six progressive canonical lab graphs');
+    console.log('PASS: actual offline Chromium, desktop/mobile Grumpy interactions, 239-dot arithmetic, source parity, all 14 progressive canonical lab graphs');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

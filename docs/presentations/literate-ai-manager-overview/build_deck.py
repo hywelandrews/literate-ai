@@ -353,7 +353,7 @@ def build() -> Path:
     # 04 - implementation velocity
     s = add_slide(C["white"])
     title(s, "The implementation is moving unusually fast.", "One authority model now spans language, build, operating-system, and packaging choices while preserving exact target constraints.", False, 4)
-    facts = [("9", "languages"), ("6", "build systems"), ("4", "OS families"), ("10", "package providers")]
+    facts = [("9", "languages"), ("6", "build systems"), ("4", "OS families"), ("11", "package providers")]
     for i, (num, label) in enumerate(facts):
         x = 72 + i * 296
         text(s, num, x, 338, 240, 70, 48, C["orange"] if i == 3 else C["ink"], True, align="center")
@@ -370,8 +370,9 @@ def build() -> Path:
     caption_bar(s, "Surface area, not maturity. Slides 7–11 show the control model.")
     footer(s, 4)
     notes(s, [
-        "Current matrix: Python 3.11+, C++17, Rust 2021, JavaScript/Node 20+, TypeScript, Swift, Go, Zig, and Elixir/OTP 27+; Bazel, GNU Make, CMake, Cargo, Mix, and repo-man; macOS, Linux, Windows, and FreeBSD Flavors (plus os-base).",
-        "Packaging Flavors are pip, Conan, apt, Homebrew, WinGet, Chocolatey, Cargo, npm, pkg (FreeBSD), and ZIP. Hex is not a package provider: build-mix carries a Hex toolchain constraint, and Hex packages are checksum-pinned dependency inputs. Multi-provider planning is implemented; native construction and independent verification are live for pip wheels, Conan cache archives, and local Debian packages on compatible Linux hosts.",
+        "Current 1.5.x matrix: Python 3.11–3.15 (PyYAML==6.0.4 wheels), C++17, Rust 2021, JavaScript/Node 20+, TypeScript, Swift, Go, Zig, and Elixir/OTP 27+; Bazel, GNU Make, CMake, Cargo, Mix, and repo-man; macOS, Linux, Windows, and FreeBSD Flavors (plus os-base). FreeBSD remains active work rather than a fourth fully qualified first-class platform.",
+        "Packaging Flavors (11): pip, Conan, apt, Homebrew, WinGet, Chocolatey, Cargo, npm, package-node-sdk (sealed TypeScript npm SDK packages, ADR 0073), pkg (FreeBSD), and ZIP. Hex is not a package provider: build-mix carries a Hex toolchain constraint, and Hex packages are checksum-pinned dependency inputs.",
+        "Multi-provider planning is implemented; native construction and independent verification are live for pip wheels, Conan cache archives, local and remote Linux Debian (.deb) packages, Rust/Cargo libraries and binaries, and sealed TypeScript npm SDK packages.",
         "The separate host installer selects one strict CycloneDX prerequisite SBOM by OS, CPU, and accelerator coordinate, then delegates missing native packages to APT, Homebrew, or WinGet only after consent.",
         "The private user-owned worker catalog spans macOS, Windows 11, Linux CPU/GPU, and FreeBSD entries. The deck does not disclose endpoints or claim the full Cartesian matrix is qualified.",
     ])
@@ -380,10 +381,10 @@ def build() -> Path:
     s = add_slide(C["ink"])
     title(s, "The samples now prove complete application boundaries.", "Readable Components generate, build, run, and pass independent acceptance across package, deployment-unit, durable-service, and host-platform contracts.", True, 5)
     apps = [
-        ("PACKAGE PROOF", "Verified wheel +\nConan bytes", C["orange"]),
+        ("PACKAGE PROOF", "Verified wheel, Conan,\n.deb & npm SDK", C["orange"]),
         ("MULTI-ENTRYPOINT", "One build + every\ndeployment unit", C["blue"]),
         ("DURABLE SPLIT", "Frontend · API\ncollector · cache", C["green2"]),
-        ("HOST PORTABILITY", "Tuple SBOM +\nconfig migration", C["orange2"]),
+        ("HOST & LABS", "Py 3.11–3.15 · SBOM\n+ labs 00–13", C["orange2"]),
     ]
     for i, (label, desc, color) in enumerate(apps):
         x = 70 + i * 286
@@ -400,19 +401,20 @@ def build() -> Path:
     text(s, "ACCEPTANCE", 985, 535, 170, 28, 17, C["green2"], True, align="center")
     footer(s, 5, True)
     notes(s, [
-        "These are repository contracts and samples, not product mockups. The harness catalogs 26 behavior applications, including three explicit OS pins.",
+        "These are repository contracts and samples, not product mockups. samples/README.md catalogs 21 primary executable applications alongside harness and portfolio fixtures, including three explicit OS pins and spec-driven feature proofs.",
         "The multi-entrypoint lifecycle carries every deployment unit through build, TEST, EXECUTE, package dispatch, independent acceptance, receipts, and SBOM evidence. The durable split portfolio keeps frontend, API, collector, and SQLite cache as separate generated authority boundaries.",
-        "The opt-in sample package target constructs and independently verifies pip wheels and Conan cache archives. Host installation is a separate SBOM-driven prerequisite contract and does not claim native application-package construction for APT, Homebrew, or WinGet.",
+        "Native package verification covers pip wheels, Conan cache archives, local/remote Linux Debian (.deb) packages, Rust/Cargo libraries and binaries, and sealed TypeScript npm SDKs (package-node-sdk, ADR 0073). Host installation is a separate SBOM-driven prerequisite contract and does not claim native application-package construction for Homebrew, WinGet, or Chocolatey.",
+        "Progressive multi-Component labs build on LAB-AUTHORITY-001 (labs 00–05 canonical graphs, 1 to 5 locked Components, 0 to 8 edges) and expand across the 1.5.1 curriculum (00–13) with Python 3.11–3.15 wheel support (PyYAML==6.0.4).",
     ])
 
     # 06 - the destination
     s = add_slide(C["ink"])
     add_image_cover(s, "application-foundry")
     wash(s, 0, 0, 610, H, 0.36)
-    pill(s, "THE NEXT STEP", 70, 50, 150, C["white"], C["ink"])
-    text(s, "The goal is not better\ncode generation.", 70, 126, 490, 105, 45, C["white"], True)
-    text(s, "It is the governed creation of complete applications: interfaces, services, resources, tests, packages, releases, and runtime projections.", 72, 278, 440, 126, 21, C["fog"])
-    text(s, "An application foundry.", 72, 486, 400, 38, 28, C["orange2"], True)
+    pill(s, "THE NEXT STEP", 70, 50, 176, C["white"], C["ink"])
+    text(s, "The goal is not better\ncode generation.", 70, 120, 510, 136, 38, C["white"], True)
+    text(s, "It is the governed creation of complete applications: interfaces, services, resources, tests, packages, releases, and runtime projections.", 72, 276, 460, 160, 19, C["fog"])
+    text(s, "An application foundry.", 72, 486, 480, 48, 26, C["orange2"], True)
     footer(s, 6, True)
     notes(s, [
         "Aspirational framing, explicitly labeled as the next step rather than current behavior.",
@@ -625,58 +627,58 @@ def build() -> Path:
 
     # 13 - component DAG
     s = add_slide(C["ink"])
-    title(s, "Applications are exact Component DAGs—not flattened prompts.", "The 0.9 durable split portfolio keeps upstream credentials, durable writes, read-only service, and browser presentation behind separate public contracts.", True, 13)
+    title(s, "Applications are exact Component DAGs—not flattened prompts.", "The durable split portfolio keeps upstream credentials, durable writes, read-only service, and browser presentation behind separate public contracts.", True, 13)
     text(s, "ROOT 1 · COLLECTION", 70, 286, 490, 22, 13, C["orange2"], True)
     text(s, "ROOT 2 · SERVING", 650, 286, 530, 22, 13, C["blue"], True)
     ns = [
         (70, 350, 210, "COLLECTOR", "only upstream caller", C["orange"]),
-        (360, 350, 220, "SNAPSHOT CACHE", "SQLite schema owner", C["green2"]),
-        (660, 350, 200, "READ-ONLY API", "no credentials", C["blue"]),
-        (940, 350, 240, "BROWSER FRONTEND", "same-origin API only", C["orange2"]),
+        (356, 350, 224, "SNAPSHOT CACHE", "SQLite schema owner", C["green2"]),
+        (654, 350, 200, "READ-ONLY API", "no credentials", C["blue"]),
+        (928, 350, 262, "BROWSER FRONTEND", "same-origin API only", C["orange2"]),
     ]
-    for x1, x2, color in ((280, 360, C["orange"]), (580, 660, C["steel"]), (860, 940, C["steel"])):
+    for x1, x2, color in ((280, 356, C["orange"]), (580, 654, C["steel"]), (854, 928, C["steel"])):
         arrow(s, x1, 402, x2, color)
     for x, y, w, label, sub, color in ns:
         shape(s, "roundRect", x, y, w, 106, C["panel"], radius="rounded-xl", stroke=color, strokeWidth=2)
-        text(s, label, x + 12, y + 22, w - 24, 28, 15, C["white"], True, align="center", fit=True)
-        text(s, sub, x + 12, y + 60, w - 24, 24, 12, C["muted"], False, align="center", fit=True)
-    shape(s, "roundRect", 70, 584, 1120, 54, C["code"], radius="rounded-lg")
-    text(s, "Two Standard roots share public capability contracts; private specifications, source, tests, and credentials never flatten across an edge.", 92, 600, 1076, 26, 15, C["orange2"], True, align="center", fit=True)
+        text(s, label, x + 10, y + 22, w - 20, 28, 14, C["white"], True, align="center", fit=True)
+        text(s, sub, x + 10, y + 62, w - 20, 24, 12, C["muted"], False, align="center", fit=True)
+    shape(s, "roundRect", 70, 580, 1120, 60, C["code"], radius="rounded-lg")
+    text(s, "Two Standard roots share public capability contracts; private specifications, source, tests, and credentials never flatten across an edge.", 92, 592, 1076, 38, 14, C["orange2"], True, align="center", fit=True)
     footer(s, 13, True)
     notes(s, [
         "This is the implemented durable-split-service portfolio from samples/_harness/durable-split-service/portfolio.json, not an illustrative architecture. Collection and serving are independently executable Standard roots that share the snapshot-cache capability.",
         "The cache owns exact schema and migration; the collector alone invokes the upstream fixture; the API is read-only; browser acceptance exercises the frontend. Failure, retry, lease, restart, and idempotence are verified as cross-process flows.",
-        "The general planner still supports arbitrary acyclic graphs, rejects cycles, validates exact interface bindings, emits provider-before-consumer layers, and never gives a consumer private transitive Component detail.",
+        "In 1.5, litai project native-child (plan-add, plan-revise, apply, status, recover; ADRs 0062/0066) executes atomic journaled membership transactions for qualified native children, and litai project qualify (ADR 0072) qualifies authored native graphs without flattening private detail across edges.",
     ])
 
     # 14 - one intent, many targets
     s = add_slide(C["ink"])
     add_image_cover(s, "one-many")
-    wash(s, 0, 0, 585, H, 0.30)
-    pill(s, "COMPOUNDING REUSE", 70, 48, 202, C["white"], C["ink"])
-    text(s, "One application intent\ncan serve many products\nand runtimes.", 70, 122, 455, 158, 44, C["white"], True)
-    text(s, "Flavors make language, OS, build, packaging, deployment, and hardware variation explicit—without forking behavior.", 72, 336, 430, 112, 20, C["fog"])
-    shape(s, "roundRect", 72, 462, 440, 58, C["panel"], radius="rounded-lg")
-    text(s, "Packaging composes too: pip + Conan can serve different\ncommunities from the same exact Component authority.", 92, 474, 410, 36, 13, C["fog"])
-    text(s, "Variation becomes a first-class product decision.", 72, 542, 440, 50, 24, C["orange2"], True)
+    wash(s, 0, 0, 585, H, 0.34)
+    pill(s, "COMPOUNDING REUSE", 70, 48, 244, C["white"], C["ink"])
+    text(s, "One application intent\ncan serve many products\nand runtimes.", 70, 114, 480, 178, 34, C["white"], True)
+    text(s, "Flavors make language, OS, build, packaging, deployment, and hardware variation explicit—without forking behavior.", 72, 314, 450, 112, 18, C["fog"])
+    shape(s, "roundRect", 72, 444, 464, 70, C["panel"], radius="rounded-lg")
+    text(s, "Packaging composes: pip, Conan, remote .deb, Cargo,\nand sealed TypeScript npm SDKs share one authority.", 88, 456, 436, 48, 12, C["fog"], fit=True)
+    text(s, "Variation becomes a first-class product decision.", 72, 536, 470, 68, 22, C["orange2"], True)
     footer(s, 14, True)
     notes(s, [
         "Flavor axes include build.system, implementation.language-ecosystem, platform.os, packaging, toolchain, and documentation.ecosystem.",
-        "Packaging is multi-value: compatible providers form independent plans. OS constraints still reject apt, Homebrew, WinGet, or Chocolatey on incompatible targets before generation.",
+        "Packaging is multi-value: compatible providers form independent plans, now including package-node-sdk for sealed TypeScript npm SDK packages (ADR 0073) alongside pip, Conan, remote Linux Debian (.deb), and Rust/Cargo. OS constraints reject incompatible providers before generation.",
         "The documentation.ecosystem axis governs format and collaboration surface, never product claims, approval state, build execution, or release authority.",
     ])
 
     # 15 - cross-platform fan-out
     s = add_slide(C["ink"])
-    title(s, "One command fans proof across real operating systems.", "The user supplies private runner destinations. Literate-AI selects each platform Flavor, checks out the exact revision, and executes targets in parallel.", True, 15)
+    title(s, "One command fans proof across real operating systems.", "Aligned operator workers run production action DAGs and verified LAN caches before tiered CI executes the remaining platform cells.", True, 15)
     shape(s, "roundRect", 70, 326, 250, 224, C["orange"], radius="rounded-xl")
-    text(s, "FAN-OUT DRIVER", 96, 354, 198, 28, 20, C["ink"], True, align="center")
-    mono(s, "sample: *\nrevision: exact Git SHA\nmode: fail-fast\nresume: checkpoint", 96, 406, 198, 100, 14, C["ink"], True)
+    text(s, "FAN-OUT DRIVER", 84, 346, 222, 28, 17, C["ink"], True, align="center")
+    mono(s, "litai worker align\naction DAG + LAN\nexact Git SHA\ncheckpoint resume", 88, 392, 214, 126, 12, C["ink"], True)
     runners = [
-        (420, 310, "macOS ARM64", "one worker", C["blue"]),
-        (730, 310, "Windows 11", "CPU + NVIDIA workers", C["orange2"]),
-        (420, 470, "Ubuntu 24.04", "CPU + NVIDIA workers", C["green2"]),
-        (730, 470, "Ubuntu 26.04", "one CPU worker", C["green2"]),
+        (420, 310, "macOS ARM64", "aligned worker + Tier 3 CI", C["blue"]),
+        (730, 310, "Windows 11", "CPU/GPU + Tier 3 CI", C["orange2"]),
+        (420, 470, "Ubuntu 24.04", "CPU/GPU + LAN cache", C["green2"]),
+        (730, 470, "Ubuntu 26.04", "CPU worker + Tier 3 CI", C["green2"]),
     ]
     for i, (x, y, label, sub, color) in enumerate(runners):
         arrow(s, 320, 390 if i < 2 else 486, x, color)
@@ -684,23 +686,23 @@ def build() -> Path:
         text(s, label, x + 20, y + 20, 210, 28, 20, C["white"], True, align="center")
         text(s, sub, x + 20, y + 58, 210, 30, 13, C["muted"], False, align="center")
     shape(s, "roundRect", 1010, 348, 200, 178, C["code"], radius="rounded-xl", stroke=C["green2"], strokeWidth=2)
-    text(s, "COMPACT\nEVIDENCE", 1032, 376, 156, 54, 19, C["green2"], True, align="center")
-    text(s, "passed targets\nfail-fast repair\nfull rerun resets", 1032, 444, 156, 60, 13, C["fog"], False, align="center")
-    text(s, "Runner identities never enter the repository. The matrix is operator-owned configuration.", 215, 606, 850, 28, 18, C["orange2"], True, align="center")
+    text(s, "TIERED\nEVIDENCE", 1032, 376, 156, 54, 19, C["green2"], True, align="center")
+    text(s, "host -> workers\n-> tiered CI\n28/28 v1.5.0 green", 1032, 444, 156, 60, 13, C["fog"], False, align="center")
+    text(s, "Runner identities stay operator-owned. Align workers first; tiered CI covers remaining cells.", 120, 606, 1040, 28, 16, C["orange2"], True, align="center", fit=True)
     footer(s, 15, True)
     notes(s, [
-        "Implemented by scripts/fanout_samples.py and documented in docs/user/samples.md. Six configured worker entries execute with bounded parallelism and platform Flavors selected from the user-owned inventory.",
-        "The catalog retains every sample for readers. Executable discovery admits a pinned sample only when its platform matches the worker, before a coding agent is invoked.",
-        "Inventory is not passing evidence. Successful target IDs are checkpointed under OBJ_DIR, and a completed repair cycle still requires one clean from-zero rerun for release evidence.",
+        "Implemented by litai worker align, production action-DAG dispatch with verified LAN/HTTP shared caches (#4, HTTP-CACHE-REFERENCE-001), scripts/fanout_samples.py, and ADR 0084 tiered CI (TIER-QUAL-001).",
+        "Qualification prefers the local host first, then aligned workers.json workers (authenticated live worker telemetry, bounded command-worker leases), and invokes hosted CI only for cells workers cannot cover or on release lines. For v1.5.0, Linux, macOS, and Windows passed 28/28 Tier 3 release-gate jobs.",
+        "Inventory is not passing evidence. Successful target IDs are checkpointed under OBJ_DIR, and a completed repair cycle still requires one clean from-zero rerun for release evidence. FreeBSD remains active work, not yet a fourth qualified first-class platform.",
     ])
 
     # 16 - one operating model
     s = add_slide(C["ink"])
     add_image_cover(s, "manager-section")
     wash(s, 0, 0, 620, H, 0.40)
-    pill(s, "ONE OPERATING MODEL", 70, 50, 205, C["white"], C["ink"])
-    text(s, "One authority connects\nroadmap to operations.", 70, 136, 500, 96, 39, C["white"], True)
-    text(s, "Product intent, engineering execution, program dependencies, and operational evidence become different views of the same content-identified system.", 72, 286, 460, 118, 19, C["fog"])
+    pill(s, "ONE OPERATING MODEL", 70, 50, 256, C["white"], C["ink"])
+    text(s, "One authority connects\nroadmap to operations.", 70, 126, 520, 130, 34, C["white"], True)
+    text(s, "Product intent, engineering execution, program dependencies, and operational evidence become different views of the same content-identified system.", 72, 286, 460, 136, 19, C["fog"])
     for i, label in enumerate(["ROADMAP", "ENGINEERING", "RELEASE", "OPERATIONS"]):
         pill(s, label, 620 + i * 150, 620, 132, C["green2"] if i == 3 else C["panel"], C["white"])
     footer(s, 16, True)
@@ -713,22 +715,22 @@ def build() -> Path:
     s = add_slide(C["ink"])
     add_image_cover(s, "legacy-transform")
     shape(s, "rect", 0, 0, 660, H, C["ink"])
-    pill(s, "MODERNIZATION", 70, 50, 155, C["white"], C["ink"])
-    text(s, "Existing systems become\nstarting knowledge.", 70, 124, 540, 96, 40, C["white"], True)
+    pill(s, "MODERNIZATION", 70, 50, 176, C["white"], C["ink"])
+    text(s, "Existing systems become\nstarting knowledge.", 70, 118, 540, 130, 35, C["white"], True)
     steps = [
-        ("INDEX", "inert mirror", "01"),
-        ("DRAFT", "reviewable specs", "02"),
-        ("QUALIFY", "human + evidence", "03"),
+        ("ADOPT", "native in-place under litai/", "01"),
+        ("DRAFT", "inert mirror → reviewable specs", "02"),
+        ("QUALIFY", "project qualify + receipt promo", "03"),
     ]
     for i, (a, b, num) in enumerate(steps):
-        y = 278 + i * 88
+        y = 282 + i * 88
         shape(s, "roundRect", 70, y, 520, 76, C["panel"], radius="rounded-lg")
         text(s, num, 88, y + 26, 44, 24, 15, C["orange"], True)
-        text(s, a, 138, y + 16, 170, 24, 18, C["white"], True)
-        text(s, b, 330, y + 20, 240, 36, 16, C["muted"], True)
+        text(s, a, 138, y + 22, 146, 28, 18, C["white"], True)
+        text(s, b, 290, y + 22, 286, 36, 14, C["muted"], True, fit=True)
     caption_bar(
         s,
-        "Draft extraction is available. Authority stays source-baseline until current qualification evidence.",
+        "Native adoption keeps source, build tools, and CI in charge. Authority shifts only with current qualification.",
         648,
         "#3A2A22",
         C["orange2"],
@@ -736,34 +738,34 @@ def build() -> Path:
     )
     footer(s, 17, True)
     notes(s, [
-        "Authority: docs/architecture/source-promotion.md and the source-qualification schema.",
-        "The current qualification model carries a v2-required boundary. Draft generation is explicitly not automatic authority transfer.",
-        "Do not claim live repository acquisition as an ordinary generation behavior. That has not become implemented and verified.",
+        "Authority: ADRs 0057, 0058, 0060, 0071, 0072, 0074, docs/architecture/source-promotion.md, and docs/user/project-layout.md.",
+        "litai onboard adopt defaults to a contained native profile under litai/ without moving native source, build tools, or CI (and litai onboard remove plans/stages clean removal). Legacy root-placed projects migrate via litai project layout plan/apply/recover or automatic litai update migration.",
+        "Explicit --profile convert wraps trees for transactional conversion and retained-implementation relocation; litai project qualify plan/apply and retained receipt promotion (promote-retained) establish promotion evidence without transferring authority prematurely.",
     ])
 
     # 18 - litai CLI
     s = add_slide(C["fog"])
-    title(s, "litai exposes the lifecycle without replacing native tools.", "The CLI owns specification, deterministic connector, target, package-plan, and release authority; native ecosystems perform their own work.", False, 18)
+    title(s, "litai exposes the lifecycle without replacing native tools.", "The CLI owns onboarding, containment, specification, deterministic connector, worker, package-plan, and release authority; native ecosystems do their own work.", False, 18)
     stages = [
-        ("AUTHOR", "init · design · spec · lock", C["orange"]),
-        ("RESOLVE", "verify · plan · catalog · skills", C["blue"]),
-        ("REALIZE", "generate · build · test · run", C["green2"]),
-        ("OPERATE", "config · work · document\npackage · release", C["orange2"]),
+        ("ONBOARD", "doctor · status\nonboard create|adopt|remove", C["orange"]),
+        ("AUTHOR", "project layout|native-child\nspec · lock · verify · plan", C["blue"]),
+        ("REALIZE", "generate · build · test · run\nproject qualify · worker align", C["green2"]),
+        ("OPERATE", "update (3-way) · task · shadow\npackage · release · config", C["orange2"]),
     ]
     for i, (a, b, color) in enumerate(stages):
         x = 70 + i * 286
         shape(s, "roundRect", x, 328, 262, 164, C["white"], radius="rounded-xl", stroke=color, strokeWidth=3)
         text(s, a, x + 20, 350, 222, 28, 18, color, True, align="center")
         line(s, x + 72, 394, 118, 4, color)
-        mono(s, b, x + 22, 422, 218, 48, 13, C["ink"], True)
+        mono(s, b, x + 16, 414, 230, 62, 11, C["ink"], True)
     shape(s, "roundRect", 144, 536, 992, 82, C["ink"], radius="rounded-xl")
-    mono(s, "litai package plan  →  build --allow-host-execution  →  verify  →  release", 174, 554, 932, 26, 16, C["orange2"], True)
-    text(s, "One accepted closure  •  multiple compatible native formats  •  publication remains separately authorized", 174, 586, 932, 22, 14, C["fog"], False, align="center")
+    mono(s, "litai onboard adopt  →  project qualify  →  package build --allow-host-execution  →  release", 164, 554, 952, 26, 14, C["orange2"], True)
+    text(s, "Contained litai/ authority  •  multiple compatible native formats  •  publication remains separately authorized", 174, 586, 932, 22, 14, C["fog"], False, align="center")
     footer(s, 18)
     notes(s, [
-        "Current litai help includes deterministic design, config, work, document, skills, and prompt surfaces alongside release, package, lifecycle, worker, graph, and source-to-specification commands. Diagnostic and connector verbs do not authorize a release.",
-        "Package plan is read-only. Package build reruns the accepted Standard lifecycle before constructing selected pip, Conan, or (on compatible Linux hosts) Debian bytes beneath OBJ_DIR; package verify independently reopens them. None of these verbs publishes.",
-        "Host configuration paths and 0.8.x migration are centralized behind litai config. make install reads a tuple-specific native prerequisite SBOM; make uninstall removes only manifest-owned Literate AI paths.",
+        "Current litai help includes doctor, status, onboard (create/adopt/remove), project (layout/native-child/qualify/tracker), worker (align/probe), update (hunk-level 3-way merge + persistent partial-clone lineage cache), task (ADR 0083), shadow (ADR 0063), design, config, work, document, skills, prompt, package, release, and lifecycle commands.",
+        "Package plan is read-only. Package build reruns the accepted Standard lifecycle before constructing selected pip, Conan, local/remote Linux Debian (.deb), Rust/Cargo, or sealed TypeScript npm SDK bytes beneath OBJ_DIR; package verify independently reopens them. None of these verbs publishes.",
+        "Host configuration paths are centralized behind litai config. make install reads a tuple-specific native prerequisite SBOM; make uninstall removes only manifest-owned Literate AI paths.",
         "Native build and package managers remain delegated execution engines, never specification authority.",
     ])
 
@@ -798,6 +800,7 @@ def build() -> Path:
         "Authority: scripts/run_checkpointed_unittests.py, src/literate_ai/test_checkpointing.py, and docs/user/troubleshooting.md's checkpoint sections.",
         "Gate names abbreviated for slide width; the real 12-gate list is repository-layout-check, public-export-check, python-check, lint, openspec-check, documentation-check, installed-e2e, wheel-check, install-check, installed-project-e2e, samples, test-receipt-current (see the Makefile's RELEASE_GATES). There is no codegraph-ready gate.",
         "A checkpointed run that resumed prior state deliberately reports a distinct exit status from a from-scratch clean pass and asks for one more full run before it counts as release evidence — a resumed pass is never silently promoted to the same evidentiary weight as a full one.",
+        "In 1.5, ADR 0084 tiers non-core CI language/OS packs onto path-triggered and on-demand profiles while release lines run the full cross-platform gate, and ADR 0085 adds cryptographic git patch-id --stable qualification lane reuse.",
     ])
 
     # 20 - RELEASE ENGINEERING 2/4 - Release Policy
@@ -813,7 +816,7 @@ def build() -> Path:
     text(s, "LitAI enforces release commands. Forge protection should mirror policy; it is not implied or claimed live.", 98, 552, 1084, 20, 12, C["muted"], fit=True)
     caption_bar(
         s,
-        "Contribution sweep + document-pair preflight bind every minor cut; markers protect branch cleanup.",
+        "Contribution sweep + bounded release trains + document-pair preflight bind major and opt-in cuts.",
         648,
         C["code"],
         C["orange2"],
@@ -821,15 +824,15 @@ def build() -> Path:
     )
     footer(s, 20, True)
     notes(s, [
-        "Release Policy authority: docs/architecture/project-releases.md, repository_policy in literate.project.json, and README.md's exact Release Engineers section.",
+        "Release Policy authority: docs/architecture/project-releases.md, repository_policy in literate.project.json, literate.release.json (release-policy@2), and README.md's exact Release Engineers section.",
         "Free and Pre-release both keep main writable for ordinary work. Pre-release binds one major.minor target; release rc accepts only exact green main. Cutting release/<major>.<minor>.x starts line lockdown.",
         "Only README Release Engineers merge release-line PRs or create/publish major or minor releases. Loose mode permits only configured writers to use reason-bearing break-glass for a commit already landed on main; strict mode does not.",
         "Every PR body has exactly one Literate-AI-Release: major.minor or Literate-AI-Release: none line. Missing, duplicate, malformed, stale, and other-line values remain unknown.",
         "LitAI enforces command authorization and state. Forge branch protection is separate and should mirror this policy; no live forge-protection claim is made here.",
-        "Peer-work collection records exact merged or reason-bearing dead markers, inspects open PRs and every worktree, rejects stale/unmerged/protected/dirty state, plans by default, and requires --apply --authorize-delete.",
-        "ADR 0034 adds a Python-owned contribution sweep and authenticated document-pair preflight for every major or minor cut. This slide does not claim v1.4.0 is already published.",
+        "Peer-work collection records exact merged or reason-bearing dead markers, inspects open PRs and all worktrees, rejects stale/unmerged/protected/dirty state, plans by default, and requires --apply --authorize-delete.",
+        "ADR 0034 and ADR 0085 bind Python-owned contribution sweeps, release_train scope-freeze and 15-goal WIP caps (starting at 1.6.0), parallel release lines, litai release plan --dry-run, base-vs-candidate check triage, and authenticated document-pair preflight for major and opt-in releases (1.5.1 opted in). Tag v1.5.0 is published; this slide does not claim v1.5.1 is already published.",
         "Gate target selection remains local worker fleet or GitHub Actions with the same declared gate; GitLab is recognized but fail-closed, and a single legacy-local VM remains complete when no fleet is configured.",
-        "1.4 retains the explicit SemVer release policy. When the policy declares qualification, release check defaults to a tiered target: each platform x action cell is covered by the host running the coding CLI, then one workers.json worker per remaining platform, then CI; litai release qualify records exact-HEAD coverage.",
+        "1.5 retains explicit SemVer release policy and tiered qualification: each platform x action cell is covered by the host running the coding CLI, then aligned workers.json workers, then tiered CI; litai release qualify records exact-HEAD coverage.",
     ])
 
     # 21 - RELEASE ENGINEERING 3/4 - every step times itself
@@ -863,8 +866,8 @@ def build() -> Path:
     shape(s, "roundRect", 70, 272, 552, 250, C["panel"], radius="rounded-lg", stroke=C["orange"], strokeWidth=2)
     text(s, "WHAT THE PIN PROTECTS", 92, 288, 500, 22, 15, C["orange"], True)
     text(s, "One content-addressed digest over the declared source-file closure. Any change invalidates it. Re-recording is an explicit one-line diff.", 92, 318, 508, 56, 14, C["fog"], fit=True)
-    chip(s, "pinned   sha256:c36c33630e23…", 92, 384, 508, C["code"], C["green2"], 13)
-    chip(s, "computed sha256:c36c33630e23…", 92, 426, 508, C["code"], C["green2"], 13)
+    chip(s, "pinned   sha256:6ac73f6cea42…", 92, 384, 508, C["code"], C["green2"], 13)
+    chip(s, "computed sha256:6ac73f6cea42…", 92, 426, 508, C["code"], C["green2"], 13)
     text(s, "match — current lifecycle driver TCB", 92, 472, 508, 22, 13, C["orange2"], True)
     shape(s, "roundRect", 658, 272, 552, 250, C["code"], radius="rounded-lg")
     text(s, "A REAL PIN CHECK", 680, 288, 500, 22, 13, C["orange2"], True)
@@ -885,42 +888,42 @@ def build() -> Path:
         "Failure custody retains failed sample scratch, installed workspaces, and diagnostics; successful steps still clean up. The sample scratch remains external to the checkout.",
     ])
 
-    # 23 - the investment horizon
+    # 23 - the investment horizon (1.5.0 / 1.5.1 capabilities & 1.6.0 boundary)
     s = add_slide(C["ink"])
     add_image_cover(s, "engineering-section")
-    wash(s, 0, 0, 700, H, 0.58)
-    wash(s, 700, 0, W - 700, 252, 0.62)
-    title(s, "1.4 hardens runtime isolation and qualification.", "Bounded Codex runtime state, native Rust repair, qualification diagnostics, case deduplication, and reviewed identity migration build on 1.3.", True, 23)
+    wash(s, 0, 0, 820, H, 0.68)
+    wash(s, 820, 0, W - 820, 252, 0.62)
+    title(s, "1.5 delivers containment, native-first, and scale.", "litai/ containment, native-first adoption, atomic child graphs, Rust & TypeScript SDKs, action DAG/LAN caches, and tiered CI.", True, 23)
     work = [
-        ("ISOLATE", "Bounded Codex state + catalog separation"),
-        ("REPAIR", "Native Rust repair + parity diagnostics"),
-        ("QUALIFY", "Case inventory + per-module timing export"),
-        ("MIGRATE", "Reviewed project renames + wheel proofs"),
+        ("CONTAIN & ADOPT", "litai/ layout (ADR 0071) · onboard create/adopt/remove · 3-way merge & partial-clone cache"),
+        ("COMPOSE & QUALIFY", "atomic project native-child · project qualify & receipt promotion · Rust/Cargo + TS npm SDK"),
+        ("DISPATCH & SCALE", "worker align · action DAG + LAN shared caches · tiered CI · 28/28 Tier 3 Linux/macOS/Win"),
+        ("RUNTIME & LEARN", "Python 3.11–3.15 wheels (PyYAML 6.0.4) · progressive labs 00–13 · bounded release trains"),
     ]
     for i, (a, b) in enumerate(work):
-        y = 272 + i * 80
-        line(s, 70, y, 8, 64, C["green2"] if i == 0 else C["orange"])
-        text(s, a, 96, y, 480, 26, 18, C["white"], True)
-        text(s, b, 96, y + 28, 480, 28, 15, C["fog"])
-    caption_bar(s, "Landed 1.4.0 slices; multi-worker FreeBSD LAN-cache, authoring-graph, and scale work defer to 1.5.0.", 648, C["code"], C["orange2"], True)
+        y = 272 + i * 84
+        line(s, 70, y, 8, 66, C["green2"] if i == 0 else C["orange"])
+        text(s, a, 96, y, 680, 26, 17, C["white"], True)
+        text(s, b, 96, y + 28, 700, 34, 14, C["fog"], fit=True)
+    caption_bar(s, "v1.5.0 shipped + 1.5.1 refresh; scale limits, Win ARM64, FreeBSD GA, telemetry & OS sandboxes defer to 1.6.0.", 648, C["code"], C["orange2"], True)
     footer(s, 23, True)
     notes(s, [
-        "The 1.3 foundation remains: reviewed original-source binding, target-bound Python projection, FreeBSD identities, native SDK tree custody, and retained execution hardening, on top of the 1.2 repair/worker/Mix/forge and 1.1 scheduler/cache/package/native-acceptance foundations.",
-        "ISOLATE: bounded Codex runtime state isolates remote catalog discovery and keeps ordinary project commands free of eager MAC schema initialization (CODEX-STATE-001, CLI-IMPORT-001).",
-        "REPAIR: native Rust candidate repair loops recover bounded failures while preserving ComponentAcceptanceError codes and structured parity diagnostics on qualification failure (NATIVE-ACCEPTANCE-REPAIR-001, QUALIFICATION-DIAGNOSTICS-001).",
-        "QUALIFY: cross-Component qualification enforces per-suite case uniqueness while deduplicating shared raw case identities across Components; release evidence export retains bounded per-module timing summaries alongside CUDA signal separation (QUALIFICATION-CASE-INVENTORY-001, CUDA-SIGNAL-001).",
-        "MIGRATE: reviewed project-identity migration, non-editable wheel install-check qualification (39 pinned offline worker distributions, 12 source admissions, golden-path adopt/create), and approved deferral custody keep 1.4.0 release scope explicit.",
-        "Deferred from 1.4.0 to 1.5.0 by explicit operator approval (verification/1.4.0-approved-deferrals.json): multi-worker FreeBSD HTTP cache reference qualification, full authored-graph qualification, accepted-cache discovery across successive revisions, observation-cost/scale tuning, and broader existing-repository adoption flows.",
+        "Builds on the 1.4 runtime-isolation, native-Rust-repair, qualification-diagnostics, case-deduplication, timing-export, CUDA-signal, and identity-migration foundation.",
+        "CONTAIN & ADOPT: ADR 0071 places derived-project framework files under litai/ with litai project layout plan/apply/recover and automatic litai update migration; litai onboard adopt defaults to contained native-in-place adoption (with onboard create/remove and explicit --profile convert); 1.5.1 adds hunk-level 3-way merge and persistent canonicalized partial-clone lineage caches (ADOPT-UPDATE-151).",
+        "COMPOSE & QUALIFY: atomic litai project native-child transactions (ADRs 0062/0066), litai project qualify plan/apply (ADR 0072), retained receipt promotion (RETAINED-RECEIPT-PROMOTE-001), Rust/Cargo retained libraries/binaries and offline verifier harness deps (#216/#217/#432), and sealed TypeScript npm SDK packages (package-node-sdk, ADR 0073).",
+        "DISPATCH & SCALE: litai worker align, production action-DAG dispatch with verified LAN/HTTP shared caches (#4, HTTP-CACHE-REFERENCE-001), remote Linux .deb packaging (#5), ADR 0084 tiered on-demand CI, and 28/28 Linux/macOS/Windows Tier 3 release-gate jobs green on v1.5.0.",
+        "RUNTIME & LEARN: 1.5.1 upgrades pinned PyYAML to 6.0.4 for CPython 3.11–3.15 binary wheels, expands the progressive multi-Component lab curriculum (00–13, building on 00–05 LAB-AUTHORITY-001), and enforces ADR 0085 bounded release trains (15-goal cap starting at 1.6.0, parallel release lines, patch-ID reuse).",
+        "Deferred to 1.6.0 by explicit operator approval (verification/1.5.0-approved-deferrals.json): RETAINED-SCALE-LIMITS-001, RETAINED-UNIT-PACKAGE-001, HOST-WINARM-001, COMMAND-WORKER-001, WORKER-001, SDLC-001, and PERF-TELEMETRY-001 (ADR 0089). FreeBSD remains active work; production OS-sandboxed containment backends remain an architecture contract.",
     ])
 
     # 24 - end state
     s = add_slide(C["ink"])
     add_image_cover(s, "living-portfolio")
-    wash(s, 0, 0, 575, H, 0.35)
-    pill(s, "THE END STATE", 70, 50, 145, C["white"], C["ink"])
-    text(s, "A living portfolio\nof intent.", 70, 136, 430, 104, 48, C["white"], True)
-    text(s, "Shared capabilities evolve once. Products compose them independently. Every change carries its dependency path and proof forward.", 72, 294, 420, 118, 21, C["fog"])
-    text(s, "Software becomes a regeneratable knowledge system.", 72, 506, 440, 64, 25, C["orange2"], True)
+    wash(s, 0, 0, 575, H, 0.42)
+    pill(s, "THE END STATE", 70, 50, 184, C["white"], C["ink"])
+    text(s, "A living portfolio\nof intent.", 70, 120, 460, 136, 40, C["white"], True)
+    text(s, "Shared capabilities evolve once. Products compose them independently. Every change carries its dependency path and proof forward.", 72, 282, 460, 160, 19, C["fog"])
+    text(s, "Software becomes a regeneratable knowledge system.", 72, 482, 460, 84, 23, C["orange2"], True)
     footer(s, 24, True)
     notes(s, [
         "Explicitly the long-term destination, not near-term investment. Keep that distinction audible.",
@@ -929,10 +932,10 @@ def build() -> Path:
 
     # 25 - the ask
     s = add_slide(C["fog"])
-    title(s, "Use the exact parallel path. Harden for the portfolio.", "Take one demanding downstream application through installed 1.4 isolation, repair, qualification, and native-custody paths, then invest in production operations.", False, 25)
+    title(s, "Use the exact parallel path. Harden for the portfolio.", "Take one demanding downstream application through installed 1.5.x litai/ containment, native-first adoption, qualification, and aligned workers.", False, 25)
     asks = [
-        ("TWO WEEKS", "Containment + operational hardening", C["orange"]),
-        ("ONE APPLICATION", "Installed adoption through retained", C["blue"]),
+        ("TWO WEEKS", "Containment + 1.6.0 hardening", C["orange"]),
+        ("ONE APPLICATION", "Native-first litai/ adoption → qualified", C["blue"]),
         ("CURRENT GATES", "No shortcuts around build, test, acceptance, or evidence", C["green2"]),
     ]
     for i, (a, b, color) in enumerate(asks):
@@ -941,10 +944,10 @@ def build() -> Path:
         text(s, a, x, 328, 330, 34, 22, C["ink"], True)
         text(s, b, x, 372, 330, 72, 17, C["steel"])
     shape(s, "roundRect", 240, 560, 800, 46, C["ink"], radius="rounded-full")
-    text(s, "Decision: fund hardening and select one 1.4 production adopter.", 268, 574, 744, 22, 16, C["white"], True, align="center", fit=True)
+    text(s, "Decision: fund 1.6.0 hardening and select one 1.5.x production adopter.", 268, 574, 744, 22, 16, C["white"], True, align="center", fit=True)
     footer(s, 25)
     notes(s, [
-        "This is the decision slide. The requested outcome is production-hardening investment plus selection of the first downstream 1.2 production adoption.",
+        "This is the decision slide. The requested outcome is 1.6.0 production-hardening investment (OS containment backends, scale limits, Windows ARM64, FreeBSD qualification, longitudinal telemetry) plus selection of a demanding downstream 1.5.x production adopter.",
         "The third column is not boilerplate: proving the loop while relaxing the gates would prove nothing, because acceptance is what makes the result a release candidate rather than a code dump.",
     ])
 

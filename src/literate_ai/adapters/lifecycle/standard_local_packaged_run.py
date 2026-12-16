@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.lifecycle.standard_python import (
     StandardPythonDependencyObserver,
 )
@@ -315,9 +316,12 @@ class _StandardLocalPackagedRunMixin:
         strip_smoke=False,
         cwd_override=None,
     ):
-        from literate_ai.adapters.native_sdk_execution import isolated_sdk_environment
-        from literate_ai.adapters.native_sdk_package_runtime import (
-            prepare_packaged_native_sdk_execution,
+        isolated_sdk_environment = load_symbol(
+            "literate_ai.adapters.native_sdk_execution", "isolated_sdk_environment"
+        )
+        prepare_packaged_native_sdk_execution = load_symbol(
+            "literate_ai.adapters.native_sdk_package_runtime",
+            "prepare_packaged_native_sdk_execution",
         )
 
         plan = custody.root_plan
@@ -508,7 +512,9 @@ class _StandardLocalPackagedRunMixin:
     def _packaged_service_command(
         self, custody, package_entrypoint, *, arguments, environment
     ):
-        from literate_ai.adapters.native_sdk_execution import NativeSdkCommandScope
+        NativeSdkCommandScope = load_symbol(
+            "literate_ai.adapters.native_sdk_execution", "NativeSdkCommandScope"
+        )
 
         resources = getattr(custody, "native_sdk_resources", None)
         if resources is not None and resources.inputs:

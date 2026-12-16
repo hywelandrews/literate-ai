@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ import tempfile
 import time
 import unittest
 import uuid
+from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,6 +109,253 @@ def available_workers(value: str | int = "auto") -> int:
     return count
 
 
+def _normalize_module_key(raw: str) -> str:
+    """Normalize a pytest nodeid, relative ``.py`` path, or dotted module name."""
+    key = raw.strip()
+    if "::" in key:
+        key = key.split("::", 1)[0]
+    key = key.replace("\\", "/")
+    if key.startswith("./"):
+        key = key[2:]
+    if key.endswith(".py"):
+        key = key[:-3].replace("/", ".")
+    return key
+
+
+def load_module_durations(path: Path) -> dict[str, float]:
+    """Load per-module durations from ``module-timing.ndjson`` or a JSON map.
+
+    Supports:
+    - ``module-timing.ndjson`` written by :class:`ModuleTiming`
+    - ``{"modules": {"tests.foo.bar": 12.3, ...}}`` baseline tables
+    - ``{"tests.foo.bar": 12.3, ...}`` direct module duration maps
+    - pytest ``.test_durations`` (``{"tests/foo/bar.py::Cls::test": 1.2}``),
+      aggregated per dotted module name
+    """
+    text = Path(path).read_text(encoding="utf-8")
+    stripped = text.strip()
+    if not stripped:
+        return {}
+
+    # Try single JSON document first (baseline JSON, direct map, .test_durations).
+    try:
+        parsed = None if Path(path).suffix == ".ndjson" else json.loads(stripped)
+    except json.JSONDecodeError:
+        parsed = None
+
+    if isinstance(parsed, dict):
+        if "modules" in parsed and isinstance(parsed["modules"], Mapping):
+            source: Mapping[object, object] = parsed["modules"]
+        else:
+            source = parsed
+        totals: dict[str, float] = defaultdict(float)
+        for raw_key, raw_value in source.items():
+            if not isinstance(raw_key, str) or not raw_key.strip():
+                raise ValueError(
+                    f"duration map key must be a non-empty string: {raw_key!r}"
+                )
+            if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+                raise ValueError(
+                    f"duration for {raw_key!r} must be a finite non-negative number"
+                )
+            seconds = float(raw_value)
+            if not math.isfinite(seconds) or seconds < 0.0:
+                raise ValueError(
+                    f"duration for {raw_key!r} must be a finite non-negative number"
+                )
+            totals[_normalize_module_key(raw_key)] += seconds
+        return dict(totals)
+    if parsed is not None:
+        raise ValueError("duration file JSON root must be an object")
+
+    # Otherwise parse NDJSON produced by ModuleTiming (module-timing.ndjson).
+    module_names: dict[int, str] = {}
+    starts: dict[int, int] = {}
+    failed: set[int] = set()
+    ends: dict[int, tuple[int, int]] = {}  # module_id -> (priority, offset_ns)
+    end_priority = {
+        "exit_observed": 1,
+        "cleanup_complete": 2,
+        "scratch_removed": 3,
+    }
+    durations: dict[str, float] = {}
+
+    def flush_invocation() -> None:
+        for mod_id, name in module_names.items():
+            start_ns = starts.get(mod_id)
+            end_entry = ends.get(mod_id)
+            if start_ns is None or end_entry is None or mod_id in failed:
+                continue
+            elapsed_ns = end_entry[1] - start_ns
+            if elapsed_ns >= 0:
+                durations[name] = elapsed_ns / 1_000_000_000.0
+        module_names.clear()
+        starts.clear()
+        ends.clear()
+        failed.clear()
+
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"invalid NDJSON record at {path}:{line_no}: {exc}"
+            ) from exc
+        if not isinstance(record, dict):
+            raise ValueError(f"NDJSON record at {path}:{line_no} must be an object")
+        kind = record.get("kind")
+        if kind == "invocation":
+            flush_invocation()
+            continue
+        if kind is None and isinstance(record.get("module"), str):
+            raw_seconds = record.get(
+                "duration_s", record.get("elapsed_s", record.get("duration"))
+            )
+            if (
+                not isinstance(raw_seconds, bool)
+                and isinstance(raw_seconds, (int, float))
+                and math.isfinite(float(raw_seconds))
+                and float(raw_seconds) >= 0.0
+            ):
+                durations[_normalize_module_key(str(record["module"]))] = float(
+                    raw_seconds
+                )
+            continue
+        mod_id = record.get("module_id")
+        if type(mod_id) is not int or mod_id < 0:
+            continue
+        if kind == "selected":
+            name = record.get("module")
+            if isinstance(name, str) and name:
+                module_names[mod_id] = name
+        elif kind == "setup_begin":
+            offset_ns = record.get("offset_ns")
+            if type(offset_ns) is int and offset_ns >= 0:
+                starts[mod_id] = offset_ns
+        elif kind in end_priority:
+            if kind == "exit_observed" and record.get("returncode", 0) != 0:
+                failed.add(mod_id)
+            offset_ns = record.get("offset_ns")
+            if type(offset_ns) is int and offset_ns >= 0:
+                prio = end_priority[str(kind)]
+                prev = ends.get(mod_id)
+                if prev is None or prio >= prev[0]:
+                    ends[mod_id] = (prio, offset_ns)
+    flush_invocation()
+    return durations
+
+
+def parse_shard_spec(spec: str) -> tuple[int, int]:
+    """Parse a 1-indexed ``<index>/<total>`` shard specification."""
+    if not isinstance(spec, str) or "/" not in spec:
+        raise ValueError(f"shard must be '<index>/<total>' (1-indexed), got {spec!r}")
+    parts = spec.split("/")
+    if len(parts) != 2 or not all(p.isdigit() for p in parts):
+        raise ValueError(f"shard must be '<index>/<total>' (1-indexed), got {spec!r}")
+    index, total = int(parts[0]), int(parts[1])
+    if total < 1 or not 1 <= index <= total:
+        raise ValueError(
+            f"shard index must satisfy 1 <= index <= total (>= 1), got {spec!r}"
+        )
+    return index, total
+
+
+def _default_module_weight(module: str, fallback: float) -> float:
+    """Category-aware fallback estimate when a module has no recorded duration."""
+    if module.startswith("tests.conformance."):
+        return fallback * 3.0
+    if module.startswith("tests.e2e."):
+        return fallback * 2.0
+    return fallback
+
+
+def _module_weight(
+    name: str, durations: Mapping[str, float] | None, fallback: float = 1.0
+) -> float:
+    if durations is not None and name in durations:
+        recorded = float(durations[name])
+        if math.isfinite(recorded) and recorded > 0.0:
+            return recorded
+    return _default_module_weight(name, fallback)
+
+
+def partition_modules_lpt(
+    modules: Sequence[str],
+    shard_count: int,
+    durations: Mapping[str, float] | None = None,
+    *,
+    default_duration: float = 1.0,
+) -> tuple[tuple[str, ...], ...]:
+    """Deterministically partition modules across shards using LPT bin packing.
+
+    Longest-processing-time-first (LPT) sorts modules descending by estimated
+    duration (tie-breaking lexicographically by module name) and greedily
+    assigns each module to the currently lightest bin. Every input module is
+    assigned to exactly one shard, and each shard is already ordered longest-
+    first for minimal tail latency.
+    """
+    if (
+        isinstance(shard_count, bool)
+        or not isinstance(shard_count, int)
+        or shard_count < 1
+    ):
+        raise ValueError("shard_count must be a positive integer")
+    if not math.isfinite(default_duration) or default_duration <= 0.0:
+        raise ValueError("default_duration must be positive and finite")
+    unique: list[str] = []
+    seen: set[str] = set()
+    for module in modules:
+        if not isinstance(module, str) or not module.strip():
+            raise ValueError(f"module name must be a non-empty string: {module!r}")
+        if module not in seen:
+            seen.add(module)
+            unique.append(module)
+
+    def weight(name: str) -> float:
+        return _module_weight(name, durations, default_duration)
+
+    ordered = sorted(unique, key=lambda name: (-weight(name), name))
+    loads = [0.0] * shard_count
+    bins: list[list[str]] = [[] for _ in range(shard_count)]
+    for name in ordered:
+        target = min(range(shard_count), key=lambda i: (loads[i], len(bins[i]), i))
+        bins[target].append(name)
+        loads[target] += weight(name)
+    return tuple(tuple(bucket) for bucket in bins)
+
+
+def order_groups_longest_first(
+    groups: Sequence[ModuleGroup],
+    durations: Mapping[str, float] | None,
+) -> list[ModuleGroup]:
+    """Schedule non-serial groups longest-first while preserving serial barriers."""
+    if not durations:
+        return list(groups)
+    ordered: list[ModuleGroup] = []
+    segment: list[tuple[int, ModuleGroup]] = []
+
+    def flush_segment() -> None:
+        if not segment:
+            return
+        segment.sort(
+            key=lambda item: (-_module_weight(item[1].module, durations), item[0])
+        )
+        ordered.extend(group for _idx, group in segment)
+        segment.clear()
+
+    for index, group in enumerate(groups):
+        if group.serial:
+            flush_segment()
+            ordered.append(group)
+        else:
+            segment.append((index, group))
+    flush_segment()
+    return ordered
+
+
 def module_groups(tests: Sequence[unittest.TestCase]) -> tuple[ModuleGroup, ...]:
     grouped: dict[str, list[int]] = {}
     serial: set[str] = set()
@@ -143,9 +392,12 @@ class ParallelSuite:
         outcome: Callable[[int, Mapping[str, object]], None],
         invalidate: Callable[[Sequence[int]], None],
         timeout: float = 3600,
+        module_durations: Mapping[str, float] | None = None,
     ) -> None:
         self.tests = tuple(tests)
-        self.pending = list(module_groups(tests))
+        self.pending = order_groups_longest_first(
+            module_groups(tests), module_durations
+        )
         self.root = root.resolve()
         self.directory = directory / uuid.uuid4().hex[:12]
         self.workers = workers

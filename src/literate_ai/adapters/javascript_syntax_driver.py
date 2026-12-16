@@ -173,6 +173,7 @@ def standalone_syntax_source() -> str:
     python_source = (
         "from __future__ import annotations\nimport hashlib,json\n"
         "from pathlib import Path\n"
+        "from ._errors import BuildError\n"
         + ast.unparse(ast.Module(body=selected, type_ignores=[]))
     )
     modules = [
@@ -187,6 +188,12 @@ def standalone_syntax_source() -> str:
             "    return None\n"
             "def retire_original_process_observation(_probe):\n"
             "    return None\n",
+        ),
+        (
+            "adapters.builders._errors",
+            package.joinpath("adapters/builders/_errors.py").read_text(
+                encoding="utf-8"
+            ),
         ),
         ("adapters.builders.python", python_source),
         (

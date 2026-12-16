@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -48,6 +50,25 @@ def main() -> int:
     completed: set[int] = set()
     skipped_subtests: set[int] = set()
     sequence = 0
+    cov = None
+    if os.environ.get("LITAI_COLLECT_IMPACT_MAP") == "1":
+        try:
+            _coverage = importlib.import_module("coverage")
+        except ImportError:
+            _coverage = None
+        if _coverage is not None:
+            impact_dir = Path(
+                os.environ.get(
+                    "LITAI_IMPACT_MAP_DIR", str(root / ".literate-impact")
+                )
+            )
+            impact_dir.mkdir(parents=True, exist_ok=True)
+            cov = _coverage.Coverage(
+                data_file=str(impact_dir / f"worker-{os.getpid()}.coverage"),
+                source=[str(root / "src")],
+            )
+            cov.start()
+
     with (request_path.parent / "events.jsonl").open(
         "w", encoding="utf-8", buffering=1
     ) as events:
@@ -68,6 +89,8 @@ def main() -> int:
 
             def startTest(self, test):  # noqa: N802
                 super().startTest(test)
+                if cov is not None:
+                    cov.switch_context(test.__class__.__module__)
                 emit("start", test, indices=[index_by_object[id(test)]])
 
             def stopTest(self, test):  # noqa: N802
@@ -184,7 +207,12 @@ def main() -> int:
 
         result = Result()
         result.failfast = True
-        suite.run(result)
+        try:
+            suite.run(result)
+        finally:
+            if cov is not None:
+                cov.stop()
+                cov.save()
         emit("done", successful=result.wasSuccessful())
         return 0 if result.wasSuccessful() else 1
 

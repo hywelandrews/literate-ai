@@ -1,0 +1,38 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:11e9d387-1e8b-4a2b-9d54-8a4f0a8a0073",
+  "version": 1,
+  "metadata": {
+    "component": {"type": "application", "bom-ref": "urn:literate-ai:toolchain:package-node-sdk", "name": "package-node-sdk", "version": "1.0.0"},
+    "properties": [{"name": "literate-ai:base-toolchain:role", "value": "mixin"}]
+  },
+  "components": [
+    {
+      "type": "application", "bom-ref": "urn:literate-ai:capability:npm", "name": "npm", "version": ">=9,<13",
+      "properties": [
+        {"name": "literate-ai:base-toolchain:capability", "value": "npm"},
+        {"name": "literate-ai:base-toolchain:probe-kind", "value": "command"},
+        {"name": "literate-ai:base-toolchain:probe-candidates", "value": "[\"npm\",\"npm.cmd\"]"},
+        {"name": "literate-ai:base-toolchain:probe-arguments", "value": "[\"--version\"]"},
+        {"name": "literate-ai:base-toolchain:reason", "value": "The selected Node SDK packaging Flavor packs tarballs offline with scripts disabled."}
+      ]
+    },
+    {
+      "type": "application", "bom-ref": "urn:literate-ai:capability:typescript", "name": "TypeScript compiler", "version": ">=5,<6",
+      "properties": [
+        {"name": "literate-ai:base-toolchain:capability", "value": "typescript"},
+        {"name": "literate-ai:base-toolchain:probe-kind", "value": "command"},
+        {"name": "literate-ai:base-toolchain:probe-candidates", "value": "[\"tsc\",\"tsc.cmd\"]"},
+        {"name": "literate-ai:base-toolchain:probe-arguments", "value": "[\"--version\"]"},
+        {"name": "literate-ai:base-toolchain:reason", "value": "The selected Node SDK packaging Flavor compiles CJS/ESM outputs and declaration files."}
+      ]
+    }
+  ],
+  "dependencies": [
+    {"ref": "urn:literate-ai:toolchain:package-node-sdk", "dependsOn": ["urn:literate-ai:capability:npm", "urn:literate-ai:capability:typescript"]},
+    {"ref": "urn:literate-ai:capability:npm", "dependsOn": []},
+    {"ref": "urn:literate-ai:capability:typescript", "dependsOn": []}
+  ]
+}

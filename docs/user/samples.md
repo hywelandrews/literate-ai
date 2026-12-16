@@ -4,10 +4,12 @@ Two collections serve different jobs:
 
 - [`samples/`](../../samples/) contains lifecycle and portability fixtures exercised by
   framework qualification.
-- [`labs/`](https://github.com/jordanhubbard/literate-ai/blob/main/labs) contains six progressively composed, free-standing visual
-  lessons. They reuse one authoring runtime but generate an offline `index.html` in
-  every lab, with an authored specification, illustrative lesson flow and exact-source
-  inspector visible beside the artifact. The sequence spans math, physics, music, audio, 3D graphics, and video.
+- [`labs/`](https://github.com/jordanhubbard/literate-ai/blob/main/labs) contains 14 progressively composed, free-standing visual
+  lessons using ADR 0071 `litai/` containment. They reuse one authoring runtime and generate an offline `index.html` in
+  every lab, with an authored specification, lock-derived authority graph, and exact-source
+  inspector visible beside the artifact. Track I (`00`–`05`) spans math, physics, music, audio, 3D graphics, and video;
+  Track II (`06`–`13`) covers every 1.5.0 and 1.5.1 feature from contained catalogs and layout migration through native adoption,
+  3-way lineage updates, native-child journals, authored qualification, Rust/Cargo + sealed TypeScript SDKs, and workers/tasks/releases.
 
 Start with the labs when learning how readable authority composes. Use the samples when
 testing the real generation, native build, package, worker, and receipt boundaries.

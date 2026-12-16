@@ -29,9 +29,15 @@ class SourceIntegrity(unittest.TestCase):
         self.page = (self.lab / "index.html").read_text()
         self.capstone = ROOT / "05-component-cathedral"
         self.capstone_page = (self.capstone / "index.html").read_text()
+        self.sdk_lab = ROOT / "12-cargo-typescript-sdk"
+        self.sdk_page = (self.sdk_lab / "index.html").read_text()
+        self.track2_capstone = ROOT / "13-workers-tasks-release"
+        self.track2_capstone_page = (self.track2_capstone / "index.html").read_text()
 
     def test_current_bundles(self):
-        for lab in sorted(ROOT.glob("[0-9][0-9]-*")):
+        labs = sorted(ROOT.glob("[0-9][0-9]-*"))
+        self.assertEqual(len(labs), 14)
+        for lab in labs:
             with self.subTest(lab=lab.name):
                 verify_lab(lab)
 
@@ -67,6 +73,17 @@ class SourceIntegrity(unittest.TestCase):
         with self.assertRaises(AssertionError):
             verify_lab(self.lab, page)
 
+    def test_stale_framework_version_refused(self):
+        page = _replace_config(
+            self.lab_page_for_version(),
+            lambda cfg: cfg["harness"].__setitem__("framework_version", "1.3.1"),
+        )
+        with self.assertRaises(AssertionError):
+            verify_lab(self.track2_capstone, page)
+
+    def lab_page_for_version(self) -> str:
+        return self.track2_capstone_page
+
     def test_missing_dependency_edge_refused(self):
         page = _replace_config(
             self.capstone_page,
@@ -74,6 +91,14 @@ class SourceIntegrity(unittest.TestCase):
         )
         with self.assertRaises(AssertionError):
             verify_lab(self.capstone, page)
+
+    def test_track2_cross_language_edge_tamper_refused(self):
+        page = _replace_config(
+            self.sdk_page,
+            lambda cfg: cfg["dependency_edges"].pop(),
+        )
+        with self.assertRaises(AssertionError):
+            verify_lab(self.sdk_lab, page)
 
     def test_locked_inputs_cannot_claim_current_source_under_old_graph(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -88,11 +113,11 @@ class SourceIntegrity(unittest.TestCase):
                 verify_lab(lab, page)
                 for path in (
                     lab
-                    / "project/skills/specification-to-source/frontend-application/SKILL.md",
-                    lab / "project/workflows/sample-host.md",
-                    lab / "project/routing/sample-host.json",
+                    / "project/litai/skills/specification-to-source/frontend-application/SKILL.md",
+                    lab / "project/litai/workflows/sample-host.md",
+                    lab / "project/litai/routing/sample-host.json",
                     lab
-                    / "project/components/frontend-application/grumpy-counter/component.md",
+                    / "project/litai/components/frontend-application/grumpy-counter/component.md",
                 ):
                     with self.subTest(path=path.name):
                         relative = path.relative_to(lab_root.parent).as_posix()
@@ -136,9 +161,9 @@ class SourceIntegrity(unittest.TestCase):
                 page = build_page(lab)
                 verify_lab(lab, page)
                 for path in (
-                    lab / "project/components/data/choir-score/component.md",
+                    lab / "project/litai/components/data/choir-score/component.md",
                     lab
-                    / "project/components/data/choir-score/interfaces/choir-score.md",
+                    / "project/litai/components/data/choir-score/interfaces/choir-score.md",
                 ):
                     with self.subTest(path=path.name):
                         original = path.read_bytes()

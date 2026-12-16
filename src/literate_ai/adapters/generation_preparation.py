@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 from urllib.parse import quote
 
+from literate_ai._lazy import load_symbol, load_symbols
 from literate_ai.adapters.locked_generation_authority import (
     FilesystemLockedGenerationAuthorityReader,
     LockedGenerationAuthoritySnapshot,
@@ -1573,8 +1574,9 @@ class LockedComponentNodePreparationAdapter:
         return snapshot.authority.lock.identity
 
     def guard(self, snapshot: LockedGenerationAuthoritySnapshot) -> None:
-        from literate_ai.adapters.native_sdk_generation import (
-            native_sdk_generation_identities,
+        native_sdk_generation_identities = load_symbol(
+            "literate_ai.adapters.native_sdk_generation",
+            "native_sdk_generation_identities",
         )
 
         snapshot.require_unchanged()
@@ -1585,9 +1587,12 @@ class LockedComponentNodePreparationAdapter:
         snapshot: LockedGenerationAuthoritySnapshot,
         plan: ComponentGenerationPlan,
     ) -> LockedNodeGenerationProjection[ComponentDefinition, GenerationRecipe]:
-        from literate_ai.adapters.native_sdk_generation import (
-            bind_native_sdk_generation_inputs,
-            native_sdk_generation_identities,
+        bind_native_sdk_generation_inputs, native_sdk_generation_identities = (
+            load_symbols(
+                "literate_ai.adapters.native_sdk_generation",
+                "bind_native_sdk_generation_inputs",
+                "native_sdk_generation_identities",
+            )
         )
 
         node = _node(snapshot, plan)
@@ -1822,9 +1827,12 @@ class FilesystemLockedGenerationPreparationAdapter:
             item for item in lock.nodes if item.revision.identity == lock.root_revision
         )
         base = root_node.revision
-        from literate_ai.adapters.native_sdk_generation import (
-            bind_native_sdk_generation_inputs,
-            native_sdk_generation_identities,
+        bind_native_sdk_generation_inputs, native_sdk_generation_identities = (
+            load_symbols(
+                "literate_ai.adapters.native_sdk_generation",
+                "bind_native_sdk_generation_inputs",
+                "native_sdk_generation_identities",
+            )
         )
 
         sdk_identities = native_sdk_generation_identities(
@@ -1941,8 +1949,9 @@ class FilesystemLockedGenerationPreparationAdapter:
         )
 
     def guard(self, snapshot: LockedGenerationAuthoritySnapshot) -> None:
-        from literate_ai.adapters.native_sdk_generation import (
-            native_sdk_generation_identities,
+        native_sdk_generation_identities = load_symbol(
+            "literate_ai.adapters.native_sdk_generation",
+            "native_sdk_generation_identities",
         )
 
         snapshot.require_unchanged()
@@ -2216,8 +2225,9 @@ class FilesystemLockedGenerationApplicationAdapter:
         prepared.locked_authority_snapshot.require_unchanged()
         prepared.input_closure.require_unchanged()
         if prepared.native_sdk_inputs is not None:
-            from literate_ai.adapters.native_sdk_generation import (
-                native_sdk_generation_identities,
+            native_sdk_generation_identities = load_symbol(
+                "literate_ai.adapters.native_sdk_generation",
+                "native_sdk_generation_identities",
             )
 
             native_sdk_generation_identities(

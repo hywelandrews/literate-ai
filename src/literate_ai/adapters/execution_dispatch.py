@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters._processes import (
     create_process_tree_ownership,
     terminate_process_tree,
@@ -398,7 +399,10 @@ class SshExecutionDispatcher:
         working_directory = _dispatch_context(worker, request, cwd)
         if worker.provisioning_identity is not None:
             from .user_paths import resolve_user_paths
-            from .worker_lease_dispatch import admitted_lease_dispatch
+
+            admitted_lease_dispatch = load_symbol(
+                "literate_ai.adapters.worker_lease_dispatch", "admitted_lease_dispatch"
+            )
 
             paths = resolve_user_paths(environment=self.environment)
             with admitted_lease_dispatch(
@@ -471,7 +475,10 @@ class SshExecutionDispatcher:
             )
         working_directory = _dispatch_context(worker, request, cwd)
         from .user_paths import resolve_user_paths
-        from .worker_lease_dispatch import admitted_lease_dispatch
+
+        admitted_lease_dispatch = load_symbol(
+            "literate_ai.adapters.worker_lease_dispatch", "admitted_lease_dispatch"
+        )
 
         paths = resolve_user_paths(environment=self.environment)
         with admitted_lease_dispatch(

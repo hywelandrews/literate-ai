@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -27,37 +26,7 @@ from tests.support.fixtures_test_retained_harness_receipts import (
 )
 
 
-class AdoptedPromotionJourneyTests(unittest.TestCase):
-    def test_retained_harness_receipt_then_signed_static_drafting(self):
-        self._journey(expected_build="+flavor://literate-ai/build-make")
-
-    def test_reviewed_cargo_replaces_template_and_parent_build_defaults(self):
-        self._journey(
-            qualification_flavors=(
-                "+flavor://literate-ai/lang-rust",
-                "+flavor://literate-ai/build-cargo",
-            ),
-            expected_build="+flavor://literate-ai/build-cargo",
-        )
-
-    @unittest.skipUnless(shutil.which("cargo"), "native Cargo is unavailable")
-    def test_real_cargo_parent_inherits_build_without_bazel_subtraction(self):
-        self._journey(
-            parent_cargo=True,
-            qualification_flavors=("+flavor://literate-ai/lang-rust",),
-            expected_build="+flavor://literate-ai/build-cargo",
-        )
-
-    def test_two_explicit_build_systems_still_refuse(self):
-        self._journey(
-            qualification_flavors=(
-                "+flavor://literate-ai/lang-rust",
-                "+flavor://literate-ai/build-cargo",
-                "+flavor://literate-ai/build-make",
-            ),
-            expected_error="component_lock.mutually_exclusive_flavors",
-        )
-
+class AdoptedPromotionFixture:
     def _journey(
         self,
         *,
@@ -273,3 +242,27 @@ class AdoptedPromotionJourneyTests(unittest.TestCase):
                 },
                 original,
             )
+
+
+class AdoptedPromotionJourneyTests(AdoptedPromotionFixture, unittest.TestCase):
+    def test_retained_harness_receipt_then_signed_static_drafting(self):
+        self._journey(expected_build="+flavor://literate-ai/build-make")
+
+    def test_reviewed_cargo_replaces_template_and_parent_build_defaults(self):
+        self._journey(
+            qualification_flavors=(
+                "+flavor://literate-ai/lang-rust",
+                "+flavor://literate-ai/build-cargo",
+            ),
+            expected_build="+flavor://literate-ai/build-cargo",
+        )
+
+    def test_two_explicit_build_systems_still_refuse(self):
+        self._journey(
+            qualification_flavors=(
+                "+flavor://literate-ai/lang-rust",
+                "+flavor://literate-ai/build-cargo",
+                "+flavor://literate-ai/build-make",
+            ),
+            expected_error="component_lock.mutually_exclusive_flavors",
+        )

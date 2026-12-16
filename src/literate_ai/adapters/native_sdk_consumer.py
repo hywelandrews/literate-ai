@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.locked_generation_authority import (
     LockedGenerationAuthoritySnapshot,
 )
@@ -368,8 +369,9 @@ class NativeSdkConsumerInputs:
         ]
         if not services:
             raise ValueError("SDK execution requires selected consumer inputs")
-        from literate_ai.adapters.retained_project_sdk_runtime import (
-            scoped_retained_sdk_observations,
+        scoped_retained_sdk_observations = load_symbol(
+            "literate_ai.adapters.retained_project_sdk_runtime",
+            "scoped_retained_sdk_observations",
         )
 
         evidence = []

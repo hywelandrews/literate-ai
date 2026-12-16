@@ -49,7 +49,11 @@ from literate_ai.adapters.standard_project import (
     FilesystemStandardProjectPlanningAdapter,
     FilesystemStandardSourceGenerationAdapter,
 )
-from literate_ai.adapters.standard_rebuild import _resolved_source_cache
+from literate_ai.adapters.standard_rebuild import (
+    _resolved_source_cache,
+    load_previous_component_lock,
+    save_component_lock_snapshot,
+)
 from literate_ai.application import (
     GenerationExecutionPlan,
     StandardSourceAdmissionRequest,
@@ -777,10 +781,18 @@ def _generate_from_args_body(args) -> dict[str, Any]:
     except (CodingCliError, InheritedSessionError) as exc:
         raise CliFailure(exc.code, exc.message) from exc
     _require_generation_inputs_unchanged(prepared)
+    checkpoint_root = directories.build_dir / "standard-checkpoints"
+    spec_label = prepared.component_root.relative_to(authority_root).as_posix()
+    previous_lock = load_previous_component_lock(checkpoint_root, spec_label)
     try:
         generated = adapter.generate(
             prepared.locked_authority_snapshot,
             output_root=output,
+            previous_lock=previous_lock,
+            force_regeneration=bool(getattr(args, "force_regeneration", False)),
+            # Independent source admission needs a fresh provider transaction;
+            # a local source candidate carries no current provider transcript.
+            reuse_local_source=not getattr(args, "admit", False),
         )
     except InheritedSessionError as exc:
         raise CliFailure(exc.code, exc.message) from exc
@@ -806,6 +818,7 @@ def _generate_from_args_body(args) -> dict[str, Any]:
                 f"{revision}={code}" for revision, code in sorted(failures.items())
             ),
         )
+    save_component_lock_snapshot(checkpoint_root, spec_label, component_lock)
     result = {
         "schema": GENERATION_RESULT_SCHEMA,
         "project_authority_identity": (

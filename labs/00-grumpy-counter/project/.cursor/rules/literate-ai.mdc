@@ -3,4 +3,4 @@ description: Follow the canonical Literate AI project workflow
 alwaysApply: true
 ---
 
-Read and follow `../../SKILL.md` before changing a Literate AI framework or project.
+Read and follow `../../litai/SKILL.md` before changing a Literate AI framework or project.

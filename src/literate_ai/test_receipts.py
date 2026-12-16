@@ -8,6 +8,7 @@ import stat
 import tempfile
 from pathlib import Path
 
+from literate_ai._lazy import load_symbols
 from literate_ai.contracts import (
     PROJECT_TEST_RECEIPT_FINALIZED_CANDIDATE_SCHEMA,
     PROJECT_TEST_RECEIPT_PROVISIONAL_SCHEMA,
@@ -183,10 +184,15 @@ def _tracked_project_revision(
         return base_revision
     policy = project.definition.test_receipt_policy
     if policy is not None:
-        from literate_ai.adapters.retained_harness_receipts import (
+        (
             RETAINED_HARNESS_SUITE_ID,
             RetainedHarnessReceiptError,
             retained_harness_project_authority_identity,
+        ) = load_symbols(
+            "literate_ai.adapters.retained_harness_receipts",
+            "RETAINED_HARNESS_SUITE_ID",
+            "RetainedHarnessReceiptError",
+            "retained_harness_project_authority_identity",
         )
 
         if policy.suite_id == RETAINED_HARNESS_SUITE_ID:
@@ -378,9 +384,10 @@ def inspect_project_test_receipt(
 ) -> dict[str, object]:
     """Describe the configured receipt without requiring one for new projects."""
 
-    from literate_ai.adapters.native_child_publication import (
-        NativeChildPublicationError,
-        require_no_native_child_publication,
+    NativeChildPublicationError, require_no_native_child_publication = load_symbols(
+        "literate_ai.adapters.native_child_publication",
+        "NativeChildPublicationError",
+        "require_no_native_child_publication",
     )
 
     try:

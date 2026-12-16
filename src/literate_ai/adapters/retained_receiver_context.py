@@ -7,6 +7,7 @@ worker and catalog remain bound throughout execution.
 
 import os
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.action_blob_source import HttpActionBlobSource
 from literate_ai.adapters.action_capabilities import ActionWorkerCapabilities
 from literate_ai.adapters.action_dispatch_wire import ActionDispatchDeadline
@@ -73,8 +74,9 @@ class RetainedReceiverContext:
         self._require_live_request()
 
     def has_canonical_current_plan(self):
-        from literate_ai.adapters.retained_package_capability import (
-            RegisteredRetainedPackageCapabilityProbe,
+        RegisteredRetainedPackageCapabilityProbe = load_symbol(
+            "literate_ai.adapters.retained_package_capability",
+            "RegisteredRetainedPackageCapabilityProbe",
         )
 
         return (
@@ -85,8 +87,9 @@ class RetainedReceiverContext:
     def require_current(self):
         self._require_live_request()
         self._registration_guard()
-        from literate_ai.adapters.retained_package_capability import (
-            RegisteredRetainedPackageCapabilityProbe,
+        RegisteredRetainedPackageCapabilityProbe = load_symbol(
+            "literate_ai.adapters.retained_package_capability",
+            "RegisteredRetainedPackageCapabilityProbe",
         )
 
         current_plan = None

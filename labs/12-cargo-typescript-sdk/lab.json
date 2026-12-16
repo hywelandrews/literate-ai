@@ -1,0 +1,13 @@
+{
+  "level": "12",
+  "title": "Cargo & Sealed TypeScript SDK Foundry",
+  "subtitle": "Rust shared-siblings crates meet sealed TypeScript npm SDKs across one verified lock.",
+  "learning": "Compose Rust/Cargo (build-cargo, offline verifier deps, stdio MCP IPC @3) with sealed TypeScript npm SDK packages (ADR 0073) across 7 resolved Flavors.",
+  "stage": "Rust/Cargo <-> Sealed TypeScript SDK bridge",
+  "media": [
+    "html",
+    "math"
+  ],
+  "diagram_kind": "resolved-authority-graph",
+  "graph_source": "project/litai/components/frontend-application/cargo-typescript-sdk/component.lock.json"
+}

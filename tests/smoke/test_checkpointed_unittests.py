@@ -59,24 +59,35 @@ class CheckpointedUnittestTests(unittest.TestCase):
             def suite() -> unittest.TestSuite:
                 return unittest.defaultTestLoader.loadTestsFromTestCase(Cases)
 
-            self.assertEqual(
-                run_suite(suite(), state_path=state, stream=io.StringIO()), 1
-            )
+            def attempt(expected_code: int, expected_fresh: list[bool]) -> None:
+                fresh: list[bool] = []
+                self.assertEqual(
+                    run_suite(
+                        suite(),
+                        state_path=state,
+                        stream=io.StringIO(),
+                        fresh_test_results=fresh,
+                    ),
+                    expected_code,
+                )
+                self.assertEqual(fresh, expected_fresh)
+
+            attempt(1, [True, False])
             self.assertEqual(executions, ["a", "b"])
             self.assertTrue(state.exists())
 
+            executions.clear()
+            attempt(1, [False, False])
+            self.assertEqual(executions, ["b"])
+
             failing = False
             executions.clear()
-            self.assertEqual(
-                run_suite(suite(), state_path=state, stream=io.StringIO()), 2
-            )
+            attempt(2, [False, True])
             self.assertEqual(executions, ["b"])
             self.assertFalse(state.exists())
 
             executions.clear()
-            self.assertEqual(
-                run_suite(suite(), state_path=state, stream=io.StringIO()), 0
-            )
+            attempt(0, [True, True])
             self.assertEqual(executions, ["a", "b"])
 
 

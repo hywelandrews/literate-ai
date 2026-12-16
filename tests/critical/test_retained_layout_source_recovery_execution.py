@@ -5,8 +5,10 @@ import pickle
 import subprocess
 import sys
 import unittest
+from contextlib import contextmanager
 from unittest.mock import patch
 
+from literate_ai.adapters import retained_layout_metadata as layout_metadata
 from literate_ai.adapters import retained_layout_source_recovery_execution as execution
 from literate_ai.adapters.retained_layout_source_recovery_observation import (
     observe_source_recovery,
@@ -15,6 +17,55 @@ from literate_ai.adapters.retained_layout_source_recovery_plan import (
     plan_initial_source_recovery,
 )
 from tests.critical import test_retained_layout_source_reservation as fixtures
+
+_COMPACT_TEMPLATE_PATHS = frozenset(
+    {
+        "SKILL.md",
+        "CHANGELOG.md",
+        "docs/user/test-matrix.md",
+        "flavors/os-base/flavor.md",
+        "skills/agent/align-workers/SKILL.md",
+    }
+)
+_COMPACT_DOCUMENT_PATHS = frozenset({"docs/README.md"})
+
+
+@contextmanager
+def compact_retained_layout_templates():
+    """Keep a representative multi-directory template subset for recovery tests.
+
+    Full 136-file template/document coverage is exercised by
+    test_retained_layout_metadata and test_retained_layout_source_reservation;
+    downstream recovery/rollback suites still cover root, docs, flavors,
+    inherited skill replacement, empty-root markers, wrapper authority, leases,
+    hardlinks, and symlinks.
+    """
+    real_templates = layout_metadata.render_initialization_template_files
+    real_documents = layout_metadata.render_initialization_document_files
+
+    def _filtered_templates(flavor_directories):
+        return tuple(
+            item
+            for item in real_templates(flavor_directories)
+            if item.path in _COMPACT_TEMPLATE_PATHS
+        )
+
+    def _filtered_documents(*, converted=False):
+        return tuple(
+            item
+            for item in real_documents(converted=converted)
+            if item.path in _COMPACT_DOCUMENT_PATHS
+        )
+
+    with (
+        patch.object(
+            layout_metadata, "render_initialization_template_files", _filtered_templates
+        ),
+        patch.object(
+            layout_metadata, "render_initialization_document_files", _filtered_documents
+        ),
+    ):
+        yield
 
 
 @unittest.skipIf(os.name == "nt", "Source recovery execution requires POSIX")

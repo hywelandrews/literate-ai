@@ -42,27 +42,35 @@ from tests.support.fixtures_test_retained_harness_receipts import (
 
 @contextmanager
 def scratch_review_fixture(
-    base, *, with_provider=False, fixture=None, build_outputs=(), native_custody=None
+    base,
+    *,
+    with_provider=False,
+    fixture=None,
+    build_outputs=(),
+    native_custody=None,
+    reuse_initialized=False,
 ):
     project = base / "converted"
-    _legacy_project(project)
-    (project / ".gitignore").write_text("pkgs/\ncargo-output/\n")
-    subprocess.run(
-        ["git", "init", "-q", str(project)],
-        check=True,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=20,
-    )
-    _adapter().initialize(
-        project,
-        flavor_selectors=_selectors(project),
-        source_intelligence_provider="none",
-        convert=True,
-    )
+    if not reuse_initialized:
+        _legacy_project(project)
+        (project / ".gitignore").write_text("pkgs/\ncargo-output/\n")
+        subprocess.run(
+            ["git", "init", "-q", str(project)],
+            check=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=20,
+        )
+        _adapter().initialize(
+            project,
+            flavor_selectors=_selectors(project),
+            source_intelligence_provider="none",
+            convert=True,
+        )
     loaded = load_project(project)
     fixture = RetainedCargoImportTests() if fixture is None else fixture
-    fixture.setUp()
+    if not reuse_initialized:
+        fixture.setUp()
     try:
         implementation = json.loads(
             (project / ".literate/legacy-lift-shift.json").read_bytes()
@@ -173,4 +181,5 @@ def scratch_review_fixture(
         )
         yield (reviewed, fixture) if with_provider else reviewed
     finally:
-        fixture.doCleanups()
+        if not reuse_initialized:
+            fixture.doCleanups()

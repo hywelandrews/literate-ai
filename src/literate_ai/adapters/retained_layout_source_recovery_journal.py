@@ -14,6 +14,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
+from literate_ai._lazy import load_symbol
 from literate_ai.contracts.identity import (
     ContentIdentity,
     canonical_identity,
@@ -176,8 +177,9 @@ def read_source_recovery_journal(
     expected_identity: str,
 ) -> StoredSourceRecoveryJournal:
     """Read initial or renewed history without assuming it is the live tip."""
-    from .retained_layout_source_recovery_history import (
-        read_source_recovery_direction_journal,
+    read_source_recovery_direction_journal = load_symbol(
+        "literate_ai.adapters.retained_layout_source_recovery_history",
+        "read_source_recovery_direction_journal",
     )
 
     root = _root(Path(project_root))

@@ -14,5 +14,5 @@
     "video"
   ],
   "diagram_kind": "resolved-authority-graph",
-  "graph_source": "project/components/frontend-application/component-cathedral/component.lock.json"
+  "graph_source": "project/litai/components/frontend-application/component-cathedral/component.lock.json"
 }

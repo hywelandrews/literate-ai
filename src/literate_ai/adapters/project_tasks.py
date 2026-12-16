@@ -59,7 +59,7 @@ from literate_ai.contracts.project_tasks import (
     parse_utc_timestamp,
 )
 from literate_ai.ports.tasks import ExternalIssueRecord, TaskBackendAdapter
-from literate_ai.projects import ProjectConfigurationStore, discover_project
+from literate_ai.projects import discover_project
 
 _COMMAND_TIMEOUT_SECONDS = 30
 _EVENT_MARKER_PREFIX = "<!-- literate-ai-task-event:v1 "
@@ -895,10 +895,9 @@ class ProjectTaskService:
         selected = path.expanduser().resolve()
         discovered = discover_project(selected)
         if discovered is not None:
-            loaded = ProjectConfigurationStore().load(discovered.root)
-            framework_dir = loaded.definition.framework_directory
-            project_id = loaded.definition.identity.uri
-            root = loaded.root
+            framework_dir = discovered.definition.framework_directory
+            project_id = discovered.definition.identity.uri
+            root = discovered.root
         else:
             framework_dir = (
                 "litai"

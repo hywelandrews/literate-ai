@@ -12,10 +12,12 @@ import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from univers.version_range import VersionRange
 
+from literate_ai.adapters._flavor_registry import load_flavor_symbol
 from literate_ai.contracts import (
     CYCLONEDX_SOURCE_SBOM_PATH,
     CycloneDxBomBinding,
@@ -52,11 +54,9 @@ from .cyclonedx import (
     validate_cyclonedx_bom,
     validate_resolved_cyclonedx_bom,
 )
-from .mix_resolution import (
-    MixDependencyEvidence,
-    project_mix_evidence,
-    validate_mix_source_bom,
-)
+
+if TYPE_CHECKING:
+    from .mix_resolution import MixDependencyEvidence
 from .mix_source import MixSourceAuthority
 from .native_cargo_lock import require_native_cargo_managed_graph
 from .observation import (
@@ -246,6 +246,7 @@ class CycloneDxLifecycleResolver:
             mix_source_authority=self.mix_source_authority,
         )
         if self.mix_source_authority is not None:
+            validate_mix_source_bom = load_flavor_symbol("validate_mix_source_bom")
             validate_mix_source_bom(
                 source_content,
                 root_ref=self.managed_graph.root_ref,
@@ -378,6 +379,7 @@ class CycloneDxLifecycleResolver:
                     "payload verification",
                 )
             mix_evidence = self.mix_dependency_observer()
+            project_mix_evidence = load_flavor_symbol("project_mix_evidence")
             mix_observed = project_mix_evidence(
                 source_content,
                 root_ref=self.managed_graph.root_ref,

@@ -9,9 +9,14 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-from build_labs import ROOT, build_page, source_records
+from build_labs import ROOT, _manifest_uri, build_page, source_records
+
+STALE_131_DISTRIBUTION_SHA256 = (
+    "6a6362290948019724089e3c0e068d801bf54f741c78302406c9f6ccbb55133b"
+)
 
 EXPECTED_CURRICULUM = {
+    # Track I (00-05): Progressive core concepts & media labs (ADR 0071 litai/ contained)
     "00-grumpy-counter": {
         "components": 1,
         "dependency_edges": 0,
@@ -54,6 +59,71 @@ EXPECTED_CURRICULUM = {
         "workflows": ["workflows/production/workflow.md"],
         "routing": ["routing/production/staging/routing.json"],
     },
+    # Track II (06-13): 1.5.0 & 1.5.1 feature mastery labs (ADR 0071 litai/ contained)
+    "06-contained-catalog": {
+        "components": 2,
+        "dependency_edges": 2,
+        "flavors": ["javascript", "macos", "make", "pip", "python"],
+        "workflows": ["workflows/production/staging/dev/workflow.md"],
+        "routing": ["routing/production/staging/dev/routing.json"],
+    },
+    "07-layout-migration-sandbox": {
+        "components": 2,
+        "dependency_edges": 2,
+        "flavors": ["javascript", "macos", "make", "python"],
+        "workflows": ["workflows/production/staging/dev/workflow.md"],
+        "routing": ["routing/production/staging/dev/routing.json"],
+    },
+    "08-native-adoption-desk": {
+        "components": 2,
+        "dependency_edges": 2,
+        "flavors": ["javascript", "macos", "make"],
+        "workflows": ["workflows/production/staging/dev/workflow.md"],
+        "routing": ["routing/production/staging/dev/routing.json"],
+    },
+    "09-lineage-update-merge": {
+        "components": 3,
+        "dependency_edges": 4,
+        "flavors": ["javascript", "macos", "make", "python"],
+        "workflows": ["workflows/production/staging/workflow.md"],
+        "routing": ["routing/production/staging/routing.json"],
+    },
+    "10-native-child-ledger": {
+        "components": 3,
+        "dependency_edges": 4,
+        "flavors": ["javascript", "macos", "make", "python"],
+        "workflows": ["workflows/production/staging/workflow.md"],
+        "routing": ["routing/production/staging/routing.json"],
+    },
+    "11-authored-qualify-graph": {
+        "components": 3,
+        "dependency_edges": 4,
+        "flavors": ["javascript", "macos", "make", "python", "zip"],
+        "workflows": ["workflows/production/staging/workflow.md"],
+        "routing": ["routing/production/staging/routing.json"],
+    },
+    "12-cargo-typescript-sdk": {
+        "components": 3,
+        "dependency_edges": 4,
+        "flavors": [
+            "cargo",
+            "javascript",
+            "macos",
+            "make",
+            "npm",
+            "rust",
+            "typescript",
+        ],
+        "workflows": ["workflows/production/staging/workflow.md"],
+        "routing": ["routing/production/staging/routing.json"],
+    },
+    "13-workers-tasks-release": {
+        "components": 4,
+        "dependency_edges": 6,
+        "flavors": ["javascript", "macos", "make", "python", "zip"],
+        "workflows": ["workflows/production/workflow.md"],
+        "routing": ["routing/production/staging/routing.json"],
+    },
 }
 
 
@@ -86,7 +156,8 @@ def verify_lab(lab: Path, page: str | None = None) -> set[str]:
     assert parser.count == 1, "expected one inert source/config manifest"
     config = json.loads("".join(parser.chunks))
     expected = source_records(lab)
-    canonical = (lab / "project/literate.project.json").exists()
+    manifest_uri = _manifest_uri(lab)
+    canonical = manifest_uri is not None
     assert config["spec"] == expected[0]["content"]
     assert [source["path"] for source in config["sources"]] == [
         source["path"] for source in expected
@@ -99,7 +170,15 @@ def verify_lab(lab: Path, page: str | None = None) -> set[str]:
             f"source digest drift: {source['path']}"
         )
     if canonical:
-        project = json.loads((lab / "project/literate.project.json").read_text())
+        assert manifest_uri is not None
+        manifest_text = (lab / manifest_uri).read_text()
+        assert STALE_131_DISTRIBUTION_SHA256 not in manifest_text, (
+            f"stale 1.3.1 Standard wheel digest left in {manifest_uri}"
+        )
+        project = json.loads(manifest_text)
+        assert project.get("framework_directory") == "litai", (
+            f"{lab.name} must use ADR 0071 litai/ containment"
+        )
         component = lab / "project" / project["repository_policy"]["default_component"]
         lock_bytes = (component / "component.lock.json").read_bytes()
         lock = json.loads(lock_bytes)
@@ -131,7 +210,8 @@ def verify_lab(lab: Path, page: str | None = None) -> set[str]:
         assert (
             config["harness"]["lock_sha256"] == hashlib.sha256(lock_bytes).hexdigest()
         )
-        assert config["harness"]["framework_version"] == "1.3.1"
+        assert config["harness"]["framework_version"] == "1.5.1"
+        assert config["harness"]["layout"] == "litai-contained"
         component_nodes = [n for n in config["nodes"] if n.get("kind") == "component"]
         assert len(component_nodes) == len(lock["nodes"])
         edge_pairs = {(e[0], e[1]) for e in config["edges"]}
@@ -179,8 +259,6 @@ def verify_lab(lab: Path, page: str | None = None) -> set[str]:
     assert "Lesson flow (illustrative)" in page
     assert "No resolved Component DAG is supplied." in page
     assert "Readable lab specification" in page and "Exact bundled source" in page
-    # An empty data-URL favicon prevents the browser's implicit network request.
-    # Every other linked resource remains forbidden for these standalone labs.
     resources = page.replace('<link rel="icon" href="data:,">', "")
     assert "<script src=" not in resources and "<link " not in resources
     assert not re.search(
@@ -195,19 +273,25 @@ def verify_lab(lab: Path, page: str | None = None) -> set[str]:
 
 def main() -> None:
     labs = sorted(ROOT.glob("[0-9][0-9]-*"))
-    assert len(labs) == 6
+    assert len(labs) == 14, f"expected 14 labs (00-13), found {len(labs)}"
     media: set[str] = set()
-    component_counts: list[int] = []
+    track1_counts: list[int] = []
+    track2_counts: list[int] = []
     for expected, lab in enumerate(labs):
         assert int(json.loads((lab / "lab.json").read_text())["level"]) == expected
         media.update(verify_lab(lab))
-        component_counts.append(EXPECTED_CURRICULUM[lab.name]["components"])
-    assert component_counts == sorted(component_counts) and component_counts[-1] > 1
+        count = EXPECTED_CURRICULUM[lab.name]["components"]
+        if expected <= 5:
+            track1_counts.append(count)
+        else:
+            track2_counts.append(count)
+    assert track1_counts == sorted(track1_counts) and track1_counts[-1] > 1
+    assert track2_counts == sorted(track2_counts) and track2_counts[-1] > 2
     required = {"math", "physics", "audio", "music", "3d", "video", "html"}
     assert required <= media, f"missing media coverage: {sorted(required - media)}"
     print(
         f"verified {len(labs)} offline lab bundles, progressive canonical authority graphs "
-        f"(components={component_counts}) and exact source inventories"
+        f"(track1={track1_counts}, track2={track2_counts}) and exact source inventories"
     )
 
 

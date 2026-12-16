@@ -1448,6 +1448,11 @@
       "file": "ipc-surface-stdio-acceptance.schema.json",
       "root_id": "urn:literate-ai:schema:v2:ipc-surface-stdio-acceptance",
       "public_ids": []
+    },
+    {
+      "file": "documentation-impact-map.schema.json",
+      "root_id": "urn:literate-ai:schema:v2:documentation-impact-map",
+      "public_ids": []
     }
   ]
 }

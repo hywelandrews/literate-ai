@@ -1,0 +1,13 @@
+{
+  "level": "06",
+  "title": "Contained Catalog & Status Deck",
+  "subtitle": "Keep framework files tidy under litai/ while CPython 3.11 through 3.15 wheels glide through.",
+  "learning": "Explore ADR 0071 litai/ containment from litai onboard create, litai status, litai project tracker inspect manifest paths, and PyYAML==6.0.4 wheel portability across CPython 3.11-3.15.",
+  "stage": "ADR 0071 containment & wheel matrix",
+  "media": [
+    "html",
+    "math"
+  ],
+  "diagram_kind": "resolved-authority-graph",
+  "graph_source": "project/litai/components/frontend-application/contained-catalog/component.lock.json"
+}

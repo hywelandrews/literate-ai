@@ -5,22 +5,17 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'docs/**'
+      - 'docs/README.md'
+      - 'docs/conference/**'
+      - 'docs/courses/**'
+      - 'docs/presentations/**'
+      - 'docs/user/**'
       - 'labs/**'
       - 'media/**'
-      - 'components/**'
-      - 'flavors/**'
-      - 'skills/**'
-      - 'samples/**'
-      - 'schemas/**'
-      - 'SKILL.md'
-      - 'LICENSE'
       - 'README.md'
-      - 'PROJECT.md'
-      - 'CHANGELOG.md'
-      - 'CONTRIBUTING.md'
       - 'scripts/build_conference_site.mjs'
       - 'scripts/verify_conference_site.py'
+      - 'scripts/verify_conference_browser.mjs'
       - 'tools/documentation/**'
       - 'tools/npm-audit/**'
       - '.github/workflows/conference-pages.yml'
@@ -81,7 +76,7 @@ jobs:
         run: python3 scripts/verify_conference_site.py
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-      - uses: actions/upload-pages-artifact@5f327015a708106f6f1b7c9a633901af30fe80cb
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: _build/conference-site/literate-ai

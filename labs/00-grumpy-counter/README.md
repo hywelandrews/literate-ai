@@ -8,8 +8,10 @@ through Literate AI:
 ```sh
 cd project
 litai doctor
+litai status
+litai graph --format text
 litai build --update-receipt
-litai run components/frontend-application/grumpy-counter -- --litai-serve 8877
+litai run litai/components/frontend-application/grumpy-counter -- --litai-serve 8877
 ```
 
 Open `http://127.0.0.1:8877/`; Ctrl+C stops the server. A fresh build may invoke
@@ -17,8 +19,8 @@ your configured coding assistant. [Project instructions](project/README.md) cove
 exact accepted-source reuse, explicit retained-source admission and host Flavor
 selection.
 
-Read [the complete specification](project/components/frontend-application/grumpy-counter/component.md)
-and [the actual lock](project/components/frontend-application/grumpy-counter/component.lock.json).
+Read [the complete specification](project/litai/components/frontend-application/grumpy-counter/component.md)
+and [the actual lock](project/litai/components/frontend-application/grumpy-counter/component.lock.json).
 The graph resolves 1 locked Component (`unprompted/grumpy-counter`), 3 selected
 Flavors (`javascript`, `macos`, `make`), 2 pinned skills, and the `sample-host`
 workflow and routing policy. Internal drawing roles are not separate Components.

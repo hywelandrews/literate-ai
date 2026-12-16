@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from literate_ai._filesystem import require_safe_directory
+from literate_ai.adapters._flavor_registry import load_flavor_symbol
 from literate_ai.adapters.builders.hex import HexToolchain
 from literate_ai.adapters.builders.mix_project import (
     GuardedMixBuilder,
@@ -46,9 +47,9 @@ from literate_ai.security import (
     SecurityProfile,
 )
 
-from .standard_cargo import StandardCargoLifecyclePorts
 from .standard_local import (
     LocalStandardLifecycleError,
+    LocalStandardLifecyclePorts,
     _directory_export_bytes,
     _RecordedHostDependencyObserver,
     local_tree_identity,
@@ -129,7 +130,10 @@ class _MixObserver:
         return observed
 
 
-class StandardMixLifecyclePorts(StandardCargoLifecyclePorts):
+_COMPOSITE_MIX_CARGO_CLASS: type | None = None
+
+
+class StandardMixLifecyclePorts(LocalStandardLifecyclePorts):
     """Mix target execution bound to actual Standard intent, source and grant.
 
     The shared native producer never fabricates a second build grant. A live
@@ -141,15 +145,40 @@ class StandardMixLifecyclePorts(StandardCargoLifecyclePorts):
     worker-built Mix intents rather than transferring Hex acquisition authority.
     """
 
+    def __new__(cls, *args, cargo_targets=(), **kwargs):
+        global _COMPOSITE_MIX_CARGO_CLASS
+        if cargo_targets and cls is StandardMixLifecyclePorts:
+            if _COMPOSITE_MIX_CARGO_CLASS is None:
+                cargo_cls = load_flavor_symbol("StandardCargoLifecyclePorts")
+                _COMPOSITE_MIX_CARGO_CLASS = type(
+                    "StandardMixCargoLifecyclePorts",
+                    (StandardMixLifecyclePorts, cargo_cls),
+                    {},
+                )
+            return super().__new__(_COMPOSITE_MIX_CARGO_CLASS)
+        return super().__new__(cls)
+
     def __init__(
         self,
         *,
         mix_targets: tuple[StandardMixTarget, ...],
         mix_authorization_verifier: BuildAuthorizationVerifier | None = None,
+        cargo_targets: tuple = (),
+        rust_harness_compilers=None,
+        shared_cache=None,
         **kwargs,
     ):
-        kwargs.setdefault("cargo_targets", ())
-        super().__init__(**kwargs)
+        if cargo_targets:
+            super().__init__(
+                cargo_targets=cargo_targets,
+                rust_harness_compilers=rust_harness_compilers,
+                shared_cache=shared_cache,
+                **kwargs,
+            )
+        else:
+            super().__init__(shared_cache=shared_cache, **kwargs)
+            self.cargo_targets: dict[str, object] = {}
+            self._rust_harness_compilers = rust_harness_compilers
         if not isinstance(mix_targets, tuple) or any(
             not isinstance(target, StandardMixTarget) for target in mix_targets
         ):

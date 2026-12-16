@@ -12,6 +12,7 @@ import weakref
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
+from literate_ai._lazy import load_symbol
 from literate_ai.cache_directories import require_cache_directory_current
 from literate_ai.contracts.blobs import BlobRef
 from literate_ai.contracts.html_trees import HtmlTreeViewDeclaration
@@ -112,7 +113,10 @@ def _observe_html_tree_recovery_candidate(
     ):
         raise TypeError("html.tree.changed-source-requires-read-only-publication")
     if _completed_initial_publication:
-        from .html_tree_publication_status import _initial_status_index_factory
+        _initial_status_index_factory = load_symbol(
+            "literate_ai.adapters.html_tree_publication_status",
+            "_initial_status_index_factory",
+        )
 
         if _index_factory is not _initial_status_index_factory:
             raise TypeError("html.tree.original-initial-status-factory-required")
@@ -428,7 +432,10 @@ def plan_html_tree_recovery(
     from .html_tree_rerender_state import _target_has_rerender_history
 
     if _target_has_rerender_history(root, declaration, state_root):
-        from .html_tree_rerender_recovery import plan_html_tree_rerender_recovery
+        plan_html_tree_rerender_recovery = load_symbol(
+            "literate_ai.adapters.html_tree_rerender_recovery",
+            "plan_html_tree_rerender_recovery",
+        )
 
         return plan_html_tree_rerender_recovery(
             root,

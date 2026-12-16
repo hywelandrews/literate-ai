@@ -17,6 +17,7 @@ import weakref
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+from literate_ai._lazy import load_symbols
 from literate_ai.contracts.html_trees import HtmlTreeRenderRequest
 from literate_ai.contracts.identity import canonical_identity, canonical_json_bytes
 
@@ -290,17 +291,23 @@ def _html_tree_capture_exclusions(owner, source, *, reserved_memory_bytes=0):
         ReadOnlyHtmlTreeOutput,
         _readonly_html_tree_capture_exclusions,
     )
-    from .html_tree_recovery_source import (
-        RecoveryHtmlTreeSource,
-        _recovery_source_capture_exclusions,
+
+    RecoveryHtmlTreeSource, _recovery_source_capture_exclusions = load_symbols(
+        "literate_ai.adapters.html_tree_recovery_source",
+        "RecoveryHtmlTreeSource",
+        "_recovery_source_capture_exclusions",
     )
-    from .html_tree_rerender_apply import (
-        RerenderHtmlTreeOutput,
-        _rerender_html_tree_capture_exclusions,
+    RerenderHtmlTreeOutput, _rerender_html_tree_capture_exclusions = load_symbols(
+        "literate_ai.adapters.html_tree_rerender_apply",
+        "RerenderHtmlTreeOutput",
+        "_rerender_html_tree_capture_exclusions",
     )
-    from .html_tree_rerender_recovery import (
-        _rerender_recovery_capture_exclusions,
-        _RerenderRecoverySourceCustody,
+    _rerender_recovery_capture_exclusions, _RerenderRecoverySourceCustody = (
+        load_symbols(
+            "literate_ai.adapters.html_tree_rerender_recovery",
+            "_rerender_recovery_capture_exclusions",
+            "_RerenderRecoverySourceCustody",
+        )
     )
 
     if type(owner) is ReadOnlyHtmlTreeOutput:

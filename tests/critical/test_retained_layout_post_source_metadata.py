@@ -35,7 +35,8 @@ class PostSourceMetadataTests(unittest.TestCase):
     def fixture(self, layout="new/retained"):
         helper = fixtures.SourceRecoveryExecutionTests()
         self.addCleanup(helper.doCleanups)
-        case, reservation, initial = helper.fixture("rollback", layout)
+        with fixtures.compact_retained_layout_templates():
+            case, reservation, initial = helper.fixture("rollback", layout)
         return helper, case, reservation, initial
 
     def test_complete_source_rollback_hands_off_and_returns_all_framework_metadata(

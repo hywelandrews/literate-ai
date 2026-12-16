@@ -295,6 +295,8 @@ class SourceDerivationCacheKey:
     model_binding: SourceCacheModelBinding
     request_identity: ContentIdentity
     source_semantics_identity: ContentIdentity | None = None
+    node_recipe_identity: ContentIdentity | None = None
+    node_execution_plan_identity: ContentIdentity | None = None
 
     SCHEMA: ClassVar[str] = SOURCE_DERIVATION_CACHE_KEY_SCHEMA
 
@@ -315,13 +317,19 @@ class SourceDerivationCacheKey:
                 "SourceDerivationCacheKey.model_binding",
                 "must be a SourceCacheModelBinding",
             )
-        if self.source_semantics_identity is not None and not isinstance(
-            self.source_semantics_identity, ContentIdentity
+        for field_name in (
+            "source_semantics_identity",
+            "node_recipe_identity",
+            "node_execution_plan_identity",
         ):
-            fail(
-                "SourceDerivationCacheKey.source_semantics_identity",
-                "must be a ContentIdentity or null",
-            )
+            optional_value = getattr(self, field_name)
+            if optional_value is not None and not isinstance(
+                optional_value, ContentIdentity
+            ):
+                fail(
+                    f"SourceDerivationCacheKey.{field_name}",
+                    "must be a ContentIdentity or null",
+                )
 
     @property
     def identity(self) -> ContentIdentity:
@@ -332,8 +340,16 @@ class SourceDerivationCacheKey:
         """Return the reusable identity without transaction-local request custody."""
 
         return AcceptedSourceLookupKey(
-            recipe_identity=self.recipe_identity,
-            execution_plan_identity=self.execution_plan_identity,
+            recipe_identity=(
+                self.recipe_identity
+                if self.node_recipe_identity is None
+                else self.node_recipe_identity
+            ),
+            execution_plan_identity=(
+                self.execution_plan_identity
+                if self.node_execution_plan_identity is None
+                else self.node_execution_plan_identity
+            ),
             coding_cli_tool_binding_identity=self.coding_cli_tool_binding_identity,
             model_binding=self.model_binding,
             source_semantics_identity=(
@@ -348,7 +364,7 @@ class SourceDerivationCacheKey:
         return self.accepted_source_lookup.identity
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        result: dict[str, object] = {
             "schema": self.SCHEMA,
             "recipe_identity": self.recipe_identity.to_dict(),
             "execution_plan_identity": self.execution_plan_identity.to_dict(),
@@ -363,6 +379,13 @@ class SourceDerivationCacheKey:
                 else self.source_semantics_identity.to_dict()
             ),
         }
+        if self.node_recipe_identity is not None:
+            result["node_recipe_identity"] = self.node_recipe_identity.to_dict()
+        if self.node_execution_plan_identity is not None:
+            result["node_execution_plan_identity"] = (
+                self.node_execution_plan_identity.to_dict()
+            )
+        return result
 
     @classmethod
     def from_dict(
@@ -391,7 +414,12 @@ class SourceDerivationCacheKey:
                     "source_semantics_identity",
                 }
             ),
+            optional=frozenset(
+                {"node_recipe_identity", "node_execution_plan_identity"}
+            ),
         )
+        raw_node_recipe = data.get("node_recipe_identity")
+        raw_node_plan = data.get("node_execution_plan_identity")
         return cls(
             recipe_identity=ContentIdentity.from_dict(
                 data["recipe_identity"], path=f"{path}.recipe_identity"
@@ -416,6 +444,22 @@ class SourceDerivationCacheKey:
                 else ContentIdentity.from_dict(
                     data["source_semantics_identity"],
                     path=f"{path}.source_semantics_identity",
+                )
+            ),
+            node_recipe_identity=(
+                None
+                if raw_node_recipe is None
+                else ContentIdentity.from_dict(
+                    raw_node_recipe,
+                    path=f"{path}.node_recipe_identity",
+                )
+            ),
+            node_execution_plan_identity=(
+                None
+                if raw_node_plan is None
+                else ContentIdentity.from_dict(
+                    raw_node_plan,
+                    path=f"{path}.node_execution_plan_identity",
                 )
             ),
         )

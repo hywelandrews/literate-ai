@@ -11,6 +11,7 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters import freebsd_packaging as native
 from literate_ai.adapters.freebsd_composed_tree_packaging import (
     FreeBsdComposedPackageSetProjection,
@@ -646,8 +647,9 @@ class RetainedProjectUnitPackages(_RetainedUnitPackagePlanner):
         self, context, *, object_root, link_handoff, fresh_workspace_roots
     ):
         """Verify immutable original archives under this distinct admitted epoch."""
-        from literate_ai.adapters.retained_original_unit_context import (
-            verify_original_unit_packages,
+        verify_original_unit_packages = load_symbol(
+            "literate_ai.adapters.retained_original_unit_context",
+            "verify_original_unit_packages",
         )
 
         return verify_original_unit_packages(

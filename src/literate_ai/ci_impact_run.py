@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -57,6 +58,50 @@ class ImpactMapTrust:
             "base_revision": self.base_revision,
             "head_revision": self.head_revision,
         }
+
+
+def inspect_test_impact_policy(
+    root: Path, trust: ImpactMapTrust
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Return declared policy and why it cannot authorize test omissions.
+
+    A trusted coverage map alone cannot attest a Component's input closure or
+    the candidate set's impact ratio. Existing projects without an opt-in keep
+    the legacy testmon behavior.
+    """
+    from literate_ai.projects import ProjectConfigurationStore, ProjectError
+
+    candidates = (root / "literate.project.json", root / "litai/literate.project.json")
+    if not any(path.exists() or path.is_symlink() for path in candidates):
+        return None, None
+    try:
+        policy = ProjectConfigurationStore(root).read().definition.test_impact
+    except (OSError, ProjectError):
+        return None, "test_impact_policy_invalid"
+    if policy is None:
+        return None, None
+    if policy.get("mode") in {"full", "off"}:
+        return policy, "test_impact_disabled"
+    if trust.trusted and policy.get("shared_core_globs"):
+        from literate_ai.documentation_impact import (
+            DocumentationImpactError,
+            discover_changed_files,
+            glob_matches,
+        )
+
+        try:
+            changed = discover_changed_files(root, base_ref=trust.base_revision)
+            if any(
+                glob_matches(path, pattern)
+                for path in changed
+                for pattern in policy["shared_core_globs"]
+            ):
+                return policy, "test_impact_shared_core_changed"
+        except (DocumentationImpactError, OSError, re.error):
+            return policy, "test_impact_scope_unverified"
+    if "max_impact_ratio" in policy:
+        return policy, "test_impact_ratio_unverified"
+    return policy, "test_impact_closure_unverified"
 
 
 def inspect_impact_map(root: Path) -> ImpactMapTrust:
@@ -153,19 +198,21 @@ def resolve_pytest_impact_run(
         else testmon_available
     )
     trust = inspect_impact_map(root)
+    _, policy_refusal = inspect_test_impact_policy(root, trust)
     cleaned = _without_testmon_flags(pytest_args)
     use_testmon = False
     selection = "full_suite"
-    reason = trust.reason
+    reason = policy_refusal or trust.reason
     if refresh:
         use_testmon = available
         if not available:
             reason = "testmon_unavailable"
-    elif trust.trusted and available:
-        use_testmon = True
-        selection = "impact"
-    elif trust.trusted and not available:
-        reason = "testmon_unavailable"
+    elif policy_refusal is None and trust.trusted:
+        if available:
+            use_testmon = True
+            selection = "impact"
+        else:
+            reason = "testmon_unavailable"
     map_present = _looks_like_sqlite(root / IMPACT_MAP_NAME)
     argv = [
         interpreter,
@@ -334,6 +381,7 @@ __all__ = [
     "CiImpactRunError",
     "ImpactMapTrust",
     "inspect_impact_map",
+    "inspect_test_impact_policy",
     "pytest_testmon_available",
     "resolve_pytest_impact_run",
     "run_pytest_impact",

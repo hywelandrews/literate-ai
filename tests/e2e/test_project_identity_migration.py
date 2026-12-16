@@ -813,3 +813,266 @@ class ProjectIdentityHistoryCustodyTests(unittest.TestCase):
                     pass
             self.assertEqual(error.exception.code, "project_identity.history_invalid")
             self.assertFalse(fake_kernel.open_handles)
+
+
+class ContainedAndRootIdentityMigrationValidationTests(unittest.TestCase):
+    """Verify identity-migration validation across contained litai/ and root layouts."""
+
+    @staticmethod
+    def _init_project(target: Path, *, layout) -> dict[str, object]:
+        from literate_ai.adapters.project_initialization import (
+            FilesystemProjectInitializationAdapter,
+        )
+        from literate_ai.contracts import (
+            ProjectInitializationOrigin,
+            RepositoryLineage,
+            RepositoryParentSelection,
+        )
+
+        return FilesystemProjectInitializationAdapter(
+            standard_binding_provider=lambda: None,
+            initialization_origin_provider=lambda: ProjectInitializationOrigin(
+                "https://example.test/literate-ai.git",
+                "a" * 40,
+                "literate-ai",
+                "1.5.1",
+            ),
+            repository_lineage_resolver=lambda selection: RepositoryLineage(
+                selection, (), ()
+            ),
+        ).initialize(
+            target,
+            flavor_selectors=("+python", "+macos", "+make"),
+            source_intelligence_provider="none",
+            empty=True,
+            parent_selection=RepositoryParentSelection.root(),
+            layout=layout,
+        )
+
+    @staticmethod
+    def _seed_identity_migration_chain(
+        root: Path,
+        *,
+        final_project_id: str,
+        framework_subdir: str | None,
+    ) -> tuple[ConversionAuthorityState, list[Path]]:
+        """Write a valid 2-step identity-migration chain into layout .literate/."""
+        metadata_root = (
+            root / framework_subdir / ".literate"
+            if framework_subdir is not None
+            else root / ".literate"
+        )
+        metadata_root.mkdir(parents=True, exist_ok=True)
+        history_dir = metadata_root / "project-identity-migrations"
+
+        evidence = canonical_identity({"fixture": "wrapped-evidence"})
+        initial_state = ConversionAuthorityState(
+            project_id="legacy-alpha",
+            stage=ConversionAuthorityStage.WRAPPED,
+            evidence_identities=(evidence,),
+        )
+        first_record = {
+            "schema": migration.RECORD_SCHEMA,
+            "previous_state": initial_state.to_dict(),
+            "from_project_id": "legacy-alpha",
+            "to_project_id": "legacy-beta",
+            "project_definition_identity": canonical_identity({"manifest": 1}).uri,
+            "source_identity": canonical_identity({"source": 1}).uri,
+            "historical_evidence": {"inventory": evidence.uri},
+            "authority_identity": canonical_identity({"authority": 1}).uri,
+        }
+        first_identity = canonical_identity(first_record)
+        migration._publish_history(root, first_identity, first_record)
+        first_path = history_dir / f"{first_identity.digest}.json"
+
+        middle_state = ConversionAuthorityState(
+            project_id="legacy-beta",
+            stage=ConversionAuthorityStage.WRAPPED,
+            evidence_identities=(evidence,),
+            identity_migration_identity=first_identity,
+        )
+        second_record = {
+            "schema": migration.RECORD_SCHEMA,
+            "previous_state": middle_state.to_dict(),
+            "from_project_id": "legacy-beta",
+            "to_project_id": final_project_id,
+            "project_definition_identity": canonical_identity({"manifest": 2}).uri,
+            "source_identity": canonical_identity({"source": 2}).uri,
+            "historical_evidence": {"inventory": evidence.uri},
+            "authority_identity": canonical_identity({"authority": 2}).uri,
+        }
+        second_identity = canonical_identity(second_record)
+        migration._publish_history(root, second_identity, second_record)
+        second_path = history_dir / f"{second_identity.digest}.json"
+
+        final_state = ConversionAuthorityState(
+            project_id=final_project_id,
+            stage=ConversionAuthorityStage.WRAPPED,
+            evidence_identities=(evidence,),
+            identity_migration_identity=second_identity,
+        )
+        (metadata_root / "conversion-authority.json").write_bytes(
+            canonical_json_bytes(final_state.to_dict()) + b"\n"
+        )
+        return final_state, [first_path, second_path]
+
+    def test_contained_project_status_and_conversion_store_validate_identity_migrations(
+        self,
+    ) -> None:
+        from literate_ai.adapters.conversion_authority import ConversionAuthorityError
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+        from literate_ai.projects import load_project
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            root = base / "contained-project"
+            self._init_project(root, layout=ScaffoldLayout.DERIVED_CONTAINED)
+            project = load_project(root)
+            self.assertEqual(project.definition.framework_directory, "litai")
+
+            expected_state, record_paths = self._seed_identity_migration_chain(
+                root,
+                final_project_id=project.definition.project_id,
+                framework_subdir="litai",
+            )
+            self.assertFalse((root / ".literate").exists())
+            for record_path in record_paths:
+                self.assertTrue(record_path.is_file())
+
+            # Conversion authority store reads and validates contained history from both
+            # repository root and litai/ subdirectory.
+            loaded = FilesystemConversionAuthorityStore(root).load_optional()
+            self.assertEqual(loaded, expected_state)
+            self.assertEqual(
+                FilesystemConversionAuthorityStore(root / "litai").load_optional(),
+                expected_state,
+            )
+            migration.validate_identity_migrations(root, expected_state)
+
+            # `litai status` and `litai project convert-stage show` both pass.
+            code, status_packet = _invoke("status", "--project", str(root))
+            self.assertEqual(code, 0, status_packet)
+            self.assertTrue(status_packet["ok"])
+            conv = status_packet["result"]["project"]["conversion_authority"]
+            self.assertEqual(conv["path"], "litai/.literate/conversion-authority.json")
+            self.assertEqual(conv["project_id"], project.definition.project_id)
+            self.assertEqual(
+                conv["identity_migration_identity"],
+                expected_state.identity_migration_identity.uri,
+            )
+
+            stage_code, stage_packet = _invoke(
+                "project", "convert-stage", "show", "--project", str(root)
+            )
+            self.assertEqual(stage_code, 0, stage_packet)
+            self.assertTrue(stage_packet["ok"])
+            self.assertEqual(
+                stage_packet["result"]["path"],
+                "litai/.literate/conversion-authority.json",
+            )
+
+            # Fail-closed: missing head record, even if copied to root .literate/.
+            head_path = record_paths[-1]
+            head_bytes = head_path.read_bytes()
+            head_path.unlink()
+            legacy_fallback = (
+                root / ".literate" / "project-identity-migrations" / head_path.name
+            )
+            legacy_fallback.parent.mkdir(parents=True, exist_ok=True)
+            legacy_fallback.write_bytes(head_bytes)
+            with self.assertRaises(ConversionAuthorityError) as missing_err:
+                FilesystemConversionAuthorityStore(root).load_optional()
+            self.assertEqual(
+                missing_err.exception.code, "conversion_authority.state_invalid"
+            )
+            fail_code, fail_packet = _invoke("status", "--project", str(root))
+            self.assertEqual(fail_code, 2, fail_packet)
+            self.assertEqual(
+                fail_packet["error"]["code"], "conversion_authority.state_invalid"
+            )
+            shutil.rmtree(root / ".literate")
+
+            # Fail-closed: tampered head record in litai/.literate/.
+            head_path.write_bytes(b"{}\n")
+            with self.assertRaises(ConversionAuthorityError) as tampered_err:
+                FilesystemConversionAuthorityStore(root).load_optional()
+            self.assertEqual(
+                tampered_err.exception.code, "conversion_authority.state_invalid"
+            )
+            tamper_code, tamper_packet = _invoke("status", "--project", str(root))
+            self.assertEqual(tamper_code, 2, tamper_packet)
+            self.assertEqual(
+                tamper_packet["error"]["code"], "conversion_authority.state_invalid"
+            )
+            head_path.write_bytes(head_bytes)
+
+            # Fail-closed: missing earlier record in the 2-step chain.
+            first_path = record_paths[0]
+            first_bytes = first_path.read_bytes()
+            first_path.unlink()
+            with self.assertRaises(ConversionAuthorityError) as chain_err:
+                FilesystemConversionAuthorityStore(root).load_optional()
+            self.assertEqual(
+                chain_err.exception.code, "conversion_authority.state_invalid"
+            )
+            first_path.write_bytes(first_bytes)
+
+            # Fail-closed: symlink replacing contained history directory.
+            if hasattr(os, "symlink"):
+                history_dir = (
+                    root / "litai" / ".literate" / "project-identity-migrations"
+                )
+                outside = base / "outside-history"
+                shutil.move(str(history_dir), str(outside))
+                try:
+                    history_dir.symlink_to(outside, target_is_directory=True)
+                    with self.assertRaises(ConversionAuthorityError) as link_err:
+                        FilesystemConversionAuthorityStore(root).load_optional()
+                    self.assertEqual(
+                        link_err.exception.code, "conversion_authority.state_invalid"
+                    )
+                finally:
+                    if history_dir.is_symlink():
+                        history_dir.unlink()
+                    shutil.move(str(outside), str(history_dir))
+
+    def test_root_layout_identity_migration_validation_and_status_still_work(
+        self,
+    ) -> None:
+        from literate_ai.adapters.conversion_authority import ConversionAuthorityError
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+        from literate_ai.projects import load_project
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "root-project"
+            self._init_project(root, layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE)
+            project = load_project(root)
+            self.assertIsNone(project.definition.framework_directory)
+
+            expected_state, record_paths = self._seed_identity_migration_chain(
+                root,
+                final_project_id=project.definition.project_id,
+                framework_subdir=None,
+            )
+
+            loaded = FilesystemConversionAuthorityStore(root).load_optional()
+            self.assertEqual(loaded, expected_state)
+            migration.validate_identity_migrations(root, expected_state)
+
+            code, status_packet = _invoke("status", "--project", str(root))
+            self.assertEqual(code, 0, status_packet)
+            self.assertTrue(status_packet["ok"])
+            conv = status_packet["result"]["project"]["conversion_authority"]
+            self.assertEqual(conv["path"], ".literate/conversion-authority.json")
+            self.assertEqual(
+                conv["identity_migration_identity"],
+                expected_state.identity_migration_identity.uri,
+            )
+
+            # Fail-closed when root history is removed.
+            record_paths[-1].unlink()
+            with self.assertRaises(ConversionAuthorityError) as missing_err:
+                FilesystemConversionAuthorityStore(root).load_optional()
+            self.assertEqual(
+                missing_err.exception.code, "conversion_authority.state_invalid"
+            )

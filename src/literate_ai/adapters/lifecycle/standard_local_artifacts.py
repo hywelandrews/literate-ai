@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from literate_ai._filesystem import require_safe_directory
+from literate_ai._lazy import load_symbols
 from literate_ai.adapters.dependencies import validate_cyclonedx_bom
 from literate_ai.application.standard_build_inputs import (
     validate_standard_build_authority,
@@ -249,10 +250,11 @@ class _StandardLocalArtifactsMixin:
     @contextmanager
     def _provider_artifact_custody(self, providers, entries, admission_guard):
         """Scope already verified provider data to a current consumer operation."""
-        from literate_ai.adapters.action_build_result import (
-            MAX_BUILD_ARCHIVE_BYTES,
-            MAX_BUILD_ARCHIVE_FILES,
-            _verify_files,
+        MAX_BUILD_ARCHIVE_BYTES, MAX_BUILD_ARCHIVE_FILES, _verify_files = load_symbols(
+            "literate_ai.adapters.action_build_result",
+            "MAX_BUILD_ARCHIVE_BYTES",
+            "MAX_BUILD_ARCHIVE_FILES",
+            "_verify_files",
         )
         from literate_ai.application.standard_provider_receipts import (
             select_build_provider_receipts,

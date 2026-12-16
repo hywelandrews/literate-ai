@@ -1,10 +1,12 @@
 # Eight Hours to Make Coffee
 
 This is the published 1.3.1 film and its historical production record. For
-current `v1.5.0` installation and onboarding commands, use the
-[getting-started guide](../../user/getting-started.md). Any future `1.5.x` or
-`1.6.x` introduction needs its own reviewed script, rendered media and captions
-(see `COURSE-REFRESH-151` for the planned `1.5.1` short-lesson refresh).
+current `v1.5.1` installation and onboarding commands, use the
+[getting-started guide](../../user/getting-started.md) and the refreshed
+[short onboarding lessons](../README.md#short-onboarding-lessons-v151-refreshed-01-and-03)
+(`01-greenfield-first-project` and `03-adopt-an-existing-project`, updated under
+`COURSE-REFRESH-151`). Any future `1.5.x` or `1.6.x` continuous-film replacement
+needs its own reviewed script, rendered media and captions.
 
 A full Sam / LitAI episode about doing serious engineering before waiting for CI,
 with a skeptical Sam, a sharper LitAI and a growing pile of domestic excuses.

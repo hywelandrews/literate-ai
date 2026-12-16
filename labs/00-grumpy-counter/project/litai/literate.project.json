@@ -1,0 +1,101 @@
+{
+  "schema": "urn:literate-ai:schema:v2:project-definition",
+  "project_id": "unprompted-grumpy-counter",
+  "version": "1.0.0",
+  "profile": "canonical",
+  "agent_skill": "litai/SKILL.md",
+  "component_roots": [
+    "litai/components/frontend-application/grumpy-counter"
+  ],
+  "flavor_roots": [
+    "litai/flavors"
+  ],
+  "skill_roots": [
+    "litai/skills"
+  ],
+  "workflow_roots": [
+    "litai/workflows"
+  ],
+  "routing_roots": [
+    "litai/routing"
+  ],
+  "documentation_roots": [
+    "litai/docs"
+  ],
+  "source_intelligence": {
+    "schema": "urn:literate-ai:schema:v1:project-source-intelligence-policy",
+    "provider_id": "none",
+    "command": null,
+    "minimum_version": null,
+    "artifact_path": null,
+    "stages": {
+      "project-maintenance": "off",
+      "source-generation": "off",
+      "cache-consumption": "off",
+      "source-to-specification": "off",
+      "repository-source-admission": "off",
+      "structural-review": "off"
+    },
+    "artifact_publication": "metadata-only"
+  },
+  "source_cache": {
+    "schema": "urn:literate-ai:schema:v2:source-cache-configuration",
+    "mode": "read-write",
+    "targets": [
+      {
+        "schema": "urn:literate-ai:schema:v2:source-cache-target",
+        "target_id": "standard-local",
+        "format": "filesystem-v2",
+        "root_kind": "operator-bound",
+        "root_reference": "standard-local-source-cache"
+      },
+      {
+        "schema": "urn:literate-ai:schema:v2:source-cache-target",
+        "target_id": "project-committed",
+        "format": "filesystem-v2",
+        "root_kind": "project-relative",
+        "root_reference": "litai/generated/committed-source-cache"
+      }
+    ],
+    "write_target_id": "standard-local",
+    "require_unique": true
+  },
+  "test_receipt": "litai/verification/current.json",
+  "default_flavor_selectors": [
+    "+flavor://literate-ai/lang-javascript",
+    "+flavor://literate-ai/build-make",
+    "+flavor://literate-ai/os-macos"
+  ],
+  "log_dir": "litai/logs",
+  "mcp_roots": [
+    "litai/mcps"
+  ],
+  "project_type": "open-ended",
+  "repository_policy": {
+    "schema": "literate-ai/repository-policy@1",
+    "default_branch": "main",
+    "main_state": "free",
+    "pre_release_version": null,
+    "default_component": "litai/components/frontend-application/grumpy-counter",
+    "sample_component_roots": [
+      "litai/samples"
+    ],
+    "work_queue": "litai/docs/roadmap/active-work.md",
+    "remote": "origin",
+    "merge_method": "merge",
+    "pull_request_labels": [],
+    "release_engineer_source": "README.md#release-engineers",
+    "release_ci_workflow": "CI",
+    "patch_authority": "strict",
+    "writers": [],
+    "branch_gc_minimum_age_days": 7
+  },
+  "framework_directory": "litai",
+  "agent_entrypoints": [
+    ".cursor/rules/literate-ai.mdc",
+    "AGENT.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "agents/openai.yaml"
+  ]
+}

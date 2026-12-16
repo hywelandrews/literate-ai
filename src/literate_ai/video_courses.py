@@ -346,6 +346,29 @@ def _measure_clip(path: Path, expected: float) -> float:
     return measured["video"]
 
 
+def _concat_clip_span(path: Path, clip_duration: float) -> float:
+    """Return the timeline advance FFmpeg's concat demuxer uses for a verified clip.
+
+    FFmpeg's concat demuxer advances the next clip by the segment's container
+    duration (max of its video and audio track durations). When an AAC frame
+    extends slightly past the last 24 fps video frame, summing video durations
+    alone under-predicts the concatenated film length and shifts later captions.
+    Only call after `_measure_clip` has verified decodable video and audio.
+    """
+    raw_duration = _probe(path).get("format", {}).get("duration")
+    try:
+        container_duration = float(raw_duration)
+    except (TypeError, ValueError):
+        return clip_duration
+    if (
+        math.isfinite(container_duration)
+        and container_duration > clip_duration
+        and container_duration - clip_duration <= _CLIP_TOLERANCE
+    ):
+        return container_duration
+    return clip_duration
+
+
 def build_course(
     manifest: Path, output: Path, *, font: Path, backend: str
 ) -> dict[str, Any]:
@@ -542,8 +565,9 @@ def build_course(
                 )
                 cues.append((elapsed, elapsed + seconds, f"{speaker['name']}: {chunk}"))
                 clip_duration = _measure_clip(clip, seconds + _CLIP_TAIL)
-                elapsed += clip_duration
-                scene_elapsed += clip_duration
+                clip_span = _concat_clip_span(clip, clip_duration)
+                elapsed += clip_span
+                scene_elapsed += clip_span
                 clips.append(clip)
     concat = stage / "clips.txt"
     concat.write_text(

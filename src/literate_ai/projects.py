@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import importlib
 import json
 import os
 import stat
@@ -321,7 +322,7 @@ class ProjectContext:
         return self.framework_root / PROJECT_FILENAME
 
     def framework_path(self, relative: str) -> Path:
-        path = Path(relative)
+        path = type(self.framework_root)(relative)
         if path.is_absolute() or not path.parts or ".." in path.parts:
             raise ValueError("framework path must be a nonescaping relative path")
         return self.framework_root / path
@@ -353,7 +354,7 @@ class ProjectConfigurationStore:
     ) -> None:
         if type(maximum_bytes) is not int or maximum_bytes < 1:
             raise ValueError("project configuration byte limit must be positive")
-        self.root = Path(root)
+        self.root = root if isinstance(root, Path) else Path(root)
         self.maximum_bytes = maximum_bytes
 
     @property
@@ -371,7 +372,7 @@ class ProjectConfigurationStore:
         A child repository named ``litai`` is independent unless its manifest
         explicitly declares the containing application's framework directory.
         """
-        root = Path(root)
+        root = root if isinstance(root, Path) else Path(root)
         frame = _project_observation_pass()
         if frame is None:
             return ProjectConfigurationStore._observe_context(root)
@@ -597,10 +598,11 @@ class ProjectConfigurationStore:
                 "project.layout_lock_unsafe", "original layout root is unsafe"
             ) from error
         root = Path(root).resolve(strict=True)
-        from literate_ai.adapters.project_layout_lease import (
-            current_layout_lease,
-            require_layout_lease,
+        _lease_mod = importlib.import_module(
+            "literate_ai.adapters.project_layout_lease"
         )
+        current_layout_lease = _lease_mod.current_layout_lease
+        require_layout_lease = _lease_mod.require_layout_lease
 
         existing = current_layout_lease(root)
         if existing is not None:
@@ -922,10 +924,11 @@ class ProjectConfigurationStore:
             if _layout_lease_root is None:
                 yield
             else:
-                from literate_ai.adapters.project_layout_lease import (
-                    ProjectLayoutLeaseError,
-                    acquired_layout_lease,
+                _lease_mod = importlib.import_module(
+                    "literate_ai.adapters.project_layout_lease"
                 )
+                ProjectLayoutLeaseError = _lease_mod.ProjectLayoutLeaseError
+                acquired_layout_lease = _lease_mod.acquired_layout_lease
 
                 try:
                     with acquired_layout_lease(
@@ -1902,10 +1905,9 @@ def _contained_catalog_coordinates(root: Path) -> dict[str, str]:
     if not enabled:
         return {}
 
-    from literate_ai.adapters.catalog_import import (
-        CatalogImportError,
-        read_contained_catalog_imports,
-    )
+    _cat_mod = importlib.import_module("literate_ai.adapters.catalog_import")
+    CatalogImportError = _cat_mod.CatalogImportError
+    read_contained_catalog_imports = _cat_mod.read_contained_catalog_imports
 
     try:
         imports = read_contained_catalog_imports(snapshot)
@@ -1927,10 +1929,9 @@ def _contained_catalog_coordinates(root: Path) -> dict[str, str]:
         # The original migration relocates baseline coordinates through its
         # acknowledged writer. This is a resolver, never permission to move or
         # adopt a neighboring file, nor a replacement for current input checks.
-        from literate_ai.adapters.project_updates import (
-            ProjectUpdateError,
-            _project_path,
-        )
+        _upd_mod = importlib.import_module("literate_ai.adapters.project_updates")
+        ProjectUpdateError = _upd_mod.ProjectUpdateError
+        _project_path = _upd_mod._project_path
 
         baseline_path = _project_path(
             store.context(root).framework_root, ".literate/initialization-baseline.json"
@@ -2072,7 +2073,7 @@ def configured_catalog_path(boundary: Path, base: Path, uri: str, *, kind: str) 
                 and f"litai/{root_name}" in declared
                 and root_name not in declared
             ):
-                from literate_ai.adapters.retained_layout import (
+                from literate_ai._retained_coordinates import (
                     original_source_occupies_coordinate,
                 )
 
@@ -2131,7 +2132,9 @@ def project_skill_catalog(project: LoadedProject) -> AgentSkillCatalog:
     roots = project.roots("skill")
     if not roots:
         raise ProjectError("project.skill_invalid", "project declares no skill roots")
-    from literate_ai.adapters.retained_catalog import selected_catalog_namespace
+    selected_catalog_namespace = importlib.import_module(
+        "literate_ai.adapters.retained_catalog"
+    ).selected_catalog_namespace
 
     namespace = selected_catalog_namespace(project.root)
     coordinates = {
@@ -2219,7 +2222,9 @@ def _skill_manifest_paths(
     if validate_catalog:
         manifests = project_skill_manifest_paths(project)
     else:
-        from literate_ai.adapters.retained_catalog import selected_catalog_namespace
+        selected_catalog_namespace = importlib.import_module(
+            "literate_ai.adapters.retained_catalog"
+        ).selected_catalog_namespace
 
         namespace = selected_catalog_namespace(project.root)
         try:
@@ -2289,7 +2294,9 @@ def source_to_specification_skill_paths(
 def documentation_files(project: LoadedProject) -> tuple[Path, ...]:
     """Return every bounded regular file admitted by documentation roots."""
 
-    from literate_ai.adapters.retained_catalog import selected_catalog_namespace
+    selected_catalog_namespace = importlib.import_module(
+        "literate_ai.adapters.retained_catalog"
+    ).selected_catalog_namespace
 
     namespace = selected_catalog_namespace(project.root)
     configured_roots = project.roots("documentation")

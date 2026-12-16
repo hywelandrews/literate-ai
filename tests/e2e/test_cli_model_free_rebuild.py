@@ -9,6 +9,7 @@ supplies a synthetic distribution through the same seams installed wheels use.
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import io
 import json
@@ -56,16 +57,20 @@ def install_fake_claude(directory: Path) -> Path:
     return path
 
 
-@unittest.skipUnless(
-    shutil.which("make") and os.name == "posix",
-    "the starter Make build needs GNU make on a POSIX host",
-)
-class ModelFreeRebuildTests(unittest.TestCase):
-    def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name).resolve()
-        self.distribution = InstalledFrameworkDistribution(
+_STARTER_TEMPLATE_CACHE: (
+    tuple[tempfile.TemporaryDirectory[str], Path, Path, InstalledFrameworkDistribution]
+    | None
+) = None
+
+
+def _cached_starter_template() -> tuple[Path, Path, InstalledFrameworkDistribution]:
+    """Initialize the read-only starter project once per process and clone per test."""
+    global _STARTER_TEMPLATE_CACHE
+    if _STARTER_TEMPLATE_CACHE is None:
+        temporary = tempfile.TemporaryDirectory(prefix="litai-starter-tpl-")
+        atexit.register(temporary.cleanup)
+        base = Path(temporary.name).resolve()
+        distribution = InstalledFrameworkDistribution(
             "literate-ai",
             "1.1.0",
             (
@@ -75,9 +80,7 @@ class ModelFreeRebuildTests(unittest.TestCase):
             ),
         )
         policy = load_current_standard_lifecycle_policy()
-        driver = StandardProjectLifecycleDriver(
-            self.distribution.identity, policy.identity
-        )
+        driver = StandardProjectLifecycleDriver(distribution.identity, policy.identity)
         receipt = ProjectTestReceiptPolicy(
             policy.policy_id,
             policy.policy_version,
@@ -85,8 +88,8 @@ class ModelFreeRebuildTests(unittest.TestCase):
             policy.required_evidence_kinds,
             policy.minimum_test_count,
         )
-        self.project = self.root / "project"
-        self.project.mkdir()
+        project = base / "project"
+        project.mkdir()
         FilesystemProjectInitializationAdapter(
             standard_binding_provider=lambda: (driver, receipt),
             initialization_origin_provider=lambda: ProjectInitializationOrigin(
@@ -96,13 +99,32 @@ class ModelFreeRebuildTests(unittest.TestCase):
                 distribution_version="1.1.0",
             ),
         ).initialize(
-            self.project,
+            project,
             parent_selection=RepositoryParentSelection.root(),
             source_intelligence_provider="none",
         )
-        tools = self.root / "tools"
+        tools = base / "tools"
         tools.mkdir()
         install_fake_claude(tools)
+        _STARTER_TEMPLATE_CACHE = (temporary, project, tools, distribution)
+    _, project, tools, distribution = _STARTER_TEMPLATE_CACHE
+    return project, tools, distribution
+
+
+@unittest.skipUnless(
+    shutil.which("make") and os.name == "posix",
+    "the starter Make build needs GNU make on a POSIX host",
+)
+class ModelFreeRebuildTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        template_project, template_tools, self.distribution = _cached_starter_template()
+        self.project = self.root / "project"
+        shutil.copytree(template_project, self.project, symlinks=True)
+        tools = self.root / "tools"
+        shutil.copytree(template_tools, tools, symlinks=True)
         self.environment = {
             "CODING_CLI": "claude",
             "PATH": str(tools) + os.pathsep + os.environ.get("PATH", ""),

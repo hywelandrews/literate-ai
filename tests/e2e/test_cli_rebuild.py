@@ -32,7 +32,9 @@ from literate_ai.adapters.standard_rebuild import (
 from literate_ai.cli import main
 from literate_ai.contracts import (
     BlobRef,
+    ComponentChangeSurface,
     ComponentCommandPhase,
+    ComponentInvalidationDecision,
     ProjectTestEvidence,
     ProjectTestReceipt,
     ProjectTestReceiptFinalizedCandidate,
@@ -829,8 +831,26 @@ class RebuildCliTests(unittest.TestCase):
                         ),
                     )
 
+                # This fixture supplies neither an authored Component lock nor a
+                # lock-diff history. Exercise the real projection and receipt
+                # commit with completed lifecycle evidence, not lock persistence.
+                invalidation = ComponentInvalidationDecision(
+                    "fixture-product-projection",
+                    revision,
+                    ComponentChangeSurface.SOURCE_REPLACEMENT,
+                    (),
+                    (revision,),
+                    (revision,),
+                )
                 candidate = root / "candidate.json"
                 with (
+                    patch(
+                        "literate_ai.application.component_invalidation.compute_invalidation_decision",
+                        return_value=invalidation,
+                    ),
+                    patch(
+                        "literate_ai.adapters.standard_rebuild.save_component_lock_snapshot"
+                    ),
                     patch(
                         "literate_ai.cli.rebuild.resolve_standard_project_lifecycle_driver",
                         return_value=binding,

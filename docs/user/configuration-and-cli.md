@@ -45,6 +45,8 @@ litai generate
 litai rebuild
 litai build
 litai test
+litai test impact
+litai test fast-check
 litai run
 litai package plan
 litai package build
@@ -157,6 +159,8 @@ litai project test-checkpoint annotate
 litai project test-checkpoint revalidate
 litai project test-checkpoint clear
 litai project test-checkpoint import
+litai docs impact
+litai docs check
 litai component migrate
 litai learn
 litai design refine
@@ -669,6 +673,8 @@ root-integration acceptance still remain.
 | `project source-intelligence check [PATH] [--binary COMMAND] [--on-demand]` | Verify the external provider, current source binding, and project-local artifact without changing the project (`--on-demand` allows explicit read-only checking when `provider_id` is `none`). |
 | `project documentation-update [PATH] [--apply --allow-model-egress] [--model MODEL]` | Produce a deterministic, read-only documentation-drift plan by default; with both explicit authorizations, request bounded documentation-only replacements from the selected coding CLI. |
 | `project documentation-review [PATH] [--record] [--require-current]` | Calculate the exact marker for the current reviewed authority and documentation graph; `--record` atomically replaces the one existing marker and verifies it became current. `--require-current` is an opt-in legacy diagnostic that refuses a stale or missing marker; ordinary validation and release do not require it. |
+| `docs impact [PATH] [--base REF] [--changed-file PATH ...]` | Compute affected documentation, matched [impact-map](../impact-map.json) rules, 1-hop link neighbors, and unmapped public surfaces for a diff or explicit changed-file list. |
+| `docs check [PATH] [--changed \| --all] [--base REF] [--changed-file PATH ...]` | Validate the project documentation graph, links, anchors, and optional cached Mermaid diagrams (`--all` by default; `--changed` scopes reporting to impacted docs). |
 | `project agent-entrypoints [PATH]` | Audit owned coding-agent delegates against the declared onboarding skill without writes; exit 1 reports missing, stale or unsafe entries requiring reviewed authored repair. |
 | `project parent-readme [PATH] [--apply] [--browser-url REPOSITORY=URL]` | Plan or reconcile root README links to validated direct parents using the installed framework runtime; preserve authored content and require explicit browser identity for local-only parents. |
 | `spec scxml-review CHART [--trace SIDECAR ...]` | Read-only bounded structural validation and supported-subset trace replay for one exact SCXML 1.0 chart and its explicit JSON sidecars. |
@@ -689,6 +695,8 @@ root-integration acceptance still remain.
 | `generate COMPONENT --output DIR [--target NAME] [--flavor=+NAME ...] [--model MODEL]` | Generate a complete source tree from the current Component lock and asserted Flavor/model selection. |
 | `build [COMPONENT] [--target NAME] [--model MODEL] [--worker ID] [--worker-param NAME=VALUE ...] [--worker-timeout-seconds N] [--worker-health-config PATH]` | Run the current specification-led lifecycle and retain a runnable artifact bound to the exact generation target, model-scope set, and execution worker. An explicit health policy performs bounded admission before substantial work and rechecks failures. |
 | `test [COMPONENT] [--target NAME] [--model MODEL] [--worker ID] [--worker-param NAME=VALUE ...] [--worker-timeout-seconds N] [--worker-health-config PATH]` | Require the current generated tests and independent acceptance gates through the same build lifecycle and model-scope set, including optional bounded worker-health admission. |
+| `test impact [--repository PATH] [--base-ref REF] [--paths PATH ...]` | Plan source-based unittest selection and optional pin reuse. A broad or invalid input escalates to a fresh full run. |
+| `test fast-check [--repository PATH] [--base-ref REF] [--paths PATH ...] [--no-pin-cache]` | Run the local feedback gate: lint, contract, and impact-selected tests, with optional reuse of freshly passed modules. Use `test -- impact` or `test -- fast-check` if a legacy Component has one of those names. |
 | `build`, `test` or `rebuild --project PATH --retained-project MANIFEST --retained-project-profile PROFILE [--retained-project-plan] [--authorize-retained-project SHA256 --allow-host-execution] [--retain-promotion-evidence] [--build-dir DIR] [--obj-dir DIR]` | Use the existing complete original-source retained lifecycle. Planning is read-only; execution preserves retained receipt/custody and does not create a generated runnable export. With `--retain-promotion-evidence`, an actual authorized run also returns the `promotion_evidence` BlobRef. Pass its digest as `sha256:DIGEST` to `promote-retained --promotion-evidence`, together with that run's `custody_root` and `retained_receipt_identity`; the evidence flag does not authorize execution. Profile overrides and partial Component scope refuse. |
 | `run [COMPONENT] [--entrypoint NAME] [--target NAME] [--worker ID] [--flavor SELECTOR ...] [ARGUMENT ...]` | Execute the selected retained entrypoint only when its target profile, worker, and immutable generation authority match the request; omission selects the first declared entrypoint. |
 | `worker health --worker-id ID --health-config PATH [--worker-config PATH] [--job-identity SHA256] [--alert-state PATH]` | Bounded storage and optional sustained CPU/memory/paging/GPU inspection with explicit unknowns, deficit alerts and proceed/hold/recheck decisions. Disk incidents automatically run the configured read-only cleanup investigation. An alert-state file only deduplicates reporting; it authorizes neither dispatch nor cleanup. |
@@ -1641,10 +1649,11 @@ Component receives a distinct freshly allocated child workspace. The command's
 generation key, workspace identity and locator, node result, source candidate, and
 provenance. Consumers must locate a tree through that envelope rather than guessing an
 output path. Without `--admit`, this phase performs no indexing, build, test, execution,
-acceptance, or publication. With `--admit`, it performs only verifier-owned source
-tests and source-only publication; object and later claims remain absent. Cache hits
-are consumed only when previously accepted membership exists; new candidates do not
-become reusable merely because generation succeeded.
+acceptance, or publication to the accepted-source cache. It can restore unchanged,
+locally validated source candidates into fresh workspaces without another model call.
+These candidates are not accepted-source evidence. `--force-regeneration` bypasses
+source reuse. With `--admit`, the command runs verifier-owned source tests and
+publishes exact admitted source; object and later claims remain absent.
 
 ```console
 litai lock samples/full-stack-rust-js \
@@ -2234,6 +2243,28 @@ maintained mechanism exists for pytest, Jest, Go, cargo-nextest, GoogleTest/CTes
 Swift, or says the mechanism is unavailable. Missing or untrusted impact maps select
 the full suite. Compose is impact then shard. This repository's checkpointed
 Linux/macOS unittest jobs stay unsharded.
+
+An optional `test_impact` policy can require stricter selection. `full` and `off`
+never omit tests. For `auto` and `impact`, shared-core changes force the full
+suite. A coverage database by itself does not prove the per-test Component lock,
+public interfaces, and selected Flavor/toolchain closure, or the configured
+`max_impact_ratio`; missing proof also selects the full suite. Inspect
+`upstream_dependency_closure.selection_refusal` in the CI plan for the reason.
+
+For a pull request, pass the CI-provided base commit explicitly:
+
+```bash
+litai docs impact . --base "$CI_BASE_SHA"
+litai docs check . --changed --base "$CI_BASE_SHA"
+```
+
+`docs impact` combines [authored rules](../impact-map.json) with Markdown reverse
+references and the immediate link neighbors of edited Markdown. Adopting projects
+can supply `documentation_impact` as a project-relative JSON path or inline map;
+without it, the CLI looks for `docs/impact-map.json` in the scaffold. Use repeatable
+`--changed-file PATH` flags to inspect an explicit change set. `docs check --changed`
+validates the graph and scopes the optional cached Mermaid renderer to impacted
+Markdown; `docs check --all` keeps full documentation coverage.
 
 `litai project mac-contract RESOLVED_BOM --platform HOST_FAMILY [...]` is the
 interoperability bridge for MAC runners and their OpenShell sandboxes. It accepts one

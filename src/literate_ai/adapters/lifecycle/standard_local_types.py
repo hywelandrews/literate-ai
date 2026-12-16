@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from literate_ai._filesystem import path_is_link_or_reparse
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters._processes import run_with_tree_kill
 from literate_ai.adapters.builders import run_bounded_process
 from literate_ai.adapters.dependencies import HostDependencyObservation
@@ -815,8 +816,8 @@ def required_command_toolchains(
     if any(not isinstance(item, StandardNpmTarget) for item in npm_targets):
         raise TypeError("npm_targets must contain StandardNpmTarget values")
     if ComponentCommandPhase.BUILD in command_phases:
-        from literate_ai.adapters.standard_project import (
-            _STANDARD_JAVASCRIPT_BUILD_DRIVER,
+        _STANDARD_JAVASCRIPT_BUILD_DRIVER = load_symbol(
+            "literate_ai.adapters.standard_project", "_STANDARD_JAVASCRIPT_BUILD_DRIVER"
         )
 
         required_toolchains.update(

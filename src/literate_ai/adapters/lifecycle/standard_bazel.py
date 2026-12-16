@@ -19,6 +19,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 from literate_ai.adapters.builders.bazel import (
     DEFAULT_BAZEL_COMMAND_TIMEOUT_SECONDS,
@@ -57,7 +58,9 @@ from .standard_local import (
     local_generated_source_tree_identity,
     local_tree_identity,
 )
-from .standard_npm import StandardNpmTarget
+
+if TYPE_CHECKING:
+    from .standard_npm import StandardNpmTarget
 from .standard_python import StandardPythonTarget
 
 _BAZEL_NAME_CHARACTERS = frozenset(

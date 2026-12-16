@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    branches-ignore:
+      - "preserve/**"
   workflow_dispatch:
     inputs:
       tier:
@@ -21,7 +23,7 @@ on:
   schedule:
     - cron: "0 7 * * 0"
   push:
-    branches: [main, "release/**"]
+    branches: [main, "release/**", "!preserve/**"]
     tags: ["v*"]
 
 concurrency:
@@ -47,6 +49,15 @@ jobs:
       full_qualification: ${{ steps.select.outputs.full_qualification }}
       tier: ${{ steps.select.outputs.tier }}
       packs: ${{ steps.select.outputs.packs }}
+      exclude_packs: ${{ steps.select.outputs.exclude_packs }}
+      wheel_smoke_profile: ${{ steps.select.outputs.wheel_smoke_profile }}
+      run_installed_e2e: ${{ steps.select.outputs.run_installed_e2e }}
+      run_sample_composition: ${{ steps.select.outputs.run_sample_composition }}
+      pack_verdicts: ${{ steps.select.outputs.pack_verdicts }}
+      cpp_verdict_token: ${{ steps.select.outputs.cpp_verdict_token }}
+      rust_verdict_token: ${{ steps.select.outputs.rust_verdict_token }}
+      elixir_verdict_token: ${{ steps.select.outputs.elixir_verdict_token }}
+      freebsd_verdict_token: ${{ steps.select.outputs.freebsd_verdict_token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +66,7 @@ jobs:
         id: select
         env:
           CI_EVENT: ${{ github.event_name }}
+          CI_QUALIFICATION_SHA: ${{ github.sha }}
           CI_BASE_REF: ${{ github.base_ref || github.ref }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -62,12 +74,65 @@ jobs:
           CI_DISPATCH_PACKS: ${{ github.event.inputs.packs || '' }}
         run: python3 scripts/select_ci_profile.py >> "$GITHUB_OUTPUT"
 
+  # Preflight gate (60-second warm target): refuses lint, layout, OpenSpec, docs, review
+  # authority, CLI-doc, or wheel package-data failures BEFORE fanning out the
+  # multi-VM checks and FreeBSD matrix.
+  preflight:
+    needs: [profile]
+    name: Fast preflight gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: |
+            tools/openspec/package-lock.json
+            tools/documentation/package-lock.json
+      - name: Install preflight contributor and documentation tools
+        run: |
+          make -j2 tools-install &
+          tool_install_pid=$!
+          python -m pip install -e ".[dev]"
+          wait "$tool_install_pid"
+      - name: Restore and save Mermaid render cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/mermaid
+          key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
+      - name: Run fast preflight gates and baseline contract checks
+        env:
+          PYTHONPATH: src
+          LITAI_DOCS_CHECK_ALL: ${{ needs.profile.outputs.full_qualification == 'true' && '1' || '0' }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          make lint PYTHON=python RUFF=ruff
+          make -j6 repository-layout-check openspec-dependencies openspec-check documentation-check driver-review runner-review PYTHON=python MERMAID_SCOPE=preflight &
+          make_gates_pid=$!
+          python -c "import subprocess, sys; from literate_ai.test_impact import BASELINE_CONTRACT_MODULES; raise SystemExit(subprocess.call([sys.executable, '-m', 'unittest', '-v', *BASELINE_CONTRACT_MODULES]))"
+          wait "$make_gates_pid"
+
   # Tiered qualification (ADR 0084 / TIER-QUAL-001):
   # - Scoped non-product edits (documentation, ci-policy, labs, qualification-fixtures)
   #   receive their narrow focused feedback cells.
-  # - Tier 1 (default fast core) runs sharded Linux Python 3.11 conformance
-  #   (fast-core + slow-integration) and Linux sample-composition on recognized
-  #   core PRs and main pushes.
+  # - Tier 1 (default fast core) runs 4 duration-balanced LPT Linux Python 3.11
+  #   conformance shards (excluding inactive Tier 2 ecosystem modules on PRs),
+  #   parallel wheel-smoke, and Linux sample-composition on recognized core PRs
+  #   and main pushes (main pushes run 100% of tests with full wheel smoke).
   # - Tier 2 ecosystem and non-core OS packs (C++/Bazel/Conan, all 6 Elixir/Mix
   #   cells, Rust/Cargo, macOS, Windows, FreeBSD) trigger when matching paths
   #   change or via manual dispatch. Any unrecognized/unmapped path fails closed
@@ -76,15 +141,43 @@ jobs:
   #   tags, scheduled runs, and default manual dispatches.
 
   freebsd-posix-acl:
-    needs: profile
+    needs: [profile, preflight]
     if: needs.profile.outputs.freebsd_acl == 'true'
     name: FreeBSD POSIX.1e ACL preflight
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore FreeBSD Tier-2 patch-id verdict cache
+        if: needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.freebsd_verdict_token != 'none'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/ci-pack-verdicts/freebsd_acl
+          key: ci-pack-verdict-freebsd_acl-${{ runner.os }}-${{ needs.profile.outputs.freebsd_verdict_token }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-pack-verdict-freebsd_acl-${{ runner.os }}-${{ needs.profile.outputs.freebsd_verdict_token }}-
+      - name: Check FreeBSD Tier-2 patch-id verdict reuse
+        id: freebsd-verdict
+        if: needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.freebsd_verdict_token != 'none'
+        shell: bash
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          VERDICT_MAP: ${{ needs.profile.outputs.pack_verdicts }}
+        run: |
+          python3 scripts/select_ci_profile.py \
+            --verify-pack-verdict _build/cache/ci-pack-verdicts \
+            --pack freebsd_acl \
+            --cell "freebsd-posix-acl" \
+            --verdict-key-json "$VERDICT_MAP" \
+            --full-qualification "${{ needs.profile.outputs.full_qualification }}" \
+            --event "$CI_EVENT" | tee -a "$GITHUB_OUTPUT"
+      - name: Log FreeBSD Tier-2 patch-id verdict reuse
+        if: needs.profile.outputs.full_qualification != 'true' && steps.freebsd-verdict.outputs.reuse == 'true'
+        shell: bash
+        run: echo "Skipping unchanged Tier-2 pack freebsd_acl via verified git patch-id reuse (${{ steps.freebsd-verdict.outputs.reason }})"
       - name: Exercise disabled and enabled UFS ACL backends
-        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        if: needs.profile.outputs.full_qualification == 'true' || steps.freebsd-verdict.outputs.reuse != 'true'
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           release: "14.3"
           copyback: false
@@ -111,13 +204,35 @@ jobs:
               LITAI_FREEBSD_POSIX_ACL_ENABLED_ROOT="$enabled_root" \
               PYTHONPATH=src python3.11 -m unittest -v \
                 tests.critical.test_retained_posix_acl.FreeBsdPosixAclPreflightAcceptanceTests
+      - name: Record FreeBSD Tier-2 patch-id verdict
+        if: needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.freebsd_verdict_token != 'none' && steps.freebsd-verdict.outputs.reuse != 'true'
+        shell: bash
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERDICT_MAP: ${{ needs.profile.outputs.pack_verdicts }}
+        run: |
+          python3 scripts/select_ci_profile.py \
+            --record-pack-verdict _build/cache/ci-pack-verdicts \
+            --pack freebsd_acl \
+            --cell "freebsd-posix-acl" \
+            --verdict-key-json "$VERDICT_MAP" \
+            --full-qualification "${{ needs.profile.outputs.full_qualification }}" \
+            --event "$CI_EVENT"
+      - name: Save FreeBSD Tier-2 patch-id verdict cache
+        if: needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.freebsd_verdict_token != 'none' && steps.freebsd-verdict.outputs.reuse != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/ci-pack-verdicts/freebsd_acl
+          key: ci-pack-verdict-freebsd_acl-${{ runner.os }}-${{ needs.profile.outputs.freebsd_verdict_token }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   checks:
     # Inactive receipt evidence: the discovery job runs only when
-    # vars.LITAI_RECEIPT_EVIDENCE is 'enabled' (unset today); its result never
-    # skips these checks.
-    needs: [profile, receipt-evidence-discovery]
-    if: ${{ !cancelled() && needs.profile.result == 'success' }}
+    # full qualification is selected and vars.LITAI_RECEIPT_EVIDENCE is enabled
+    # (unset today); its result never skips these checks.
+    needs: [profile, preflight, receipt-evidence-discovery]
+    if: ${{ !cancelled() && needs.profile.result == 'success' && needs.preflight.result == 'success' }}
     permissions:
       contents: read
       actions: read
@@ -126,7 +241,7 @@ jobs:
     continue-on-error: false
     timeout-minutes: 240
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name == 'pull_request' && needs.profile.outputs.full_qualification != 'true' }}
       matrix: ${{ fromJSON(needs.profile.outputs.matrix) }}
     steps:
       # documentation-only
@@ -141,18 +256,19 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Install published lab harness and managed browser
+      - name: Install lab harness and managed browser
         if: matrix.task == 'labs'
         run: |
-          python -m pip install 'literate-ai[browser] @ https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/literate_ai-1.3.1-py3-none-any.whl'
+          python -m pip install '.[browser]'
           python -m playwright install --with-deps chromium
       - name: Verify lab source integrity and real browser behavior
         if: matrix.task == 'labs'
         run: |
           python labs/scripts/verify_labs.py
           python labs/scripts/test_lab_sources.py
-          for project in labs/0[0-5]-*/project; do litai project validate "$project"; done
-          export LAB_PLAYWRIGHT_MODULE="$(python -c 'import pathlib,playwright;print(pathlib.Path(playwright.__file__).parent/"driver/package")')"
+          for project in labs/[0-9][0-9]-*/project; do litai project validate "$project"; done
+          LAB_PLAYWRIGHT_MODULE="$(python -c 'import pathlib,playwright;print(pathlib.Path(playwright.__file__).parent/"driver/package")')"
+          export LAB_PLAYWRIGHT_MODULE
           node labs/scripts/test_labs_browser.cjs
           node labs/scripts/test_lab_media.cjs
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,6 +295,14 @@ jobs:
         run: |
           python -m pip install -e .
           make documentation-tools-install PYTHON=python
+      - name: Restore and save Mermaid render cache
+        if: matrix.task == 'documentation'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/mermaid
+          key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
       - name: Validate documentation and presentation artifacts
         if: matrix.task == 'documentation'
         run: >-
@@ -281,8 +405,48 @@ jobs:
         run: >-
           python -m unittest
           tests.conformance.test_sample_ladder.NeutralSampleLadderTests.test_all_host_recipes_compose_from_specs_and_real_flavors
-          tests.critical.test_guarded_builder.GuardedCppBuilderTests
+          tests.critical.test_cpp_guarded_builder.GuardedCppBuilderTests
           tests.e2e.test_rebuild_source_cache_protocol
+
+      # wheel-smoke (decoupled parallel Tier 1 / Tier 3 wheel qualification)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.task == 'wheel-smoke'
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.task == 'wheel-smoke'
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.task == 'wheel-smoke'
+        with:
+          node-version: "24"
+          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: |
+            tools/openspec/package-lock.json
+            tools/documentation/package-lock.json
+      - name: Install wheel smoke contributor tools
+        if: matrix.task == 'wheel-smoke'
+        run: python -m pip install -e ".[dev]"
+      - name: Verify the installed wheel outside the checkout
+        if: matrix.task == 'wheel-smoke'
+        timeout-minutes: 90
+        env:
+          WHEEL_SMOKE_PROFILE: ${{ needs.profile.outputs.wheel_smoke_profile == 'pr-core' && 'pr-core' || '' }}
+          WHEEL_SMOKE_EXTRA_ARGS: ${{ needs.profile.outputs.wheel_smoke_profile == 'pr-core' && contains(format(',{0},', needs.profile.outputs.packs), ',rust,') && '--include-ecosystem rust' || '' }}
+          LITAI_WHEEL_SMOKE_BUDGET_MINUTES: ${{ matrix.budget_minutes || 0 }}
+          LITAI_WHEEL_SMOKE_MATRIX_NAME: ${{ matrix.name }}
+        run: make wheel-check PYTHON=python
+      - name: Upload the smoke-tested wheel and exact manifest
+        if: matrix.task == 'wheel-smoke' && needs.profile.outputs.wheel_smoke_profile == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: qualified-wheel-${{ matrix.os }}-${{ matrix.python }}
+          path: _build/ci-wheels
+          if-no-files-found: error
 
       # conformance
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -308,43 +472,152 @@ jobs:
         if: matrix.task == 'conformance'
         run: python -m pip install -e ".[dev]"
       - name: Install isolated OpenSpec tooling
-        if: matrix.task == 'conformance' && matrix.gates != 'tests'
+        if: matrix.task == 'conformance' && matrix.gates != 'tests' && needs.profile.outputs.full_qualification == 'true'
         run: make tools-install
+      - name: Restore and save Mermaid render cache
+        if: matrix.task == 'conformance' && matrix.gates != 'tests' && needs.profile.outputs.full_qualification == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/mermaid
+          key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
+      - name: Restore dependency-closure test pins (PR first, then upstream)
+        if: matrix.task == 'conformance' && github.event_name == 'pull_request' && needs.profile.outputs.full_qualification != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/test-pins/pins.json
+          key: test-pins-pr-v2-${{ github.event.pull_request.number }}-${{ runner.os }}-py${{ matrix.python }}-s${{ matrix.shard || matrix.group }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            test-pins-pr-v2-${{ github.event.pull_request.number }}-${{ runner.os }}-py${{ matrix.python }}-s${{ matrix.shard || matrix.group }}-
+            test-pins-main-v2-${{ runner.os }}-py${{ matrix.python }}-s${{ matrix.shard || matrix.group }}-${{ github.event.pull_request.base.sha }}-
+            test-pins-main-v2-${{ runner.os }}-py${{ matrix.python }}-s${{ matrix.shard || matrix.group }}-
       - name: Run conformance gates
+        id: conformance
         if: matrix.task == 'conformance'
-        # Sharded Linux 3.11 fast-core/slow-integration partitions; Python 3.14 runs full.
+        # Duration-balanced LPT shards; inactive Tier 2 ecosystem modules are
+        # excluded on ordinary PRs and fully included on matching PRs, main, and Tier 3.
+        # Tier-1/2 PRs reuse verified upstream dependency-closure pins from
+        # _build/cache/test-pins/pins.json; push to main runs 100% fresh while
+        # refreshing the pin cache; Tier 3 / release runs never use the pin cache.
         timeout-minutes: 180
         env:
           # Inactive unless receipt evidence is enabled.
-          PYTHON_TEST_RELEASE_EVIDENCE: ${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
+          PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
           TEST_PATTERNS: ${{ matrix.test_patterns || 'test*.py' }}
+          TEST_SHARD: ${{ matrix.shard || '' }}
           GATES: ${{ matrix.gates || 'validate' }}
+          EXCLUDE_PACKS: ${{ needs.profile.outputs.exclude_packs || '' }}
+          RUN_INSTALLED_E2E: ${{ needs.profile.outputs.run_installed_e2e || 'true' }}
+          FULL_QUALIFICATION: ${{ needs.profile.outputs.full_qualification || 'false' }}
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_REF: ${{ github.ref }}
           SHARD_BUDGET_MINUTES: ${{ matrix.budget_minutes || 0 }}
+          MATRIX_NAME: ${{ matrix.name }}
+          LITAI_DOCS_CHECK_ALL: ${{ needs.profile.outputs.full_qualification == 'true' && '1' || '0' }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          read -r -a patterns <<< "$TEST_PATTERNS"
-          if [ "$GATES" = tests ]; then
-            make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}"
-          else
-            make validate PYTHON=python RUFF=ruff PYTHON_TEST_PATTERN="${patterns[0]}"
+          SHARD_START=$(date +%s)
+          warn_shard_budget() {
+            ELAPSED=$(( $(date +%s) - SHARD_START ))
+            if [ "${SHARD_BUDGET_MINUTES:-0}" -gt 0 ] && [ "$ELAPSED" -gt $(( SHARD_BUDGET_MINUTES * 60 )) ]; then
+              ELAPSED_MIN=$(( (ELAPSED + 59) / 60 ))
+              echo "::warning title=Shard duration budget exceeded::${MATRIX_NAME} took ${ELAPSED_MIN}m (${ELAPSED}s), exceeding budget_minutes=${SHARD_BUDGET_MINUTES}m"
+            fi
+          }
+          on_shard_exit() {
+            warn_shard_budget
+            if [ -s _build/cache/test-pins/pins.json ]; then
+              printf '%s\n' 'pins_ready=true' >> "$GITHUB_OUTPUT"
+            fi
+          }
+          trap on_shard_exit EXIT
+          EXCLUDE_FILE=""
+          if [ -n "$EXCLUDE_PACKS" ]; then
+            EXCLUDE_FILE="$PWD/_build/tier2-exclude-modules.txt"
+            python scripts/select_ci_profile.py --write-exclude-modules "$EXCLUDE_FILE" --packs "$EXCLUDE_PACKS"
           fi
-          for index in "${!patterns[@]}"; do
-            [ "$index" -eq 0 ] && continue
-            make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[$index]}" \
-              PYTHON_TEST_CHECKPOINT="$PWD/_build/python-test-checkpoint-$index.json" \
-              PYTHON_TEST_REPORT="$PWD/_build/python-test-report-$index.json"
-          done
-      - name: Verify the installed wheel outside the checkout
-        if: matrix.task == 'conformance' && matrix.gates != 'tests'
-        timeout-minutes: 90
-        run: make wheel-check PYTHON=python
-      - name: Upload the smoke-tested wheel and exact manifest
-        if: matrix.task == 'conformance' && matrix.gates != 'tests'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+          PIN_CACHE_ARGS="--no-pin-cache"
+          if [ "$FULL_QUALIFICATION" != "true" ]; then
+            if [ "$CI_EVENT_NAME" = "pull_request" ]; then
+              PIN_CACHE_ARGS="--pin-cache-path _build/cache/test-pins/pins.json"
+            elif [ "$CI_EVENT_NAME" = "push" ] && [ "$CI_REF" = "refs/heads/main" ]; then
+              PIN_CACHE_ARGS="--pin-cache-path _build/cache/test-pins/pins.json --pin-cache-write-only"
+            fi
+          fi
+          DURATIONS_FILE="$PWD/.github/ci-module-durations.json"
+          if [ -n "$TEST_SHARD" ]; then
+            if [ "$GATES" = tests ]; then
+              make python-check PYTHON=python \
+                PYTHON_TEST_SHARD="$TEST_SHARD" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
+            elif [ "$FULL_QUALIFICATION" = "true" ]; then
+              make validate PYTHON=python RUFF=ruff \
+                PYTHON_TEST_SHARD="$TEST_SHARD" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
+            else
+              # Fast preflight job already passed lint, layout, OpenSpec, docs,
+              # driver/runner reviews, and baseline contract modules for this SHA.
+              make python-check PYTHON=python \
+                PYTHON_TEST_SHARD="$TEST_SHARD" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
+              if [ "$RUN_INSTALLED_E2E" = "true" ]; then
+                make installed-e2e PYTHON=python
+              fi
+            fi
+          else
+            read -r -a patterns <<< "$TEST_PATTERNS"
+            if [ "$GATES" = tests ]; then
+              make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
+            elif [ "$FULL_QUALIFICATION" = "true" ]; then
+              make validate PYTHON=python RUFF=ruff PYTHON_TEST_PATTERN="${patterns[0]}" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
+            else
+              make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
+              if [ "$RUN_INSTALLED_E2E" = "true" ]; then
+                make installed-e2e PYTHON=python
+              fi
+            fi
+            for index in "${!patterns[@]}"; do
+              [ "$index" -eq 0 ] && continue
+              make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[$index]}" \
+                PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS" \
+                PYTHON_TEST_CHECKPOINT="$PWD/_build/python-test-checkpoint-$index.json" \
+                PYTHON_TEST_REPORT="$PWD/_build/python-test-report-$index.json"
+            done
+          fi
+      - name: Save verified PR test pins (including on partial shard failure)
+        if: matrix.task == 'conformance' && github.event_name == 'pull_request' && needs.profile.outputs.full_qualification != 'true' && (always()) && (steps.conformance.outcome == 'success' || steps.conformance.outcome == 'failure') && steps.conformance.outputs.pins_ready == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: qualified-wheel-${{ matrix.os }}-${{ matrix.python }}
-          path: _build/ci-wheels
-          if-no-files-found: error
+          path: _build/cache/test-pins/pins.json
+          key: test-pins-pr-v2-${{ github.event.pull_request.number }}-${{ runner.os }}-py${{ matrix.python }}-s${{ matrix.shard || matrix.group }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save fresh main-branch test pins (including on partial shard failure)
+        if: matrix.task == 'conformance' && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.profile.outputs.full_qualification != 'true' && (always()) && (steps.conformance.outcome == 'success' || steps.conformance.outcome == 'failure') && steps.conformance.outputs.pins_ready == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/test-pins/pins.json
+          key: test-pins-main-v2-${{ runner.os }}-py${{ matrix.python }}-s${{ matrix.shard || matrix.group }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload release evidence
         if: matrix.task == 'conformance' && (always())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -386,7 +659,7 @@ jobs:
           tests.e2e.test_cli_build_identity
           tests.e2e.test_native_project_bootstrap
           tests.e2e.test_native_bootstrap_publication
-          tests.critical.test_guarded_builder.GuardedCppBuilderTests
+          tests.critical.test_cpp_guarded_builder.GuardedCppBuilderTests
           tests.smoke.test_bootstrap_litai.GeneratedBootstrapTests
       - name: Upload smoke diagnostics (not release evidence)
         if: matrix.task == 'platform-smoke' && (always())
@@ -421,6 +694,7 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Install isolated contributor tools
         if: matrix.task == 'windows-gates'
+        shell: pwsh
         run: |
           npm --prefix tools/openspec ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -536,6 +810,14 @@ jobs:
         shell: pwsh
         run: |
           ruff check src tests scripts
+      - name: Restore and save Mermaid render cache
+        if: matrix.task == 'windows-gates'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/mermaid
+          key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
       - name: Validate OpenSpec and documentation
         if: matrix.task == 'windows-gates'
         shell: pwsh
@@ -593,6 +875,7 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Install isolated contributor tools
         if: matrix.task == 'windows-tests'
+        shell: pwsh
         run: |
           npm --prefix tools/openspec ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -729,39 +1012,66 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
+      - name: Restore C++ Tier-2 patch-id verdict cache
+        if: matrix.task == 'cpp-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.cpp_verdict_token != 'none'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/ci-pack-verdicts/cpp
+          key: ci-pack-verdict-cpp-${{ matrix.os }}-${{ needs.profile.outputs.cpp_verdict_token }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-pack-verdict-cpp-${{ matrix.os }}-${{ needs.profile.outputs.cpp_verdict_token }}-
+      - name: Check C++ Tier-2 patch-id verdict reuse
+        id: cpp-verdict
+        if: matrix.task == 'cpp-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.cpp_verdict_token != 'none'
+        shell: bash
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          VERDICT_MAP: ${{ needs.profile.outputs.pack_verdicts }}
+        run: |
+          python scripts/select_ci_profile.py \
+            --verify-pack-verdict _build/cache/ci-pack-verdicts \
+            --pack cpp \
+            --cell "${{ matrix.name }}" \
+            --verdict-key-json "$VERDICT_MAP" \
+            --full-qualification "${{ needs.profile.outputs.full_qualification }}" \
+            --event "$CI_EVENT" | tee -a "$GITHUB_OUTPUT"
+      - name: Log C++ Tier-2 patch-id verdict reuse
+        if: matrix.task == 'cpp-native' && needs.profile.outputs.full_qualification != 'true' && steps.cpp-verdict.outputs.reuse == 'true'
+        shell: bash
+        run: echo "Skipping unchanged Tier-2 pack cpp (${{ matrix.name }}) via verified git patch-id reuse (${{ steps.cpp-verdict.outputs.reason }})"
       - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # v0.19.2
-        if: matrix.task == 'cpp-native'
+        if: matrix.task == 'cpp-native' && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         with:
           bazelisk-cache: true
-          cache-save: false
+          cache-save: ${{ github.event_name == 'push' }}
           repository-cache: true
       - name: Pin Bazelisk to the repository's .bazelversion
-        if: matrix.task == 'cpp-native'
+        if: matrix.task == 'cpp-native' && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         shell: bash
         # Without a workspace marker at the root, Bazelisk ignores .bazelversion
         # and resolves the latest release.
         run: echo "USE_BAZEL_VERSION=$(tr -d '[:space:]' < .bazelversion)" >> "$GITHUB_ENV"
       - name: Create an isolated native qualification environment
-        if: matrix.task == 'cpp-native'
+        if: matrix.task == 'cpp-native' && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         run: python -m venv .native-venv
       - name: Expose the isolated Windows environment
-        if: matrix.task == 'cpp-native' && (runner.os == 'Windows')
+        if: matrix.task == 'cpp-native' && (runner.os == 'Windows') && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         shell: pwsh
         run: Add-Content -Path $env:GITHUB_PATH -Value "${{ github.workspace }}\.native-venv\Scripts"
       - name: Expose the isolated Linux environment
-        if: matrix.task == 'cpp-native' && (runner.os != 'Windows')
+        if: matrix.task == 'cpp-native' && (runner.os != 'Windows') && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         shell: bash
         run: echo "${{ github.workspace }}/.native-venv/bin" >> "$GITHUB_PATH"
       - name: Configure the MSVC developer environment
-        if: matrix.task == 'cpp-native' && (runner.os == 'Windows')
+        if: matrix.task == 'cpp-native' && (runner.os == 'Windows') && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: amd64
       - name: Install exact native qualification tools
-        if: matrix.task == 'cpp-native'
+        if: matrix.task == 'cpp-native' && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         run: python -m pip install -e ".[dev]" conan==2.32.0
       - name: Preflight exact Bazel and Conan versions
-        if: matrix.task == 'cpp-native'
+        if: matrix.task == 'cpp-native' && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         shell: python
         run: |
           from pathlib import Path
@@ -793,17 +1103,17 @@ jobs:
           if shutil.which(compiler) is None:
               raise SystemExit(f"{compiler} is unavailable")
       - name: Qualify static and shared Bazel/Conan consumers
-        if: matrix.task == 'cpp-native'
+        if: matrix.task == 'cpp-native' && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         env:
           # Inactive unless receipt evidence is enabled.
-          PYTHON_TEST_RELEASE_EVIDENCE: ${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
+          PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
         run: >-
           python -m pytest -q -rA -o junit_logging=all
           --junitxml=cpp-native-qualification.xml
           tests/e2e/test_cpp_bazel_outputs.py::CppBazelOutputTests::test_locked_cpp_library_runs_through_complete_filesystem_runtime
-          tests/critical/test_guarded_builder.py::GuardedCppBuilderTests
+          tests/critical/test_cpp_guarded_builder.py::GuardedCppBuilderTests
       - name: Reject skipped or incomplete native qualification
-        if: matrix.task == 'cpp-native'
+        if: matrix.task == 'cpp-native' && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         shell: python
         run: |
           import xml.etree.ElementTree as ET
@@ -820,8 +1130,30 @@ jobs:
                   "native qualification did not pass its Bazel parent, five "
                   "product subtests, and three guarded compiler controls"
               )
+      - name: Record C++ Tier-2 patch-id verdict
+        if: matrix.task == 'cpp-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.cpp_verdict_token != 'none' && steps.cpp-verdict.outputs.reuse != 'true'
+        shell: bash
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERDICT_MAP: ${{ needs.profile.outputs.pack_verdicts }}
+        run: |
+          python scripts/select_ci_profile.py \
+            --record-pack-verdict _build/cache/ci-pack-verdicts \
+            --pack cpp \
+            --cell "${{ matrix.name }}" \
+            --verdict-key-json "$VERDICT_MAP" \
+            --full-qualification "${{ needs.profile.outputs.full_qualification }}" \
+            --event "$CI_EVENT"
+      - name: Save C++ Tier-2 patch-id verdict cache
+        if: matrix.task == 'cpp-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.cpp_verdict_token != 'none' && steps.cpp-verdict.outputs.reuse != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/ci-pack-verdicts/cpp
+          key: ci-pack-verdict-cpp-${{ matrix.os }}-${{ needs.profile.outputs.cpp_verdict_token }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload native qualification evidence
-        if: matrix.task == 'cpp-native' && (always())
+        if: matrix.task == 'cpp-native' && (always()) && (needs.profile.outputs.full_qualification == 'true' || steps.cpp-verdict.outputs.reuse != 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-cpp-qualification-${{ matrix.os }}
@@ -839,26 +1171,91 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: pyproject.toml
+      - name: Restore Rust Tier-2 patch-id verdict cache
+        if: matrix.task == 'rust-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.rust_verdict_token != 'none'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/ci-pack-verdicts/rust
+          key: ci-pack-verdict-rust-${{ matrix.os }}-${{ needs.profile.outputs.rust_verdict_token }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-pack-verdict-rust-${{ matrix.os }}-${{ needs.profile.outputs.rust_verdict_token }}-
+      - name: Check Rust Tier-2 patch-id verdict reuse
+        id: rust-verdict
+        if: matrix.task == 'rust-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.rust_verdict_token != 'none'
+        shell: bash
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          VERDICT_MAP: ${{ needs.profile.outputs.pack_verdicts }}
+        run: |
+          python scripts/select_ci_profile.py \
+            --verify-pack-verdict _build/cache/ci-pack-verdicts \
+            --pack rust \
+            --cell "${{ matrix.name }}" \
+            --verdict-key-json "$VERDICT_MAP" \
+            --full-qualification "${{ needs.profile.outputs.full_qualification }}" \
+            --event "$CI_EVENT" | tee -a "$GITHUB_OUTPUT"
+      - name: Log Rust Tier-2 patch-id verdict reuse
+        if: matrix.task == 'rust-native' && needs.profile.outputs.full_qualification != 'true' && steps.rust-verdict.outputs.reuse == 'true'
+        shell: bash
+        run: echo "Skipping unchanged Tier-2 pack rust (${{ matrix.name }}) via verified git patch-id reuse (${{ steps.rust-verdict.outputs.reason }})"
+      - name: Restore and save Rust Cargo registry and build cache
+        if: matrix.task == 'rust-native' && (needs.profile.outputs.full_qualification == 'true' || steps.rust-verdict.outputs.reuse != 'true')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            _build/cache/cargo
+          key: cargo-v1-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'flavors/lang-rust/**', 'src/literate_ai/adapters/builders/cargo.py') }}-${{ github.sha }}
+          restore-keys: |
+            cargo-v1-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'flavors/lang-rust/**', 'src/literate_ai/adapters/builders/cargo.py') }}-
+            cargo-v1-${{ runner.os }}-
       - name: Install Rust qualification tools
-        if: matrix.task == 'rust-native'
+        if: matrix.task == 'rust-native' && (needs.profile.outputs.full_qualification == 'true' || steps.rust-verdict.outputs.reuse != 'true')
         run: python -m pip install -e ".[dev]"
       - name: Qualify Rust and Cargo ecosystem tests
-        if: matrix.task == 'rust-native'
+        if: matrix.task == 'rust-native' && (needs.profile.outputs.full_qualification == 'true' || steps.rust-verdict.outputs.reuse != 'true')
         shell: bash
-        timeout-minutes: 45
+        timeout-minutes: 90
         env:
-          PYTHON_TEST_RELEASE_EVIDENCE: ${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
-          TEST_PATTERNS: ${{ matrix.test_patterns || 'test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py' }}
+          PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
+          TEST_PATTERNS: ${{ matrix.test_patterns || 'test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_native_candidate_repair.py' }}
         run: |
           set -euo pipefail
+          DURATIONS_FILE="$PWD/.github/ci-module-durations.json"
           read -r -a patterns <<< "$TEST_PATTERNS"
-          make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}"
+          make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}" \
+            PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE"
           for index in "${!patterns[@]}"; do
             [ "$index" -eq 0 ] && continue
             make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[$index]}" \
+              PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
               PYTHON_TEST_CHECKPOINT="$PWD/_build/python-test-checkpoint-$index.json" \
               PYTHON_TEST_REPORT="$PWD/_build/python-test-report-$index.json"
           done
+      - name: Record Rust Tier-2 patch-id verdict
+        if: matrix.task == 'rust-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.rust_verdict_token != 'none' && steps.rust-verdict.outputs.reuse != 'true'
+        shell: bash
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERDICT_MAP: ${{ needs.profile.outputs.pack_verdicts }}
+        run: |
+          python scripts/select_ci_profile.py \
+            --record-pack-verdict _build/cache/ci-pack-verdicts \
+            --pack rust \
+            --cell "${{ matrix.name }}" \
+            --verdict-key-json "$VERDICT_MAP" \
+            --full-qualification "${{ needs.profile.outputs.full_qualification }}" \
+            --event "$CI_EVENT"
+      - name: Save Rust Tier-2 patch-id verdict cache
+        if: matrix.task == 'rust-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.rust_verdict_token != 'none' && steps.rust-verdict.outputs.reuse != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/ci-pack-verdicts/rust
+          key: ci-pack-verdict-rust-${{ matrix.os }}-${{ needs.profile.outputs.rust_verdict_token }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload Rust qualification evidence
         if: matrix.task == 'rust-native' && (always())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -876,19 +1273,60 @@ jobs:
         if: matrix.task == 'elixir-native'
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Restore Elixir Tier-2 patch-id verdict cache
+        if: matrix.task == 'elixir-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.elixir_verdict_token != 'none'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/ci-pack-verdicts/elixir
+          key: ci-pack-verdict-elixir-${{ matrix.os }}-${{ matrix.elixir }}-${{ needs.profile.outputs.elixir_verdict_token }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-pack-verdict-elixir-${{ matrix.os }}-${{ matrix.elixir }}-${{ needs.profile.outputs.elixir_verdict_token }}-
+      - name: Check Elixir Tier-2 patch-id verdict reuse
+        id: elixir-verdict
+        if: matrix.task == 'elixir-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.elixir_verdict_token != 'none'
+        shell: bash
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          VERDICT_MAP: ${{ needs.profile.outputs.pack_verdicts }}
+        run: |
+          python scripts/select_ci_profile.py \
+            --verify-pack-verdict _build/cache/ci-pack-verdicts \
+            --pack elixir \
+            --cell "${{ matrix.name }}" \
+            --verdict-key-json "$VERDICT_MAP" \
+            --full-qualification "${{ needs.profile.outputs.full_qualification }}" \
+            --event "$CI_EVENT" | tee -a "$GITHUB_OUTPUT"
+      - name: Log Elixir Tier-2 patch-id verdict reuse
+        if: matrix.task == 'elixir-native' && needs.profile.outputs.full_qualification != 'true' && steps.elixir-verdict.outputs.reuse == 'true'
+        shell: bash
+        run: echo "Skipping unchanged Tier-2 pack elixir (${{ matrix.name }}) via verified git patch-id reuse (${{ steps.elixir-verdict.outputs.reason }})"
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
-        if: matrix.task == 'elixir-native'
+        if: matrix.task == 'elixir-native' && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
         with:
           otp-version: ${{ matrix.otp }}
           elixir-version: ${{ matrix.elixir }}
           version-type: strict
           install-hex: false
           install-rebar: false
+      - name: Restore and save Elixir Mix and Hex cache
+        if: matrix.task == 'elixir-native' && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.hex
+            ~/.mix
+            _build/elixir/bazelisk
+            _build/elixir/tools
+          key: elixir-mix-v1-${{ runner.os }}-otp${{ matrix.otp }}-ex${{ matrix.elixir }}-${{ hashFiles('scripts/stage_elixir_hex.py', 'scripts/stage_elixir_qualification_tools.py', '.bazelversion') }}
+          restore-keys: |
+            elixir-mix-v1-${{ runner.os }}-otp${{ matrix.otp }}-ex${{ matrix.elixir }}-
       - name: Install Python contributor tools
-        if: matrix.task == 'elixir-native'
+        if: matrix.task == 'elixir-native' && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
         run: python -m pip install -e ".[dev]"
       - name: Expose Windows native qualification tools
-        if: matrix.task == 'elixir-native' && (runner.os == 'Windows')
+        if: matrix.task == 'elixir-native' && (runner.os == 'Windows') && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
         shell: pwsh
         run: |
           if (-not (Get-Command make -ErrorAction SilentlyContinue)) {
@@ -904,7 +1342,7 @@ jobs:
             $llvm | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           }
       - name: Stage exact Bazelisk and repository-pinned Bazel
-        if: matrix.task == 'elixir-native'
+        if: matrix.task == 'elixir-native' && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
         shell: bash
         env:
           BAZELISK_HOME: ${{ github.workspace }}/_build/elixir/bazelisk
@@ -912,14 +1350,14 @@ jobs:
           python scripts/stage_elixir_qualification_tools.py --output _build/elixir/tools
           echo "$GITHUB_WORKSPACE/_build/elixir/tools" >> "$GITHUB_PATH"
       - name: Stage digest-pinned Hex outside the user Mix home
-        if: matrix.task == 'elixir-native'
+        if: matrix.task == 'elixir-native' && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
         run: python scripts/stage_elixir_hex.py --output _build/elixir/hex ${{ matrix.hex_args }}
       - name: Check Elixir framework modules
-        if: matrix.task == 'elixir-native'
+        if: matrix.task == 'elixir-native' && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
         shell: bash
         run: make python-check PYTHON=python PYTHON_TEST_PATTERN='test_elixir*.py'
       - name: Qualify real native, Make, Bazel, and Mix Elixir artifacts
-        if: matrix.task == 'elixir-native'
+        if: matrix.task == 'elixir-native' && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
         shell: bash
         env:
           BAZELISK_HOME: ${{ github.workspace }}/_build/elixir/bazelisk
@@ -938,7 +1376,7 @@ jobs:
           tests/conformance/test_elixir_mix_graph_qualification.py
           tests/conformance/test_elixir_mix_shared_qualification.py
       - name: Reject skipped or incomplete Elixir native qualification
-        if: matrix.task == 'elixir-native'
+        if: matrix.task == 'elixir-native' && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
         shell: python
         run: |
           import xml.etree.ElementTree as ET
@@ -952,8 +1390,30 @@ jobs:
           print(counts)
           if counts != {"tests": 18, "failures": 0, "errors": 0, "skipped": 0}:
               raise SystemExit("Elixir native qualification must pass all eighteen fixtures")
+      - name: Record Elixir Tier-2 patch-id verdict
+        if: matrix.task == 'elixir-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.elixir_verdict_token != 'none' && steps.elixir-verdict.outputs.reuse != 'true'
+        shell: bash
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERDICT_MAP: ${{ needs.profile.outputs.pack_verdicts }}
+        run: |
+          python scripts/select_ci_profile.py \
+            --record-pack-verdict _build/cache/ci-pack-verdicts \
+            --pack elixir \
+            --cell "${{ matrix.name }}" \
+            --verdict-key-json "$VERDICT_MAP" \
+            --full-qualification "${{ needs.profile.outputs.full_qualification }}" \
+            --event "$CI_EVENT"
+      - name: Save Elixir Tier-2 patch-id verdict cache
+        if: matrix.task == 'elixir-native' && needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.elixir_verdict_token != 'none' && steps.elixir-verdict.outputs.reuse != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/ci-pack-verdicts/elixir
+          key: ci-pack-verdict-elixir-${{ matrix.os }}-${{ matrix.elixir }}-${{ needs.profile.outputs.elixir_verdict_token }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload qualification evidence
-        if: matrix.task == 'elixir-native' && (always())
+        if: matrix.task == 'elixir-native' && (always()) && (needs.profile.outputs.full_qualification == 'true' || steps.elixir-verdict.outputs.reuse != 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: elixir-${{ matrix.os }}-${{ matrix.elixir }}
@@ -963,24 +1423,24 @@ jobs:
             _build/elixir/native-qualification.xml
           if-no-files-found: error
       - name: Provision the receipt-evidence collector
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - name: Install the receipt-evidence collector
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 15
         shell: bash
         run: python -m pip install -e .
       - name: Download receipt-evidence discovery
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 10
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --name "receipt-evidence-discovery-checks-${{ strategy.job-index }}" --dir _build/receipt-evidence-discovery
       - name: Collect receipt evidence
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 15
         shell: bash
         env:
@@ -989,7 +1449,7 @@ jobs:
           RECEIPT_EVIDENCE_DISCOVERY: _build/receipt-evidence-discovery
         run: python scripts/receipt_evidence.py collect --job checks --row "$RECEIPT_EVIDENCE_ROW" --discovery "$RECEIPT_EVIDENCE_DISCOVERY" --obj-dir _build --out _build/receipt-evidence/job.zip
       - name: Upload receipt evidence
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: receipt-evidence-checks-${{ strategy.job-index }}
@@ -1066,6 +1526,14 @@ jobs:
       - name: Install isolated OpenSpec tooling
         timeout-minutes: 15
         run: make tools-install
+      - name: Restore and save Mermaid render cache
+        if: matrix.gates != 'tests'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/mermaid
+          key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
       - name: Require native Go toolchain before collection
         timeout-minutes: 5
         env:
@@ -1077,12 +1545,13 @@ jobs:
       - name: Run full macOS conformance partition
         timeout-minutes: 120
         env:
-          PYTHON_TEST_WORKER_TIMEOUT: ${{ matrix.worker_timeout || 3600 }}
+          PYTHON_TEST_WORKER_TIMEOUT: "3600"
           # Inactive: fresh release-evidence reports only when receipt evidence is
           # enabled (unset today), otherwise the unchanged default.
-          PYTHON_TEST_RELEASE_EVIDENCE: ${{ vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
+          PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
           TEST_PATTERNS: ${{ matrix.test_patterns }}
           GATES: ${{ matrix.gates || 'validate' }}
+          LITAI_DOCS_CHECK_ALL: "1"
         run: |
           set -euo pipefail
           read -r -a patterns <<< "$TEST_PATTERNS"
@@ -1117,14 +1586,14 @@ jobs:
             _build/python-test-checkpoint.json
           if-no-files-found: warn
       - name: Download receipt-evidence discovery
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 10
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --name "receipt-evidence-discovery-macos-${{ matrix.python }}" --dir _build/receipt-evidence-discovery
       - name: Collect receipt evidence
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         timeout-minutes: 15
         shell: bash
         env:
@@ -1133,7 +1602,7 @@ jobs:
           RECEIPT_EVIDENCE_DISCOVERY: _build/receipt-evidence-discovery/g${{ matrix.group }}
         run: python scripts/receipt_evidence.py collect --job macos-qualification --row "$RECEIPT_EVIDENCE_ROW" --discovery "$RECEIPT_EVIDENCE_DISCOVERY" --obj-dir _build --out _build/receipt-evidence/job.zip
       - name: Upload receipt evidence
-        if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+        if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: receipt-evidence-macos-${{ matrix.python }}-${{ matrix.group }}
@@ -1144,7 +1613,7 @@ jobs:
     # Inactive. Each checks row's pre-execution selections, discovered in a job
     # separate from the executing row on the same runner image.
     needs: profile
-    if: vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
+    if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
     name: receipt-evidence discovery / ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

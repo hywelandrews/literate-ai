@@ -83,51 +83,93 @@
     "pr": false
   },
   {
-    "task": "conformance",
-    "name": "ubuntu-latest / Python 3.11 (fast-core)",
+    "task": "wheel-smoke",
+    "name": "Wheel smoke / ubuntu-latest / Python 3.11",
     "os": "ubuntu-latest",
     "python": "3.11",
-    "group": 1,
+    "group": 0,
     "tier": 1,
-    "shard": "fast-core",
-    "budget_minutes": 20,
-    "test_patterns": "test_[!nprs]*.py test_r[!e]*.py",
+    "budget_minutes": 15,
     "pr": true
   },
   {
-    "task": "conformance",
-    "name": "ubuntu-latest / Python 3.11 (slow-integration)",
-    "os": "ubuntu-latest",
-    "python": "3.11",
-    "group": 2,
-    "tier": 1,
-    "shard": "slow-integration",
-    "budget_minutes": 30,
-    "gates": "tests",
-    "test_patterns": "test_[nps]*.py test_re*.py",
-    "pr": true
-  },
-  {
-    "task": "conformance",
-    "name": "ubuntu-latest / Python 3.14 (fast-core)",
+    "task": "wheel-smoke",
+    "name": "Wheel smoke / ubuntu-latest / Python 3.14",
     "os": "ubuntu-latest",
     "python": "3.14",
-    "group": 1,
+    "group": 0,
     "tier": 3,
-    "shard": "fast-core",
-    "test_patterns": "test_[!nprs]*.py test_r[!e]*.py",
+    "budget_minutes": 35,
     "pr": false
   },
   {
     "task": "conformance",
-    "name": "ubuntu-latest / Python 3.14 (slow-integration)",
+    "name": "ubuntu-latest / Python 3.11 (shard 1 of 4)",
+    "os": "ubuntu-latest",
+    "python": "3.11",
+    "group": 1,
+    "tier": 1,
+    "shard": "1/4",
+    "budget_minutes": 20,
+    "pr": true
+  },
+  {
+    "task": "conformance",
+    "name": "ubuntu-latest / Python 3.11 (shard 2 of 4)",
+    "os": "ubuntu-latest",
+    "python": "3.11",
+    "group": 2,
+    "tier": 1,
+    "shard": "2/4",
+    "budget_minutes": 20,
+    "gates": "tests",
+    "pr": true
+  },
+  {
+    "task": "conformance",
+    "name": "ubuntu-latest / Python 3.11 (shard 3 of 4)",
+    "os": "ubuntu-latest",
+    "python": "3.11",
+    "group": 3,
+    "tier": 1,
+    "shard": "3/4",
+    "budget_minutes": 20,
+    "gates": "tests",
+    "pr": true
+  },
+  {
+    "task": "conformance",
+    "name": "ubuntu-latest / Python 3.11 (shard 4 of 4)",
+    "os": "ubuntu-latest",
+    "python": "3.11",
+    "group": 4,
+    "tier": 1,
+    "shard": "4/4",
+    "budget_minutes": 20,
+    "gates": "tests",
+    "pr": true
+  },
+  {
+    "task": "conformance",
+    "name": "ubuntu-latest / Python 3.14 (shard 1 of 2)",
+    "os": "ubuntu-latest",
+    "python": "3.14",
+    "group": 1,
+    "tier": 3,
+    "shard": "1/2",
+    "budget_minutes": 45,
+    "pr": false
+  },
+  {
+    "task": "conformance",
+    "name": "ubuntu-latest / Python 3.14 (shard 2 of 2)",
     "os": "ubuntu-latest",
     "python": "3.14",
     "group": 2,
     "tier": 3,
-    "shard": "slow-integration",
+    "shard": "2/2",
+    "budget_minutes": 45,
     "gates": "tests",
-    "test_patterns": "test_[nps]*.py test_re*.py",
     "pr": false
   },
   {
@@ -214,7 +256,7 @@
     "group": 0,
     "tier": 2,
     "pack": "rust",
-    "test_patterns": "test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py",
+    "test_patterns": "test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_native_candidate_repair.py",
     "pr": false
   },
   {
@@ -225,7 +267,7 @@
     "group": 0,
     "tier": 2,
     "pack": "rust",
-    "test_patterns": "test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py",
+    "test_patterns": "test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_native_candidate_repair.py",
     "pr": false
   },
   {

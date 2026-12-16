@@ -2,6 +2,7 @@
   "schema": "literate-ai/video-course@1",
   "id": "03-adopt-an-existing-project",
   "title": "Adopt an existing project",
+  "audio_bitrate_kbps": 64,
   "speakers": {
     "litai": {
       "name": "LitAI",
@@ -22,75 +23,86 @@
     {
       "title": "The outcome",
       "points": [
-        "Wrap existing source without erasing it",
-        "Establish a retained baseline",
+        "Default native adoption keeps source and CI in place",
+        "Explicit --profile convert wraps legacy build trees",
         "Real session excerpts; edited transcript replay"
       ],
       "terminal": [],
       "dialogue": [
         {
           "speaker": "sam",
-          "text": "You're going to rewrite a popular C plus plus library automatically?"
+          "text": "You're going to move my whole C plus plus repo and rewrite it automatically?"
         },
         {
           "speaker": "litai",
-          "text": "This course shows phased adoption of an existing repository. The goal is useful evidence now, with no fiction that old source instantly becomes specification-led or safe to discard. These are edited transcript replays of real sessions, not raw screen recordings. Remote-worker steps are a walkthrough."
+          "text": "No. In Literate AI 1.5, default adoption preserves your existing source, build tools, and CI right where they are inside a minimal litai/ profile. When you want retained-harness conversion instead, opt in explicitly with profile convert. These are edited transcript replays of real sessions, not raw screen recordings."
         }
       ]
     },
     {
-      "title": "Before conversion",
+      "title": "Start native-first: inspect",
       "points": [
-        "Confirm a Git or equivalent recovery point",
-        "Keep unrelated changes and credentials safe",
-        "Inspect before authorizing mutation"
-      ],
-      "terminal": [],
-      "dialogue": [
-        {
-          "speaker": "litai",
-          "text": "Before converting, preserve a recovery point and identify any sensitive material. Conversion is a real repository mutation, so inspect the plan first and authorize the apply only after reviewing its effects."
-        }
-      ]
-    },
-    {
-      "title": "Phase zero: inspect",
-      "points": [
-        "TinyXML2 at Git commit 8224e427",
-        "Detected C++, Python, CMake, and CTest",
-        "Readiness: ready; no catalog gaps"
+        "Default profile: native-project-bootstrap@1",
+        "Read-only plan prints plan_identity and external_files",
+        "Requires a clean Git baseline; writes nothing yet"
       ],
       "terminal": [
-        "$ litai onboard adopt tinyxml2",
-        "ready | cpp, python | CMake, CTest"
+        "$ litai onboard adopt path/to/existing",
+        "profile: literate-ai/native-project-bootstrap@1",
+        "writes: false  |  external_files: []"
       ],
       "dialogue": [
         {
           "speaker": "sam",
-          "text": "I already have a Makefile and CMake. What will you discover?"
+          "text": "I already have Make, CMake, and GitHub Actions. What does default adopt touch?"
         },
         {
           "speaker": "litai",
-          "text": "Our actual demo uses TinyXML2, a public C plus plus XML parser, pinned at Git commit 8224e427. Read-only adopt detected C plus plus, Python, CMake, CTest, and no catalog gaps. It also proposed the source moves before writing anything."
+          "text": "Nothing on the first call, and only litai/ after you acknowledge it. Read-only onboard adopt defaults to native-project-bootstrap@1. It prints the exact plan identity and lists any external files before writing anything, defaulting to none unless you explicitly opt into a provider delegate."
         }
       ]
     },
     {
-      "title": "Phase one: wrapped",
+      "title": "Apply native adoption in place",
       "points": [
-        "Apply only after reviewing the plan",
-        "Legacy source remains release authority",
-        "The framework adds wrappers and parity evidence"
+        "Creates only litai/ (manifest, SKILL.md, docs)",
+        "litai status reports locks.state = not-applicable",
+        "Native build, CI, and release tools stay in charge"
       ],
       "terminal": [
-        "$ litai onboard adopt tinyxml2 \\",
-        "    --apply --acknowledge",
-        "status: wrapped | original-source"
+        "$ litai onboard adopt path/to/existing \\",
+        "    --apply --acknowledge --expect-plan PLAN_ID",
+        "$ litai status --project path/to/existing",
+        "# stage: original  |  locks.state: not-applicable"
       ],
       "dialogue": [
         {
           "speaker": "litai",
-          "text": "After acknowledgement, the harness wraps the tree and records what it preserved. The first stage is wrapped. Original source remains release authority; the new specification surface is not yet a replacement."
+          "text": "Apply the reviewed plan with acknowledgement and expect-plan. Your source files, Makefile, and CI stay untouched while framework metadata lives cleanly under litai/. Running litai status confirms stage original, original-source release authority, and locks state not-applicable, because a native profile has no generated Component locks yet. Validate structure with litai project validate, or revert cleanly with litai onboard remove."
+        }
+      ]
+    },
+    {
+      "title": "When to use --profile convert",
+      "points": [
+        "Opt-in relocation for retained-harness conversion",
+        "Quarantines root entries under a legacy wrapper",
+        "TinyXML2 commit 8224e427: ready, no catalog gaps"
+      ],
+      "terminal": [
+        "$ litai onboard adopt tinyxml2 --profile convert",
+        "ready | cpp, python | CMake, CTest",
+        "$ litai onboard adopt tinyxml2 --profile convert \\",
+        "    --apply --acknowledge   # stage: wrapped"
+      ],
+      "dialogue": [
+        {
+          "speaker": "sam",
+          "text": "When would I actually pass profile convert?"
+        },
+        {
+          "speaker": "litai",
+          "text": "Choose profile convert only when you explicitly want the generation and retained-harness profile. Our TinyXML2 demo at Git commit 8224e427 used conversion: read-only planning detected C plus plus, Python, CMake, CTest, and no catalog gaps before proposing source moves. After acknowledgement, it enters stage wrapped while original source remains release authority."
         }
       ]
     },
@@ -159,6 +171,30 @@
       ]
     },
     {
+      "title": "Migrate legacy managed layouts",
+      "points": [
+        "Older root-placed projects remain readable",
+        "Plan and apply litai/ containment transactionally",
+        "litai update can also pre-flight layout migration"
+      ],
+      "terminal": [
+        "$ litai project layout plan PATH --migration",
+        "$ litai project layout apply PATH \\",
+        "    --plan-identity PLAN_ID --acknowledge",
+        "# recover if interrupted: litai project layout recover"
+      ],
+      "dialogue": [
+        {
+          "speaker": "sam",
+          "text": "What if I already created or converted a project before litai/ containment existed?"
+        },
+        {
+          "speaker": "litai",
+          "text": "Older root-placed managed repositories stay readable. To move their framework files into litai/, run read-only litai project layout plan with the migration flag, review every proposed move, and apply with the plan identity and acknowledgement. Migration is transactional with explicit recovery, and litai update can pre-flight and roll it back atomically on failure."
+        }
+      ]
+    },
+    {
       "title": "Phase three: drafted",
       "points": [
         "Translate source into reviewable intent",
@@ -193,15 +229,15 @@
     {
       "title": "What improves early",
       "points": [
-        "Known baseline and explicit gaps",
-        "Repeatable build and test evidence",
+        "Low-friction native governance without moving source",
+        "Explicit conversion baseline when you opt in",
         "Safer agent changes and easier handoffs"
       ],
       "terminal": [],
       "dialogue": [
         {
           "speaker": "litai",
-          "text": "The first benefits arrive before any rewrite: a visible baseline, explicit catalog gaps, and a precise explanation when test evidence is incomplete. Teams can review intent and agent changes without losing the ability to run the old application."
+          "text": "With native-first adoption, you gain contained project policy and agent guidance immediately without touching your build system. If you later opt into profile convert, you get a visible baseline, explicit catalog gaps, and precise test evidence without losing the ability to run the old application."
         }
       ]
     },

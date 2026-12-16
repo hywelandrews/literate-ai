@@ -9,6 +9,9 @@ import unittest
 from pathlib import Path
 
 from literate_ai.cli import main
+from literate_ai.contracts.identity import canonical_identity
+from literate_ai.projects import ProjectConfigurationStore
+from tests.support.fixtures_test_project_agent_development_workflow import _definition
 
 _ROADMAP = """# Active work
 
@@ -293,3 +296,136 @@ class ProjectTaskCliE2ETests(unittest.TestCase):
                 encoding="utf-8"
             ),
         )
+
+    def test_cli_task_queue_on_root_layout_project(self) -> None:
+        proj = Path(self.tmp.name).resolve() / "root-project"
+        definition = _definition(project_id="root-project")
+        ProjectConfigurationStore(proj).create(definition)
+        (proj / "docs" / "roadmap").mkdir(parents=True)
+        roadmap = (
+            _ROADMAP
+            + "\n### [x] CODE-001 — Historical item with `--target local` inline code\n"
+            + "\n- **Depends on:** none\n"
+        )
+        (proj / "docs" / "roadmap" / "active-work.md").write_text(
+            roadmap, encoding="utf-8"
+        )
+        nested = proj / "src" / "sub"
+        nested.mkdir(parents=True)
+
+        for target in (proj, nested):
+            code, payload = _run_cli(
+                "task",
+                "queue",
+                "--project",
+                str(target),
+                "--actor",
+                "agent-1",
+                "--now",
+                "2026-12-14T10:00:00Z",
+            )
+            self.assertEqual(code, 0, payload)
+            self.assertTrue(payload["ok"])
+            result = payload["result"]
+            self.assertEqual(result["project_identity"], definition.identity.uri)
+            self.assertEqual(result["roadmap_path"], "docs/roadmap/active-work.md")
+            self.assertEqual(result["backlog_count"], 1)
+            self.assertEqual(result["completed_count"], 1)
+
+        code, validated = _run_cli("task", "validate", "--project", str(proj))
+        self.assertEqual(code, 0, validated)
+        self.assertEqual(validated["result"]["task_count"], 2)
+        self.assertFalse((proj / ".literate").exists())
+
+    def test_cli_task_queue_on_contained_litai_project(self) -> None:
+        proj = Path(self.tmp.name).resolve() / "contained-project"
+        definition = _definition(
+            project_id="contained-project", framework_directory="litai"
+        )
+        ProjectConfigurationStore(proj).create(definition)
+        (proj / "litai" / "docs" / "roadmap").mkdir(parents=True)
+        (proj / "litai" / "docs" / "roadmap" / "active-work.md").write_text(
+            _ROADMAP, encoding="utf-8"
+        )
+        nested = proj / "src"
+        nested.mkdir(parents=True)
+
+        for target in (proj, proj / "litai", nested):
+            code, payload = _run_cli(
+                "task",
+                "queue",
+                "--project",
+                str(target),
+                "--actor",
+                "agent-1",
+                "--now",
+                "2026-12-14T10:00:00Z",
+            )
+            self.assertEqual(code, 0, payload)
+            self.assertTrue(payload["ok"])
+            result = payload["result"]
+            self.assertEqual(result["project_identity"], definition.identity.uri)
+            self.assertEqual(
+                result["roadmap_path"], "litai/docs/roadmap/active-work.md"
+            )
+            self.assertEqual(result["backlog_count"], 1)
+            self.assertEqual(result["completed_count"], 0)
+
+        code, validated = _run_cli("task", "validate", "--project", str(proj))
+        self.assertEqual(code, 0, validated)
+        self.assertEqual(validated["result"]["task_count"], 1)
+        self.assertFalse((proj / ".literate").exists())
+        self.assertFalse((proj / "litai" / ".literate").exists())
+
+    def test_cli_task_queue_on_uninitialized_directory_fallback(self) -> None:
+        plain = Path(self.tmp.name).resolve() / "uninit-cli-plain"
+        (plain / "docs" / "roadmap").mkdir(parents=True)
+        (plain / "docs" / "roadmap" / "active-work.md").write_text(
+            _ROADMAP, encoding="utf-8"
+        )
+        expected_plain = canonical_identity(
+            {
+                "schema": "literate-ai/uninitialized-project-root@1",
+                "name": plain.name,
+            }
+        ).uri
+        code, payload = _run_cli(
+            "task",
+            "queue",
+            "--project",
+            str(plain),
+            "--now",
+            "2026-12-14T10:00:00Z",
+        )
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["result"]["project_identity"], expected_plain)
+        self.assertEqual(
+            payload["result"]["roadmap_path"], "docs/roadmap/active-work.md"
+        )
+        self.assertEqual(payload["result"]["backlog_count"], 1)
+
+        contained = Path(self.tmp.name).resolve() / "uninit-cli-contained"
+        (contained / "litai" / "docs" / "roadmap").mkdir(parents=True)
+        (contained / "litai" / "docs" / "roadmap" / "active-work.md").write_text(
+            _ROADMAP, encoding="utf-8"
+        )
+        expected_contained = canonical_identity(
+            {
+                "schema": "literate-ai/uninitialized-project-root@1",
+                "name": contained.name,
+            }
+        ).uri
+        code, payload = _run_cli(
+            "task",
+            "queue",
+            "--project",
+            str(contained),
+            "--now",
+            "2026-12-14T10:00:00Z",
+        )
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["result"]["project_identity"], expected_contained)
+        self.assertEqual(
+            payload["result"]["roadmap_path"], "litai/docs/roadmap/active-work.md"
+        )
+        self.assertEqual(payload["result"]["backlog_count"], 1)

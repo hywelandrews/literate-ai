@@ -231,16 +231,20 @@ class FilesystemStandardSourceRestorer:
         *,
         component_lock_identity: ContentIdentity,
         force_regeneration: bool = False,
+        require_exact_lock: bool = False,
     ) -> RestoredStandardSource | None:
         """Return one exact Standard hit; legacy entries never impersonate it."""
 
+        explicit_entry = self.entry_selections.get(key.accepted_source_lookup_identity)
+        effective_require_exact_lock = (
+            True if explicit_entry is not None else require_exact_lock
+        )
         candidates = self.resolver.resolve(
             key,
             force_regeneration=force_regeneration,
             component_lock_identity=component_lock_identity,
-            entry_identity=self.entry_selections.get(
-                key.accepted_source_lookup_identity
-            ),
+            entry_identity=explicit_entry,
+            require_exact_lock=effective_require_exact_lock,
         )
         standard = tuple(
             item
@@ -284,6 +288,7 @@ class FilesystemStandardSourceRestorer:
         prepared: PreparedComponentGenerationNode[Any, Any],
         *,
         force_regeneration: bool = False,
+        require_exact_lock: bool = False,
     ) -> StandardSourceCacheMembership | StandardSourceAdmissionMembership | None:
         """Restore one prepared workspace and register current source custody."""
 
@@ -301,6 +306,7 @@ class FilesystemStandardSourceRestorer:
             Path(prepared.workspace.locator),
             component_lock_identity=execution_plan.component_lock_identity,
             force_regeneration=force_regeneration,
+            require_exact_lock=require_exact_lock,
         )
         if restored is None:
             return None

@@ -70,8 +70,6 @@ from literate_ai.cache_directories import (
 from literate_ai.contracts import (
     PROJECT_LIFECYCLE_EXTENSION_PHASES,
     STANDARD_FULL_REBUILD_EVIDENCE_KINDS,
-    ComponentChangeSurface,
-    ComponentInvalidationDecision,
     ContentIdentity,
     ProjectLifecycleDriver,
     ProjectTestReceiptFinalizedCandidate,
@@ -434,6 +432,12 @@ def _standard_rebuild_from_args(
             "--source-cache-root remains supported only for an external "
             "lifecycle driver",
         )
+    accepted_source_only = bool(getattr(args, "from_accepted_source", False))
+    if accepted_source_only and args.force_regeneration:
+        raise CliFailure(
+            "rebuild.standard_source_mode_conflict",
+            "--from-accepted-source cannot be combined with --force-regeneration",
+        )
     specification, specification_label = _specification(project, args.specification)
     if specification.is_file():
         if specification.name != "component.md":
@@ -445,6 +449,7 @@ def _standard_rebuild_from_args(
         specification = specification.parent
         specification_label = specification.relative_to(project.root).as_posix()
     if specification != project.root:
+        update_receipt = bool(getattr(args, "update_receipt", False))
         return _standard_rebuild_one_component(
             project,
             binding,
@@ -453,9 +458,15 @@ def _standard_rebuild_from_args(
             specification_label,
             cache_directories=cache_directories,
             observer=observer,
-            update_receipt=bool(getattr(args, "update_receipt", False)),
+            update_receipt=update_receipt,
             write_candidate=True,
             hold_lock=True,
+            specification_scope=(
+                "project"
+                if update_receipt
+                or getattr(args, "candidate_receipt", None) is not None
+                else "component"
+            ),
         )
     try:
         components = _locked_standard_component_roots(project)
@@ -588,6 +599,7 @@ def _standard_rebuild_from_args(
                         write_candidate=not multiple,
                         hold_lock=False,
                         runtime_root_override=override,
+                        specification_scope="project",
                     )
                 )
             aggregated = _aggregate_standard_rebuild_results(results)
@@ -676,6 +688,7 @@ def _standard_rebuild_one_component(
     write_candidate: bool,
     hold_lock: bool,
     runtime_root_override: Path | None = None,
+    specification_scope: str = "project",
 ) -> dict[str, object]:
     """Rebuild one locked Component through the public Standard adapter."""
 
@@ -876,22 +889,17 @@ def _standard_rebuild_one_component(
         if not write_candidate or getattr(args, "candidate_receipt", None) is None
         else _external_candidate(project, args.candidate_receipt)
     )
-    revisions = tuple(
-        item.revision.identity
-        for item in prepared.locked_authority_snapshot.authority.lock.nodes
+    from literate_ai.adapters.standard_rebuild import (
+        load_previous_component_lock,
+        save_component_lock_snapshot,
     )
-    invalidation = ComponentInvalidationDecision(
-        "litai-standard-rebuild",
-        prepared.locked_authority_snapshot.authority.lock.root_revision,
-        (
-            ComponentChangeSurface.LOCAL_AUTHORITY
-            if args.force_regeneration
-            else ComponentChangeSurface.SOURCE_REPLACEMENT
-        ),
-        revisions if args.force_regeneration else (),
-        revisions,
-        revisions,
+    from literate_ai.application.component_invalidation import (
+        compute_invalidation_decision,
     )
+
+    current_lock = prepared.locked_authority_snapshot.authority.lock
+    checkpoint_root = directories.build_dir / "standard-checkpoints"
+    accepted_source_only = bool(getattr(args, "from_accepted_source", False))
     operation = "update-receipt" if update_receipt else "rebuild"
     lock_context = (
         project_lifecycle_lock(project.root, operation=operation)
@@ -900,6 +908,18 @@ def _standard_rebuild_one_component(
     )
     try:
         with lock_context:
+            # Accepted-only uses exact current verifier admission, not the prior
+            # lock, to select source. A lock diff must not permit generation in
+            # that mode.
+            invalidation = compute_invalidation_decision(
+                None
+                if accepted_source_only
+                else load_previous_component_lock(checkpoint_root, specification_label),
+                current_lock,
+                force_regeneration=not accepted_source_only
+                and bool(args.force_regeneration),
+                case_id="litai-standard-rebuild",
+            )
             try:
                 adapter = assemble_filesystem_standard_rebuild_adapter(
                     project=project,
@@ -911,8 +931,9 @@ def _standard_rebuild_one_component(
                     source_cache_root=directories.build_dir / "accepted-source-cache",
                     candidate_cas_root=directories.build_dir / "candidate-cas",
                     accepted_cas_root=directories.build_dir / "accepted-source-cas",
-                    checkpoint_root=directories.build_dir / "standard-checkpoints",
+                    checkpoint_root=checkpoint_root,
                     binding=binding,
+                    specification_scope=specification_scope,
                     independent_acceptance_oracle=_component_acceptance_oracle(
                         project.root,
                         specification_label,
@@ -946,9 +967,7 @@ def _standard_rebuild_one_component(
                         invalidation,
                         update_receipt=update_receipt,
                         max_parallelism=getattr(args, "jobs", None),
-                        accepted_source_only=getattr(
-                            args, "from_accepted_source", False
-                        ),
+                        accepted_source_only=accepted_source_only,
                         source_selectors=(
                             StandardSourceSelectorSet(
                                 StandardSourceSelectorScope.TARGET_SPECIFIC,
@@ -962,7 +981,11 @@ def _standard_rebuild_one_component(
                             else None
                         ),
                         directory_custody_identity=directories.identity,
+                        specification_scope=specification_scope,
                     )
+                )
+                save_component_lock_snapshot(
+                    checkpoint_root, specification_label, current_lock
                 )
                 if observer is not None:
                     observer(rebuilt, adapter, prepared, directories)

@@ -1,153 +1,361 @@
 """Reference build adapters."""
 
-from ._process import BoundedProcessResult, run_bounded_process
-from .bazel import (
-    BAZEL_DEPENDENCY_EVIDENCE_OUTPUT,
-    BZLMOD_RESOLVER_ID,
-    BazelConformanceBuildAdapter,
-    BazelToolchain,
-    bazel_resolver_identity,
-    discover_bazel_toolchain,
-)
-from .cargo import (
-    DEFAULT_CARGO_MINIMUM_VERSION,
-    DEFAULT_CARGO_STDERR_LIMIT_BYTES,
-    DEFAULT_CARGO_STDOUT_LIMIT_BYTES,
-    DEFAULT_CARGO_VERSION_TIMEOUT_SECONDS,
-    CargoToolchain,
-    discover_cargo_toolchain,
-)
-from .cmake import (
-    DEFAULT_CMAKE_MINIMUM_VERSION,
-    DEFAULT_CMAKE_STDERR_LIMIT_BYTES,
-    DEFAULT_CMAKE_STDOUT_LIMIT_BYTES,
-    DEFAULT_CMAKE_VERSION_TIMEOUT_SECONDS,
-    CMakeToolchain,
-    discover_cmake_toolchain,
-)
-from .composite import (
-    CompositeBuildDelegate,
-    CompositeNativeBuildAdapter,
-    validate_composite_build_invocation,
-)
-from .cpp import (
-    DEFAULT_COMPILER_STDERR_LIMIT_BYTES,
-    DEFAULT_COMPILER_STDOUT_LIMIT_BYTES,
-    DEFAULT_CPP_BUILD_TIMEOUT_SECONDS,
-    DEFAULT_CPP_VERSION_TIMEOUT_SECONDS,
-    CppToolchain,
-    GuardedCppBuilder,
-    NativeBuildArtifact,
-    discover_cpp_toolchain,
-)
-from .elixir import (
-    ElixirToolchain,
-    discover_elixir_toolchain,
-)
-from .go import (
-    DEFAULT_GO_BUILD_TIMEOUT_SECONDS,
-    DEFAULT_GO_STDERR_LIMIT_BYTES,
-    DEFAULT_GO_STDOUT_LIMIT_BYTES,
-    DEFAULT_GO_VERSION_TIMEOUT_SECONDS,
-    GoBuildArtifact,
-    GoToolchain,
-    GuardedGoBuilder,
-    discover_go_toolchain,
-)
-from .hex import HexToolchain, discover_hex_toolchain
-from .javascript import (
-    DEFAULT_JAVASCRIPT_BUILD_TIMEOUT_SECONDS,
-    DEFAULT_NODE_MINIMUM_VERSION,
-    DEFAULT_NODE_STDERR_LIMIT_BYTES,
-    DEFAULT_NODE_STDOUT_LIMIT_BYTES,
-    DEFAULT_NODE_VERSION_TIMEOUT_SECONDS,
-    JAVASCRIPT_SOURCE_SUFFIXES,
-    GuardedJavaScriptBuilder,
-    GuardedJavaScriptRoleBuilder,
-    JavaScriptBuildArtifact,
-    NodeToolchain,
-    NpmToolchain,
-    controlled_node_environment,
-    discover_node_toolchain,
-    discover_npm_toolchain,
-)
-from .make import (
-    DEFAULT_MAKE_MINIMUM_VERSION,
-    DEFAULT_MAKE_STDERR_LIMIT_BYTES,
-    DEFAULT_MAKE_STDOUT_LIMIT_BYTES,
-    DEFAULT_MAKE_VERSION_TIMEOUT_SECONDS,
-    MakeToolchain,
-    discover_make_toolchain,
-)
-from .materialization import (
-    ArtifactMaterializationError,
-    MaterializedArtifactRoot,
-    materialize_artifact_plan,
-)
-from .mix import MixToolchain, discover_mix_toolchain
-from .mix_project import (
-    MIX_BUILD_EVIDENCE_SCHEMA_V1,
-    MIX_BUILD_EVIDENCE_SCHEMA_V2,
-    GuardedMixBuilder,
-    MixBuildArtifact,
-    MixProviderApplication,
-    MixProviderLibrary,
-    verify_mix_artifact,
-)
-from .otp_applications import (
-    OTP_APPLICATION_CLOSURE_SCHEMA,
-    OtpApplicationClosure,
-    OtpApplicationEvidence,
-    observe_otp_application_closure,
-    require_otp_application_closure_unchanged,
-)
-from .python import (
-    UNSANDBOXED_HOST_BUILD_PRIVILEGES,
-    UNSANDBOXED_HOST_BUILD_PROFILE,
-    BuildArtifact,
-    BuildError,
-    GuardedPythonBuilder,
-    PythonToolchain,
-    canonical_tree_digest,
-    discover_python_toolchain,
-    executable_file_digest,
-    require_unsandboxed_host_build_authorization,
-)
-from .rebar3 import (
-    REBAR3_TOOLCHAIN_SCHEMA,
-    Rebar3Toolchain,
-    discover_rebar3_toolchain,
-)
-from .rust import (
-    DEFAULT_RUST_BUILD_TIMEOUT_SECONDS,
-    DEFAULT_RUST_VERSION_TIMEOUT_SECONDS,
-    DEFAULT_RUSTC_STDERR_LIMIT_BYTES,
-    DEFAULT_RUSTC_STDOUT_LIMIT_BYTES,
-    GuardedRustBuilder,
-    RustBuildArtifact,
-    RustToolchain,
-    discover_rust_toolchain,
-)
-from .rust_javascript import (
-    GuardedRustJavaScriptBuilder,
-    RustJavaScriptBuildArtifact,
-    RustJavaScriptToolchain,
-    discover_rust_javascript_toolchain,
-)
-from .swift import (
-    DEFAULT_SWIFT_BUILD_TIMEOUT_SECONDS,
-    DEFAULT_SWIFTC_STDERR_LIMIT_BYTES,
-    DEFAULT_SWIFTC_STDOUT_LIMIT_BYTES,
-    GuardedSwiftBuilder,
-)
-from .zig import (
-    DEFAULT_ZIG_MINIMUM_VERSION,
-    DEFAULT_ZIG_STDERR_LIMIT_BYTES,
-    DEFAULT_ZIG_STDOUT_LIMIT_BYTES,
-    DEFAULT_ZIG_VERSION_TIMEOUT_SECONDS,
-    ZigToolchain,
-    discover_zig_toolchain,
-)
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ._process import (
+        BoundedProcessResult,
+        run_bounded_process,
+    )
+    from .bazel import (
+        BAZEL_DEPENDENCY_EVIDENCE_OUTPUT,
+        BZLMOD_RESOLVER_ID,
+        BazelConformanceBuildAdapter,
+        BazelToolchain,
+        bazel_resolver_identity,
+        discover_bazel_toolchain,
+    )
+    from .cargo import (
+        DEFAULT_CARGO_MINIMUM_VERSION,
+        DEFAULT_CARGO_STDERR_LIMIT_BYTES,
+        DEFAULT_CARGO_STDOUT_LIMIT_BYTES,
+        DEFAULT_CARGO_VERSION_TIMEOUT_SECONDS,
+        CargoToolchain,
+        discover_cargo_toolchain,
+    )
+    from .cmake import (
+        DEFAULT_CMAKE_MINIMUM_VERSION,
+        DEFAULT_CMAKE_STDERR_LIMIT_BYTES,
+        DEFAULT_CMAKE_STDOUT_LIMIT_BYTES,
+        DEFAULT_CMAKE_VERSION_TIMEOUT_SECONDS,
+        CMakeToolchain,
+        discover_cmake_toolchain,
+    )
+    from .composite import (
+        CompositeBuildDelegate,
+        CompositeNativeBuildAdapter,
+        validate_composite_build_invocation,
+    )
+    from .cpp import (
+        DEFAULT_COMPILER_STDERR_LIMIT_BYTES,
+        DEFAULT_COMPILER_STDOUT_LIMIT_BYTES,
+        DEFAULT_CPP_BUILD_TIMEOUT_SECONDS,
+        DEFAULT_CPP_VERSION_TIMEOUT_SECONDS,
+        CppToolchain,
+        GuardedCppBuilder,
+        NativeBuildArtifact,
+        discover_cpp_toolchain,
+    )
+    from .elixir import (
+        ElixirToolchain,
+        discover_elixir_toolchain,
+    )
+    from .go import (
+        DEFAULT_GO_BUILD_TIMEOUT_SECONDS,
+        DEFAULT_GO_STDERR_LIMIT_BYTES,
+        DEFAULT_GO_STDOUT_LIMIT_BYTES,
+        DEFAULT_GO_VERSION_TIMEOUT_SECONDS,
+        GoBuildArtifact,
+        GoToolchain,
+        GuardedGoBuilder,
+        discover_go_toolchain,
+    )
+    from .hex import (
+        HexToolchain,
+        discover_hex_toolchain,
+    )
+    from .javascript import (
+        DEFAULT_JAVASCRIPT_BUILD_TIMEOUT_SECONDS,
+        DEFAULT_NODE_MINIMUM_VERSION,
+        DEFAULT_NODE_STDERR_LIMIT_BYTES,
+        DEFAULT_NODE_STDOUT_LIMIT_BYTES,
+        DEFAULT_NODE_VERSION_TIMEOUT_SECONDS,
+        JAVASCRIPT_SOURCE_SUFFIXES,
+        GuardedJavaScriptBuilder,
+        GuardedJavaScriptRoleBuilder,
+        JavaScriptBuildArtifact,
+        NodeToolchain,
+        NpmToolchain,
+        controlled_node_environment,
+        discover_node_toolchain,
+        discover_npm_toolchain,
+    )
+    from .make import (
+        DEFAULT_MAKE_MINIMUM_VERSION,
+        DEFAULT_MAKE_STDERR_LIMIT_BYTES,
+        DEFAULT_MAKE_STDOUT_LIMIT_BYTES,
+        DEFAULT_MAKE_VERSION_TIMEOUT_SECONDS,
+        MakeToolchain,
+        discover_make_toolchain,
+    )
+    from .materialization import (
+        ArtifactMaterializationError,
+        MaterializedArtifactRoot,
+        materialize_artifact_plan,
+    )
+    from .mix import (
+        MixToolchain,
+        discover_mix_toolchain,
+    )
+    from .mix_project import (
+        MIX_BUILD_EVIDENCE_SCHEMA_V1,
+        MIX_BUILD_EVIDENCE_SCHEMA_V2,
+        GuardedMixBuilder,
+        MixBuildArtifact,
+        MixProviderApplication,
+        MixProviderLibrary,
+        verify_mix_artifact,
+    )
+    from .otp_applications import (
+        OTP_APPLICATION_CLOSURE_SCHEMA,
+        OtpApplicationClosure,
+        OtpApplicationEvidence,
+        observe_otp_application_closure,
+        require_otp_application_closure_unchanged,
+    )
+    from .python import (
+        UNSANDBOXED_HOST_BUILD_PRIVILEGES,
+        UNSANDBOXED_HOST_BUILD_PROFILE,
+        BuildArtifact,
+        BuildError,
+        GuardedPythonBuilder,
+        PythonToolchain,
+        canonical_tree_digest,
+        discover_python_toolchain,
+        executable_file_digest,
+        require_unsandboxed_host_build_authorization,
+    )
+    from .rebar3 import (
+        REBAR3_TOOLCHAIN_SCHEMA,
+        Rebar3Toolchain,
+        discover_rebar3_toolchain,
+    )
+    from .rust import (
+        DEFAULT_RUST_BUILD_TIMEOUT_SECONDS,
+        DEFAULT_RUST_VERSION_TIMEOUT_SECONDS,
+        DEFAULT_RUSTC_STDERR_LIMIT_BYTES,
+        DEFAULT_RUSTC_STDOUT_LIMIT_BYTES,
+        GuardedRustBuilder,
+        RustBuildArtifact,
+        RustToolchain,
+        discover_rust_toolchain,
+    )
+    from .rust_javascript import (
+        GuardedRustJavaScriptBuilder,
+        RustJavaScriptBuildArtifact,
+        RustJavaScriptToolchain,
+        discover_rust_javascript_toolchain,
+    )
+    from .swift import (
+        DEFAULT_SWIFT_BUILD_TIMEOUT_SECONDS,
+        DEFAULT_SWIFTC_STDERR_LIMIT_BYTES,
+        DEFAULT_SWIFTC_STDOUT_LIMIT_BYTES,
+        GuardedSwiftBuilder,
+    )
+    from .zig import (
+        DEFAULT_ZIG_MINIMUM_VERSION,
+        DEFAULT_ZIG_STDERR_LIMIT_BYTES,
+        DEFAULT_ZIG_STDOUT_LIMIT_BYTES,
+        DEFAULT_ZIG_VERSION_TIMEOUT_SECONDS,
+        ZigToolchain,
+        discover_zig_toolchain,
+    )
+
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "ArtifactMaterializationError": (
+        ".materialization",
+        "ArtifactMaterializationError",
+    ),
+    "BAZEL_DEPENDENCY_EVIDENCE_OUTPUT": (".bazel", "BAZEL_DEPENDENCY_EVIDENCE_OUTPUT"),
+    "BZLMOD_RESOLVER_ID": (".bazel", "BZLMOD_RESOLVER_ID"),
+    "BazelConformanceBuildAdapter": (".bazel", "BazelConformanceBuildAdapter"),
+    "BazelToolchain": (".bazel", "BazelToolchain"),
+    "BoundedProcessResult": ("._process", "BoundedProcessResult"),
+    "BuildArtifact": (".python", "BuildArtifact"),
+    "BuildError": ("._errors", "BuildError"),
+    "CMakeToolchain": (".cmake", "CMakeToolchain"),
+    "CargoToolchain": (".cargo", "CargoToolchain"),
+    "CompositeBuildDelegate": (".composite", "CompositeBuildDelegate"),
+    "CompositeNativeBuildAdapter": (".composite", "CompositeNativeBuildAdapter"),
+    "CppToolchain": (".cpp", "CppToolchain"),
+    "DEFAULT_CARGO_MINIMUM_VERSION": (".cargo", "DEFAULT_CARGO_MINIMUM_VERSION"),
+    "DEFAULT_CARGO_STDERR_LIMIT_BYTES": (".cargo", "DEFAULT_CARGO_STDERR_LIMIT_BYTES"),
+    "DEFAULT_CARGO_STDOUT_LIMIT_BYTES": (".cargo", "DEFAULT_CARGO_STDOUT_LIMIT_BYTES"),
+    "DEFAULT_CARGO_VERSION_TIMEOUT_SECONDS": (
+        ".cargo",
+        "DEFAULT_CARGO_VERSION_TIMEOUT_SECONDS",
+    ),
+    "DEFAULT_CMAKE_MINIMUM_VERSION": (".cmake", "DEFAULT_CMAKE_MINIMUM_VERSION"),
+    "DEFAULT_CMAKE_STDERR_LIMIT_BYTES": (".cmake", "DEFAULT_CMAKE_STDERR_LIMIT_BYTES"),
+    "DEFAULT_CMAKE_STDOUT_LIMIT_BYTES": (".cmake", "DEFAULT_CMAKE_STDOUT_LIMIT_BYTES"),
+    "DEFAULT_CMAKE_VERSION_TIMEOUT_SECONDS": (
+        ".cmake",
+        "DEFAULT_CMAKE_VERSION_TIMEOUT_SECONDS",
+    ),
+    "DEFAULT_COMPILER_STDERR_LIMIT_BYTES": (
+        ".cpp",
+        "DEFAULT_COMPILER_STDERR_LIMIT_BYTES",
+    ),
+    "DEFAULT_COMPILER_STDOUT_LIMIT_BYTES": (
+        ".cpp",
+        "DEFAULT_COMPILER_STDOUT_LIMIT_BYTES",
+    ),
+    "DEFAULT_CPP_BUILD_TIMEOUT_SECONDS": (".cpp", "DEFAULT_CPP_BUILD_TIMEOUT_SECONDS"),
+    "DEFAULT_CPP_VERSION_TIMEOUT_SECONDS": (
+        ".cpp",
+        "DEFAULT_CPP_VERSION_TIMEOUT_SECONDS",
+    ),
+    "DEFAULT_GO_BUILD_TIMEOUT_SECONDS": (".go", "DEFAULT_GO_BUILD_TIMEOUT_SECONDS"),
+    "DEFAULT_GO_STDERR_LIMIT_BYTES": (".go", "DEFAULT_GO_STDERR_LIMIT_BYTES"),
+    "DEFAULT_GO_STDOUT_LIMIT_BYTES": (".go", "DEFAULT_GO_STDOUT_LIMIT_BYTES"),
+    "DEFAULT_GO_VERSION_TIMEOUT_SECONDS": (".go", "DEFAULT_GO_VERSION_TIMEOUT_SECONDS"),
+    "DEFAULT_JAVASCRIPT_BUILD_TIMEOUT_SECONDS": (
+        ".javascript",
+        "DEFAULT_JAVASCRIPT_BUILD_TIMEOUT_SECONDS",
+    ),
+    "DEFAULT_MAKE_MINIMUM_VERSION": (".make", "DEFAULT_MAKE_MINIMUM_VERSION"),
+    "DEFAULT_MAKE_STDERR_LIMIT_BYTES": (".make", "DEFAULT_MAKE_STDERR_LIMIT_BYTES"),
+    "DEFAULT_MAKE_STDOUT_LIMIT_BYTES": (".make", "DEFAULT_MAKE_STDOUT_LIMIT_BYTES"),
+    "DEFAULT_MAKE_VERSION_TIMEOUT_SECONDS": (
+        ".make",
+        "DEFAULT_MAKE_VERSION_TIMEOUT_SECONDS",
+    ),
+    "DEFAULT_NODE_MINIMUM_VERSION": (".javascript", "DEFAULT_NODE_MINIMUM_VERSION"),
+    "DEFAULT_NODE_STDERR_LIMIT_BYTES": (
+        ".javascript",
+        "DEFAULT_NODE_STDERR_LIMIT_BYTES",
+    ),
+    "DEFAULT_NODE_STDOUT_LIMIT_BYTES": (
+        ".javascript",
+        "DEFAULT_NODE_STDOUT_LIMIT_BYTES",
+    ),
+    "DEFAULT_NODE_VERSION_TIMEOUT_SECONDS": (
+        ".javascript",
+        "DEFAULT_NODE_VERSION_TIMEOUT_SECONDS",
+    ),
+    "DEFAULT_RUSTC_STDERR_LIMIT_BYTES": (".rust", "DEFAULT_RUSTC_STDERR_LIMIT_BYTES"),
+    "DEFAULT_RUSTC_STDOUT_LIMIT_BYTES": (".rust", "DEFAULT_RUSTC_STDOUT_LIMIT_BYTES"),
+    "DEFAULT_RUST_BUILD_TIMEOUT_SECONDS": (
+        ".rust",
+        "DEFAULT_RUST_BUILD_TIMEOUT_SECONDS",
+    ),
+    "DEFAULT_RUST_VERSION_TIMEOUT_SECONDS": (
+        ".rust",
+        "DEFAULT_RUST_VERSION_TIMEOUT_SECONDS",
+    ),
+    "DEFAULT_SWIFTC_STDERR_LIMIT_BYTES": (
+        ".swift",
+        "DEFAULT_SWIFTC_STDERR_LIMIT_BYTES",
+    ),
+    "DEFAULT_SWIFTC_STDOUT_LIMIT_BYTES": (
+        ".swift",
+        "DEFAULT_SWIFTC_STDOUT_LIMIT_BYTES",
+    ),
+    "DEFAULT_SWIFT_BUILD_TIMEOUT_SECONDS": (
+        ".swift",
+        "DEFAULT_SWIFT_BUILD_TIMEOUT_SECONDS",
+    ),
+    "DEFAULT_ZIG_MINIMUM_VERSION": (".zig", "DEFAULT_ZIG_MINIMUM_VERSION"),
+    "DEFAULT_ZIG_STDERR_LIMIT_BYTES": (".zig", "DEFAULT_ZIG_STDERR_LIMIT_BYTES"),
+    "DEFAULT_ZIG_STDOUT_LIMIT_BYTES": (".zig", "DEFAULT_ZIG_STDOUT_LIMIT_BYTES"),
+    "DEFAULT_ZIG_VERSION_TIMEOUT_SECONDS": (
+        ".zig",
+        "DEFAULT_ZIG_VERSION_TIMEOUT_SECONDS",
+    ),
+    "ElixirToolchain": (".elixir", "ElixirToolchain"),
+    "GoBuildArtifact": (".go", "GoBuildArtifact"),
+    "GoToolchain": (".go", "GoToolchain"),
+    "GuardedCppBuilder": (".cpp", "GuardedCppBuilder"),
+    "GuardedGoBuilder": (".go", "GuardedGoBuilder"),
+    "GuardedJavaScriptBuilder": (".javascript", "GuardedJavaScriptBuilder"),
+    "GuardedJavaScriptRoleBuilder": (".javascript", "GuardedJavaScriptRoleBuilder"),
+    "GuardedMixBuilder": (".mix_project", "GuardedMixBuilder"),
+    "GuardedPythonBuilder": (".python", "GuardedPythonBuilder"),
+    "GuardedRustBuilder": (".rust", "GuardedRustBuilder"),
+    "GuardedRustJavaScriptBuilder": (
+        ".rust_javascript",
+        "GuardedRustJavaScriptBuilder",
+    ),
+    "GuardedSwiftBuilder": (".swift", "GuardedSwiftBuilder"),
+    "HexToolchain": (".hex", "HexToolchain"),
+    "JAVASCRIPT_SOURCE_SUFFIXES": (".javascript", "JAVASCRIPT_SOURCE_SUFFIXES"),
+    "JavaScriptBuildArtifact": (".javascript", "JavaScriptBuildArtifact"),
+    "MIX_BUILD_EVIDENCE_SCHEMA_V1": (".mix_project", "MIX_BUILD_EVIDENCE_SCHEMA_V1"),
+    "MIX_BUILD_EVIDENCE_SCHEMA_V2": (".mix_project", "MIX_BUILD_EVIDENCE_SCHEMA_V2"),
+    "MakeToolchain": (".make", "MakeToolchain"),
+    "MaterializedArtifactRoot": (".materialization", "MaterializedArtifactRoot"),
+    "MixBuildArtifact": (".mix_project", "MixBuildArtifact"),
+    "MixProviderApplication": (".mix_project", "MixProviderApplication"),
+    "MixProviderLibrary": (".mix_project", "MixProviderLibrary"),
+    "MixToolchain": (".mix", "MixToolchain"),
+    "NativeBuildArtifact": (".cpp", "NativeBuildArtifact"),
+    "NodeToolchain": (".javascript", "NodeToolchain"),
+    "NpmToolchain": (".javascript", "NpmToolchain"),
+    "OTP_APPLICATION_CLOSURE_SCHEMA": (
+        ".otp_applications",
+        "OTP_APPLICATION_CLOSURE_SCHEMA",
+    ),
+    "OtpApplicationClosure": (".otp_applications", "OtpApplicationClosure"),
+    "OtpApplicationEvidence": (".otp_applications", "OtpApplicationEvidence"),
+    "PythonToolchain": (".python", "PythonToolchain"),
+    "REBAR3_TOOLCHAIN_SCHEMA": (".rebar3", "REBAR3_TOOLCHAIN_SCHEMA"),
+    "Rebar3Toolchain": (".rebar3", "Rebar3Toolchain"),
+    "RustBuildArtifact": (".rust", "RustBuildArtifact"),
+    "RustJavaScriptBuildArtifact": (".rust_javascript", "RustJavaScriptBuildArtifact"),
+    "RustJavaScriptToolchain": (".rust_javascript", "RustJavaScriptToolchain"),
+    "RustToolchain": (".rust", "RustToolchain"),
+    "UNSANDBOXED_HOST_BUILD_PRIVILEGES": (
+        ".python",
+        "UNSANDBOXED_HOST_BUILD_PRIVILEGES",
+    ),
+    "UNSANDBOXED_HOST_BUILD_PROFILE": (".python", "UNSANDBOXED_HOST_BUILD_PROFILE"),
+    "ZigToolchain": (".zig", "ZigToolchain"),
+    "bazel_resolver_identity": (".bazel", "bazel_resolver_identity"),
+    "canonical_tree_digest": (".python", "canonical_tree_digest"),
+    "controlled_node_environment": (".javascript", "controlled_node_environment"),
+    "discover_bazel_toolchain": (".bazel", "discover_bazel_toolchain"),
+    "discover_cargo_toolchain": (".cargo", "discover_cargo_toolchain"),
+    "discover_cmake_toolchain": (".cmake", "discover_cmake_toolchain"),
+    "discover_cpp_toolchain": (".cpp", "discover_cpp_toolchain"),
+    "discover_elixir_toolchain": (".elixir", "discover_elixir_toolchain"),
+    "discover_go_toolchain": (".go", "discover_go_toolchain"),
+    "discover_hex_toolchain": (".hex", "discover_hex_toolchain"),
+    "discover_make_toolchain": (".make", "discover_make_toolchain"),
+    "discover_mix_toolchain": (".mix", "discover_mix_toolchain"),
+    "discover_node_toolchain": (".javascript", "discover_node_toolchain"),
+    "discover_npm_toolchain": (".javascript", "discover_npm_toolchain"),
+    "discover_python_toolchain": (".python", "discover_python_toolchain"),
+    "discover_rebar3_toolchain": (".rebar3", "discover_rebar3_toolchain"),
+    "discover_rust_javascript_toolchain": (
+        ".rust_javascript",
+        "discover_rust_javascript_toolchain",
+    ),
+    "discover_rust_toolchain": (".rust", "discover_rust_toolchain"),
+    "discover_zig_toolchain": (".zig", "discover_zig_toolchain"),
+    "executable_file_digest": (".python", "executable_file_digest"),
+    "materialize_artifact_plan": (".materialization", "materialize_artifact_plan"),
+    "observe_otp_application_closure": (
+        ".otp_applications",
+        "observe_otp_application_closure",
+    ),
+    "require_otp_application_closure_unchanged": (
+        ".otp_applications",
+        "require_otp_application_closure_unchanged",
+    ),
+    "require_unsandboxed_host_build_authorization": (
+        ".python",
+        "require_unsandboxed_host_build_authorization",
+    ),
+    "run_bounded_process": ("._process", "run_bounded_process"),
+    "validate_composite_build_invocation": (
+        ".composite",
+        "validate_composite_build_invocation",
+    ),
+    "verify_mix_artifact": (".mix_project", "verify_mix_artifact"),
+}
 
 __all__ = [
     "BuildArtifact",
@@ -266,3 +474,18 @@ __all__ = [
     "validate_composite_build_invocation",
     "verify_mix_artifact",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr_name = target
+    module = importlib.import_module(module_name, __name__)
+    value = getattr(module, attr_name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

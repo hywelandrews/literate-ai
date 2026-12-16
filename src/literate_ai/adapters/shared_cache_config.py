@@ -21,6 +21,7 @@ from literate_ai._filesystem import (
     path_is_link_or_reparse,
     require_safe_directory,
 )
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.compiler_cache_dependencies import CompilerCacheDependencies
 from literate_ai.adapters.dependencies import DependencyObservationError
 from literate_ai.adapters.read_only_cache import copy_read_only_cache
@@ -154,8 +155,9 @@ class BoundSharedCache:
         if not self.configured(SharedCacheNamespace.COMPILER):
             return self
         from literate_ai.adapters.builders import run_bounded_process
-        from literate_ai.adapters.lifecycle.standard_local import (
-            LocalComponentToolBinding,
+
+        LocalComponentToolBinding = load_symbol(
+            "literate_ai.adapters.lifecycle.standard_local", "LocalComponentToolBinding"
         )
 
         selected = self.environment.get("LITAI_SCCACHE") or shutil.which(

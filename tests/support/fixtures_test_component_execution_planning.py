@@ -7,15 +7,23 @@ from dataclasses import replace
 from literate_ai.contracts.blobs import BlobRef
 from literate_ai.contracts.capabilities import CapabilityRequirement, DependencyKind
 from literate_ai.contracts.component_locking import (
+    AuthoredProvidedCapability,
     ComponentAssetSelector,
     ComponentLock,
+    ComponentLockNode,
     RequirementConstraintSatisfaction,
     ResolvedComponentAsset,
 )
 from literate_ai.contracts.executable_components import (
+    ComponentInterfaceBinding,
     ExecutableComponentEdge,
 )
 from literate_ai.contracts.identity import ContentIdentity
+from literate_ai.contracts.provider_resolution import (
+    ProviderOverrideDeclaration,
+    ProviderResolutionDeclaration,
+    resolve_provider,
+)
 from tests.support.fixtures_test_component_lock_contracts import (
     component_authoring,
     identity,
@@ -41,6 +49,8 @@ def _diamond_lock(
     *,
     money_spec: str = "money-specification",
     money_interface: str = "money-interface",
+    unused_money_interface: str | None = None,
+    money_provider: ProviderResolutionDeclaration | None = None,
     invoice_spec: str = "invoice-specification",
     include_invoice_money_packaging_edge: bool = False,
     dependency_kind: DependencyKind = DependencyKind.GENERATION,
@@ -49,6 +59,23 @@ def _diamond_lock(
     money_authoring = component_authoring(
         "money", interface=("money-api", "unused-selector-label")
     )
+    unused_selector = None
+    if unused_money_interface is not None:
+        unused_selector = replace(
+            money_authoring.provides[0].interface,
+            uri="interfaces/unused-api.json",
+        )
+        money_authoring = replace(
+            money_authoring,
+            provides=(
+                *money_authoring.provides,
+                AuthoredProvidedCapability("unused-api", "1.0.0", unused_selector),
+            ),
+        )
+    if money_provider is not None:
+        money_authoring = replace(
+            money_authoring, provider_resolutions=(money_provider,)
+        )
     pricing_authoring = component_authoring(
         "pricing",
         interface=("pricing-api", "unused-selector-label"),
@@ -139,6 +166,28 @@ def _diamond_lock(
         interface=("reporting-api", "reporting-interface"),
         authoring=reporting_authoring,
     )
+    money_node = node(money_revision, selected_flavor="python", capability="money-api")
+    if unused_money_interface is not None:
+        unused_interface = replace(
+            money_revision.public_interfaces[0],
+            uri=unused_selector.uri,
+            identity=identity(unused_money_interface),
+        )
+        money_revision = replace(
+            money_revision,
+            public_interfaces=(*money_revision.public_interfaces, unused_interface),
+        )
+        current = money_revision.identity
+        money_node = ComponentLockNode(
+            money_revision,
+            replace(money_node.target_flavor_selection, component_revision=current),
+            (
+                replace(money_node.interface_bindings[0], component_revision=current),
+                ComponentInterfaceBinding(
+                    current, "unused-api", unused_interface.identity
+                ),
+            ),
+        )
     nodes = {
         "invoice": node(invoice_revision, selected_flavor="rust"),
         "pricing": node(
@@ -149,7 +198,7 @@ def _diamond_lock(
             selected_flavor="javascript",
             capability="reporting-api",
         ),
-        "money": node(money_revision, selected_flavor="python", capability="money-api"),
+        "money": money_node,
     }
     relationships = (
         ("invoice", "pricing", "pricing", "pricing-api"),
@@ -233,6 +282,21 @@ def _diamond_lock(
                     item.provider_revision.uri,
                     item.requirement_id,
                     item.kind.value,
+                ),
+            )
+        ),
+        provider_resolutions=(
+            ()
+            if money_provider is None
+            else (
+                resolve_provider(
+                    money_provider.request(
+                        ProviderOverrideDeclaration(
+                            money_provider.resolution_id, "provider-a"
+                        ),
+                        override_provenance_identity=identity("flavor-python"),
+                    ),
+                    money_provider.capability_sets,
                 ),
             )
         ),

@@ -9,7 +9,7 @@ them, and locks and receipts record exactly what was selected and checked.
 [Current features and release posture](docs/user/current-features.md) ·
 [Visual labs](labs/README.md).
 
-The latest published release is **1.5.0**.
+The latest published release is **1.5.1**.
 
 The `main` branch develops **1.6.0**; its unfinished features and qualification
 are tracked in the [active work queue](docs/roadmap/active-work.md). Use the
@@ -19,16 +19,16 @@ to inspect upcoming work.
 <!-- litai-latest-release:begin -->
 ## Latest release
 
-[v1.5.0](https://github.com/jordanhubbard/literate-ai/releases/tag/v1.5.0) (`v1.5.0`)
+[v1.5.1](https://github.com/jordanhubbard/literate-ai/releases/tag/v1.5.1) (`v1.5.1`)
 
 | Asset | Bytes | SHA-256 |
 | --- | ---: | --- |
-| [literate\_ai-1.5.0-claude-plugin.zip](https://github.com/jordanhubbard/literate-ai/releases/download/v1.5.0/literate_ai-1.5.0-claude-plugin.zip) | 6811037 | `sha256:c580874f0ed92e5155de5e82ff6efa8362d7ff746eed1b7a8213c54a409a4c40` |
-| [literate\_ai-1.5.0-codex-plugin.zip](https://github.com/jordanhubbard/literate-ai/releases/download/v1.5.0/literate_ai-1.5.0-codex-plugin.zip) | 6811449 | `sha256:4a04d0cbae7341482e78bd8dc1626b583847ab927de6b3418fcb823ea080c23a` |
-| [literate\_ai-1.5.0-py3-none-any.whl](https://github.com/jordanhubbard/literate-ai/releases/download/v1.5.0/literate_ai-1.5.0-py3-none-any.whl) | 5984758 | `sha256:fbd973244dbcbabc005982ec9b87ca9c156e38aa8d0f0b9f5e0c673e7b52f378` |
+| [literate\_ai-1.5.1-claude-plugin.zip](https://github.com/jordanhubbard/literate-ai/releases/download/v1.5.1/literate_ai-1.5.1-claude-plugin.zip) | 6856817 | `sha256:8d1a187c70999b2cb8047c5d49857bbd5a0e62d9f9501d4834d86185b953352b` |
+| [literate\_ai-1.5.1-codex-plugin.zip](https://github.com/jordanhubbard/literate-ai/releases/download/v1.5.1/literate_ai-1.5.1-codex-plugin.zip) | 6857229 | `sha256:89d5c062e2445fbc11a2c7a19725c887ab54d1cf4df28b2af4549815096761a1` |
+| [literate\_ai-1.5.1-py3-none-any.whl](https://github.com/jordanhubbard/literate-ai/releases/download/v1.5.1/literate_ai-1.5.1-py3-none-any.whl) | 5996943 | `sha256:2e3012adf4ede45d1536fec243a1ac24101bec94019fef347278caddb57563e1` |
 <!-- litai-latest-release:end -->
 
-For v1.5.0, Linux, macOS, and Windows all passed the complete Tier 3 native
+For v1.5.1, Linux, macOS, and Windows all passed the complete Tier 3 native
 release gate (28/28 jobs green), and all three release artifacts (wheel, Claude
 plugin bundle, and Codex plugin bundle) passed fresh-download and smoke
 verification. For historical v1.3.1 records, see its
@@ -56,10 +56,10 @@ durable talent.
 
 ## 1.3.1 onboarding film and conference archive
 
-The following film, slides and conference materials were produced for 1.3.1.
-They remain available as that release's history while refreshed 1.5.x collateral
-and lab updates are prepared. Use the [getting-started guide](docs/user/getting-started.md)
-for v1.5.0 and development commands.
+The following film was produced for 1.3.1 and remains available as that
+release's history alongside the refreshed 1.5.x labs, courses, overview, and
+conference kit. Use the [getting-started guide](docs/user/getting-started.md)
+for v1.5.1 and development commands.
 
 **[Eight Hours to Make Coffee — watch the 12:04 animated onboarding film](https://github.com/jordanhubbard/literate-ai/releases/download/v1.3.1/eight-hours-to-make-coffee.mp4)**
 
@@ -98,12 +98,14 @@ without flattening every implementation detail into one model context.
 is the maintainer setup for this checkout.
 
 For the version-aware product surface, read [current features and release posture](docs/user/current-features.md).
-For a playful, visual path through specifications and Component DAGs, open the
-[Literate AI labs](labs/README.md); every generated lab runs as one offline HTML file.
+For a playful, visual path through specifications, Component DAGs, and every 1.5.0/1.5.1
+feature, open the 14 [Literate AI labs](labs/README.md); every generated lab uses ADR 0071
+`litai/` containment and runs as one offline HTML file.
 
-A stakeholder-facing overview is also maintained separately. The 1.4.0 edition
-(which predates the 1.5.0 additions) was published in place and export-back
-verified against its checked-in presentation and narrative at these stable links:
+A stakeholder-facing overview is also maintained separately. The **1.5.1 edition**
+(covering `v1.5.0` and the `1.5.1` refresh train) was published in place and
+export-back verified against its checked-in presentation and narrative at these
+stable links:
 [slides](https://docs.google.com/presentation/d/1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE/edit?usp=drivesdk)
 and
 [narrative](https://docs.google.com/document/d/1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA/edit?usp=drivesdk).
@@ -111,9 +113,7 @@ The authoring package is
 [`docs/presentations/literate-ai-manager-overview/`](docs/presentations/literate-ai-manager-overview/).
 The [1.3.1 release briefing](docs/presentations/literate-ai-1.3.1-release-briefing/README.md)
 and [conference evolution deck](docs/presentations/literate-ai-evolution-conference/README.md)
-are historical presentations. A refreshed 1.5.x edition of the manager overview
-and conference collateral is tracked for 1.5.1 and will be linked once its source
-and rendered artifacts pass collateral review.
+remain historical presentations from the 1.3.1 conference archive.
 
 ## Adopt, then rebuild
 

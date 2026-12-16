@@ -2,12 +2,12 @@
   "level": "00",
   "title": "The Grumpy Counter",
   "subtitle": "A modular arithmetic creature with strong opinions about composite numbers.",
-  "learning": "Read a complete Component specification and inspect its actual JavaScript, Make and host Flavors, lock and pinned skills.",
+  "learning": "Read a complete Component specification under ADR 0071 litai/ containment, inspect its actual JavaScript, Make and host Flavors, lock, pinned skills, litai status posture, and CycloneDX SBOM / authority-graph bindings.",
   "stage": "Arithmetic having a mood",
   "media": [
     "html",
     "math"
   ],
   "diagram_kind": "resolved-authority-graph",
-  "graph_source": "project/components/frontend-application/grumpy-counter/component.lock.json"
+  "graph_source": "project/litai/components/frontend-application/grumpy-counter/component.lock.json"
 }

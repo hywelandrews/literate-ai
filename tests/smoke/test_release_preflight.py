@@ -20,6 +20,7 @@ class ReleasePreflightTests(unittest.TestCase):
             "repository-layout-check",
             "python-check",
             "lint",
+            "openspec-dependencies",
             "openspec-check",
             "documentation-check",
             "driver-review",
@@ -104,7 +105,12 @@ class ReleasePreflightTests(unittest.TestCase):
     def test_stale_authority_refuses_before_validate_expensive_gates(self):
         expensive = {"python-check", "installed-e2e"}
         for jobs in (1, 4):
-            for failing in ("driver-review", "runner-review", "openspec-check"):
+            for failing in (
+                "driver-review",
+                "runner-review",
+                "openspec-dependencies",
+                "openspec-check",
+            ):
                 with self.subTest(jobs=jobs, failing=failing):
                     result, observed, _, _, _, _ = self._validate(
                         failing=failing, jobs=jobs
@@ -117,6 +123,7 @@ class ReleasePreflightTests(unittest.TestCase):
         preflight = {
             "repository-layout-check",
             "lint",
+            "openspec-dependencies",
             "openspec-check",
             "documentation-check",
             "driver-review",
@@ -145,6 +152,7 @@ class ReleasePreflightTests(unittest.TestCase):
         preflight = (
             "repository-layout-check",
             "lint",
+            "openspec-dependencies",
             "openspec-check",
             "documentation-check",
             "driver-review",
@@ -152,6 +160,7 @@ class ReleasePreflightTests(unittest.TestCase):
         )
         expensive = ("python-check", "installed-e2e")
         for target, failing in (
+            ("validate", "openspec-dependencies"),
             ("validate", "openspec-check"),
             ("validate", "driver-review"),
             ("validate", "none"),
@@ -221,7 +230,10 @@ class ReleasePreflightTests(unittest.TestCase):
                 )
                 if failing != "none":
                     self.assertNotEqual(result.returncode, 0, result.stdout)
-                    self.assertTrue((events / f"{failing}.started").is_file())
+                    self.assertTrue(
+                        (events / f"{failing}.started").is_file(),
+                        result.stdout + result.stderr,
+                    )
                     self.assertFalse(
                         any((events / f"{gate}.started").exists() for gate in expensive)
                     )
@@ -344,3 +356,66 @@ class ReleasePreflightTests(unittest.TestCase):
                 "test-receipt-current",
             ):
                 self.assertIn(gate, arguments)
+
+    def test_documentation_check_scoping_defaults_and_release_all_override(self):
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary).resolve()
+            override = directory / "capture.mk"
+            override.write_text(
+                "repository-layout-check lint openspec-dependencies openspec-check "
+                "driver-review runner-review:\n"
+                "\t@true\n"
+                "STEP := echo STEP\n"
+                "NPM := echo NPM\n"
+                "RUN_PYTHON_COMMAND := echo PY\n",
+                encoding="utf-8",
+            )
+            make = shutil.which("make")
+            base_env = os.environ.copy()
+            for name in (
+                "MAKEFLAGS",
+                "MFLAGS",
+                "MAKEOVERRIDES",
+                "MERMAID_SCOPE",
+                "LITAI_DOCS_CHECK_ALL",
+            ):
+                base_env.pop(name, None)
+
+            def run_make(*extra_args: str) -> str:
+                result = subprocess.run(
+                    [
+                        make,
+                        "-f",
+                        str(root / "Makefile"),
+                        "-f",
+                        str(override),
+                        f'PYTHON="{sys.executable}"',
+                        f"OBJ_DIR={directory}",
+                        "RUNTIME_PREREQUISITE=",
+                        "DOCUMENTATION_TOOL_STAMP=",
+                        *extra_args,
+                    ],
+                    cwd=root,
+                    env=base_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                return result.stdout
+
+            standalone = run_make("documentation-check")
+            self.assertIn("--cache-dir", standalone)
+            self.assertNotIn("--exclude-prefix-if-unchanged", standalone)
+
+            preflight = run_make("validate-preflight")
+            self.assertIn("--cache-dir", preflight)
+            self.assertIn("--exclude-prefix-if-unchanged labs/", preflight)
+
+            preflight_all = run_make("validate-preflight", "MERMAID_SCOPE=all")
+            self.assertIn("--all", preflight_all)
+            self.assertNotIn("--exclude-prefix-if-unchanged", preflight_all)
+
+            changed = run_make("documentation-check", "MERMAID_SCOPE=changed")
+            self.assertIn("--changed", changed)

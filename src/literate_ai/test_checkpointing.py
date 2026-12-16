@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import inspect
 import json
@@ -14,7 +15,8 @@ import tempfile
 import time
 import unittest
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -810,16 +812,32 @@ def unittest_selection(
     *,
     start_directory: str = "tests",
     pattern: str = "test*.py",
+    shard: str | None = None,
+    durations_path: Path | None = None,
 ) -> dict[str, object]:
     """Discover exactly what the runner would run, before running anything."""
 
+    from literate_ai.parallel_unittests import load_module_durations
+
     root = root.resolve()
-    start = Path(start_directory)
-    suite = unittest.defaultTestLoader.discover(
-        str(start if start.is_absolute() else root / start),
-        pattern=pattern,
-        top_level_dir=str(root),
-    )
+    if shard is None:
+        start = Path(start_directory)
+        suite = unittest.defaultTestLoader.discover(
+            str(start if start.is_absolute() else root / start),
+            pattern=pattern,
+            top_level_dir=str(root),
+        )
+    else:
+        modules = select_unittest_modules(
+            root,
+            start_directory=start_directory,
+            pattern=pattern,
+            shard=shard,
+            durations=(
+                load_module_durations(durations_path) if durations_path else None
+            ),
+        )
+        suite = _load_modules_suite(root, modules)
     tests, test_keys = _suite_selection(suite)
     framework = _try_framework_pins(root)
     authority = (
@@ -1094,6 +1112,9 @@ def run_unittest_suite(
     now: datetime | None = None,
     workers: str | int = 1,
     worker_timeout: float = 3600,
+    module_durations: Mapping[str, float] | None = None,
+    fresh: bool = False,
+    fresh_test_results: list[bool] | None = None,
 ) -> int:
     from literate_ai.parallel_unittests import ParallelSuite, available_workers
 
@@ -1130,8 +1151,9 @@ def run_unittest_suite(
     if not source_complete:
         receipts = MemoryTestedTagStore()
     service = PinDispatchService(markers=markers, receipts=receipts)
+    fresh = fresh or release_evidence
     scheduled = service.evaluate((bound,))[0]
-    if scheduled.action is DispatchAction.SKIP and not release_evidence:
+    if scheduled.action is DispatchAction.SKIP and not fresh:
         print(
             f"checkpoint: skip {len(test_keys)} Python test(s) (pin tested at "
             f"{bound.identity.uri})",
@@ -1139,16 +1161,14 @@ def run_unittest_suite(
         )
         return 0
     passed = (
-        []
-        if release_evidence
-        else [key for key in test_keys if key in scheduled.completed_steps]
+        [] if fresh else [key for key in test_keys if key in scheduled.completed_steps]
     )
     passed_set = set(passed)
     annotations = {
         key: annotation
         for key in test_keys
         if source_complete
-        and not release_evidence
+        and not fresh
         and (
             annotation := markers.matching_annotation(
                 bound.identity, key, context_identity, now=now
@@ -1312,6 +1332,7 @@ def run_unittest_suite(
             outcome=worker_outcome,
             invalidate=invalidate,
             timeout=worker_timeout,
+            module_durations=module_durations,
         )
 
     result = unittest.TextTestRunner(
@@ -1333,6 +1354,15 @@ def run_unittest_suite(
     report = make_report()
     _write_known_failure_report(report_path, report)
     markers.record_report(report)
+    if fresh_test_results is not None:
+        # Populate before returning on fail-fast. Outcomes for resumed tests
+        # come from repair markers, not this execution, and cannot seed pins.
+        fresh_test_results.extend(
+            key not in passed_set
+            and key in outcomes
+            and outcomes[key].status is TestOutcomeStatus.PASSED
+            for key in test_keys
+        )
     if not result.wasSuccessful():
         return 1
     if annotations:
@@ -1353,6 +1383,193 @@ def run_unittest_suite(
     return 0
 
 
+def _read_module_list(path: Path) -> tuple[str, ...]:
+    """Read dotted module names from a newline-delimited text file or JSON list."""
+    text = Path(path).read_text(encoding="utf-8")
+    stripped = text.strip()
+    if not stripped:
+        return ()
+    raw_items: list[object]
+    if stripped.startswith("["):
+        parsed = json.loads(stripped)
+        if not isinstance(parsed, list):
+            raise ValueError(f"module list file {path} JSON root must be a list")
+        raw_items = parsed
+    else:
+        raw_items = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+    seen: set[str] = set()
+    modules: list[str] = []
+    for item in raw_items:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"invalid module name in {path}: {item!r}")
+        name = item.strip()
+        if name not in seen:
+            seen.add(name)
+            modules.append(name)
+    return tuple(modules)
+
+
+def _discover_module_names(
+    root: Path, start_directory: str, pattern: str
+) -> tuple[str, ...]:
+    """Discover dotted module names matching ``unittest.TestLoader.discover``."""
+    resolved_root = root.resolve()
+    start = Path(start_directory)
+    start_path = (
+        start.resolve() if start.is_absolute() else (resolved_root / start).resolve()
+    )
+    if not start_path.is_dir():
+        return ()
+    found: list[str] = []
+
+    def walk(directory: Path) -> None:
+        for entry in sorted(directory.iterdir()):
+            if (
+                entry.is_file()
+                and entry.suffix == ".py"
+                and fnmatch.fnmatchcase(entry.name, pattern)
+            ):
+                relative = entry.relative_to(resolved_root).with_suffix("")
+                found.append(".".join(relative.parts))
+            elif (
+                entry.is_dir()
+                and not entry.name.startswith((".", "__"))
+                and (entry / "__init__.py").is_file()
+            ):
+                walk(entry)
+
+    walk(start_path)
+    return tuple(sorted(found))
+
+
+def _module_is_excluded(
+    module: str,
+    *,
+    exclude_modules: frozenset[str],
+    exclude_patterns: Sequence[str],
+    exclude_prefixes: Sequence[str],
+) -> bool:
+    basename = module.rsplit(".", 1)[-1]
+    if module in exclude_modules or basename in exclude_modules:
+        return True
+    if any(
+        fnmatch.fnmatchcase(module, pat) or fnmatch.fnmatchcase(basename, pat)
+        for pat in exclude_patterns
+    ):
+        return True
+    return any(
+        module.startswith(prefix) or basename.startswith(prefix)
+        for prefix in exclude_prefixes
+    )
+
+
+def select_unittest_modules(
+    root: Path,
+    *,
+    start_directory: str = "tests",
+    pattern: str = "test*.py",
+    modules_file: Path | None = None,
+    exclude_modules_file: Path | None = None,
+    exclude_patterns: Sequence[str] = (),
+    exclude_prefixes: Sequence[str] = (),
+    shard: str | None = None,
+    durations: Mapping[str, float] | None = None,
+) -> tuple[str, ...]:
+    """Resolve the ordered list of dotted unittest module names to execute."""
+    from literate_ai.parallel_unittests import (
+        parse_shard_spec,
+        partition_modules_lpt,
+    )
+
+    if modules_file is not None:
+        candidates = _read_module_list(modules_file)
+    else:
+        candidates = _discover_module_names(root, start_directory, pattern)
+
+    excluded = (
+        frozenset(_read_module_list(exclude_modules_file))
+        if exclude_modules_file is not None
+        else frozenset()
+    )
+    if excluded or exclude_patterns or exclude_prefixes:
+        candidates = tuple(
+            module
+            for module in candidates
+            if not _module_is_excluded(
+                module,
+                exclude_modules=excluded,
+                exclude_patterns=exclude_patterns,
+                exclude_prefixes=exclude_prefixes,
+            )
+        )
+
+    if not candidates:
+        raise ValueError("unittest selection matched no test modules before sharding")
+    if shard is not None:
+        index, total = parse_shard_spec(shard)
+        partitions = partition_modules_lpt(candidates, total, durations=durations)
+        return partitions[index - 1]
+    return candidates
+
+
+@contextmanager
+def _unittest_import_path(root: Path) -> Iterator[None]:
+    resolved = str(root.resolve())
+    inserted = resolved not in sys.path
+    if inserted:
+        sys.path.insert(0, resolved)
+    try:
+        yield
+    finally:
+        if inserted and resolved in sys.path:
+            sys.path.remove(resolved)
+
+
+def _check_selected_test_origins(root: Path, module: str) -> None:
+    # loadTestsFromName can otherwise silently reuse a cached module from a
+    # different checkout (unittest.discover would reject the wrong origin).
+    parts = module.split(".")
+    for count in range(1, len(parts) + 1):
+        name = ".".join(parts[:count])
+        loaded = sys.modules.get(name)
+        if loaded is None:
+            continue
+        expected = root.joinpath(*parts[:count])
+        if getattr(loaded, "__path__", None) is not None:
+            paths = {Path(path).resolve() for path in loaded.__path__}
+            matches = paths == {expected.resolve()}
+        else:
+            file = getattr(loaded, "__file__", None)
+            matches = (
+                file is not None
+                and Path(file).resolve() == expected.with_suffix(".py").resolve()
+            )
+        if not matches:
+            raise ImportError(
+                f"selected test module {name!r} is not imported from {root}"
+            )
+
+
+def _load_modules_suite(
+    root: Path, modules: Sequence[str], *, test_origins: list[str] | None = None
+) -> unittest.TestSuite:
+    with _unittest_import_path(root):
+        loader = unittest.TestLoader()
+        suite = unittest.TestSuite()
+        for module in modules:
+            _check_selected_test_origins(root, module)
+            module_suite = loader.loadTestsFromName(module)
+            if test_origins is not None:
+                test_origins.extend([module] * module_suite.countTestCases())
+            suite.addTests(module_suite)
+            _check_selected_test_origins(root, module)
+        return suite
+
+
 def discover_and_run_unittests(
     *,
     state_path: Path,
@@ -1368,27 +1585,177 @@ def discover_and_run_unittests(
     report_path: Path | None = None,
     workers: str | int = 1,
     worker_timeout: float = 3600,
+    modules_file: Path | None = None,
+    exclude_modules_file: Path | None = None,
+    exclude_patterns: Sequence[str] = (),
+    exclude_prefixes: Sequence[str] = (),
+    shard: str | None = None,
+    durations_path: Path | None = None,
+    pin_cache_path: Path | None = None,
+    no_pin_cache: bool = False,
+    pin_cache_write_only: bool = False,
 ) -> int:
+    from literate_ai.parallel_unittests import load_module_durations
+
     root = top_level_directory or Path.cwd()
-    suite = unittest.defaultTestLoader.discover(
-        start_directory,
-        pattern=pattern,
-        top_level_dir=root,
+    module_durations = (
+        load_module_durations(durations_path) if durations_path is not None else None
     )
-    return run_unittest_suite(
-        suite,
-        state_path=state_path,
-        stream=stream,
-        verbosity=verbosity,
-        pin=pin,
-        dispatch=dispatch,
-        project_root=root,
-        context_identity=context_identity,
-        release_evidence=release_evidence,
-        report_path=report_path,
-        workers=workers,
-        worker_timeout=worker_timeout,
+    # Release qualification neither consumes nor updates the feedback cache,
+    # including when a developer's shell has a cache path configured.
+    disable_cache = (
+        no_pin_cache
+        or release_evidence
+        or os.environ.get("LITAI_TEST_NO_CACHE") == "1"
+        or os.environ.get("LITAI_RELEASE_GATE") == "1"
     )
+    resolved_pin_cache: Path | None = None
+    if not disable_cache:
+        if pin_cache_path is not None:
+            resolved_pin_cache = Path(pin_cache_path)
+        elif os.environ.get("LITAI_TEST_PIN_CACHE"):
+            resolved_pin_cache = Path(os.environ["LITAI_TEST_PIN_CACHE"])
+
+    allow_pin_skip = resolved_pin_cache is not None and not pin_cache_write_only
+
+    use_filtered_selection = any(
+        (
+            modules_file is not None,
+            exclude_modules_file is not None,
+            bool(exclude_patterns),
+            bool(exclude_prefixes),
+            shard is not None,
+            resolved_pin_cache is not None,
+        )
+    )
+    executed_modules: tuple[str, ...] = ()
+    computed_pins: dict[str, str] = {}
+    test_origins: list[str] = []
+    fresh_test_results: list[bool] = []
+    with _unittest_import_path(root):
+        if use_filtered_selection:
+            selected_modules = select_unittest_modules(
+                root,
+                start_directory=start_directory,
+                pattern=pattern,
+                modules_file=modules_file,
+                exclude_modules_file=exclude_modules_file,
+                exclude_patterns=exclude_patterns,
+                exclude_prefixes=exclude_prefixes,
+                shard=shard,
+                durations=module_durations,
+            )
+            if not selected_modules and shard is not None:
+                print(
+                    f"checkpoint: shard {shard} has 0 assigned test module(s); "
+                    "skipping",
+                    file=stream,
+                )
+                return 0
+            if resolved_pin_cache is not None and selected_modules:
+                from literate_ai.test_impact import (
+                    DependencyChainImpactAnalyzer,
+                    TestPinCache,
+                )
+
+                analyzer = DependencyChainImpactAnalyzer(root)
+                pins = analyzer.compute_pins_for_modules(selected_modules)
+                computed_pins = {mod: item.pin_digest for mod, item in pins.items()}
+                if allow_pin_skip:
+                    cache = TestPinCache.load(resolved_pin_cache)
+                    if cache.corrupt:
+                        print(
+                            "checkpoint: pin cache is corrupt; failing closed and "
+                            f"running all {len(selected_modules)} module(s)",
+                            file=stream,
+                        )
+                        modules_to_run = selected_modules
+                    else:
+                        hits = [
+                            mod
+                            for mod in selected_modules
+                            if cache.is_hit(mod, computed_pins[mod])
+                        ]
+                        modules_to_run = tuple(
+                            mod
+                            for mod in selected_modules
+                            if not cache.is_hit(mod, computed_pins[mod])
+                        )
+                        print(
+                            f"checkpoint: pin cache hit {len(hits)}/"
+                            f"{len(selected_modules)} module(s); "
+                            f"running {len(modules_to_run)} module(s)",
+                            file=stream,
+                        )
+                    if not modules_to_run:
+                        return 0
+                    selected_modules = modules_to_run
+            executed_modules = selected_modules
+            suite = _load_modules_suite(
+                root,
+                selected_modules,
+                test_origins=test_origins if resolved_pin_cache is not None else None,
+            )
+        else:
+            suite = unittest.defaultTestLoader.discover(
+                start_directory,
+                pattern=pattern,
+                top_level_dir=root,
+            )
+        started = time.monotonic()
+        returncode = run_unittest_suite(
+            suite,
+            state_path=state_path,
+            stream=stream,
+            verbosity=verbosity,
+            pin=pin,
+            dispatch=dispatch,
+            project_root=root,
+            context_identity=context_identity,
+            release_evidence=release_evidence,
+            report_path=report_path,
+            workers=workers,
+            worker_timeout=worker_timeout,
+            module_durations=module_durations,
+            fresh=resolved_pin_cache is not None and pin_cache_write_only,
+            fresh_test_results=(
+                fresh_test_results if resolved_pin_cache is not None else None
+            ),
+        )
+    if (
+        resolved_pin_cache is not None
+        and executed_modules
+        and (fresh_test_results or returncode != 0)
+    ):
+        from literate_ai.test_impact import TestPinCache
+
+        # The suite can exit successfully with skips or empty module suites.
+        # Only cache modules with at least one case and all fresh case passes.
+        passed_modules: dict[str, bool] = {}
+        for mod, passed in zip(test_origins, fresh_test_results, strict=True):
+            passed_modules[mod] = passed_modules.get(mod, True) and passed
+        cache = TestPinCache.load(resolved_pin_cache)
+        for mod in executed_modules:
+            if not passed_modules.get(mod):
+                cache.entries.pop(mod, None)
+        per_module_avg = (time.monotonic() - started) / len(executed_modules)
+        cache.record_passes(
+            {
+                mod: computed_pins[mod]
+                for mod, passed in passed_modules.items()
+                if passed
+            },
+            durations={mod: per_module_avg for mod in executed_modules},
+        )
+        cache.save()
+        if returncode != 0:
+            print(
+                f"checkpoint: saved {sum(passed_modules.values())}/"
+                f"{len(executed_modules)} verified passing module pin(s) "
+                "to pin cache after partial failure",
+                file=stream,
+            )
+    return returncode
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -1398,6 +1765,42 @@ def _parser() -> argparse.ArgumentParser:
     python.add_argument("--state", type=Path, required=True)
     python.add_argument("--start-directory", default="tests")
     python.add_argument("--pattern", default="test*.py")
+    python.add_argument(
+        "--modules-file",
+        type=Path,
+        help="run only the explicit dotted module names listed in this file",
+    )
+    python.add_argument(
+        "--exclude-modules-file",
+        type=Path,
+        help="exclude dotted module names listed in this file",
+    )
+    python.add_argument(
+        "--exclude-pattern",
+        action="append",
+        default=[],
+        help=(
+            "fnmatch glob pattern of module names or basenames to exclude (repeatable)"
+        ),
+    )
+    python.add_argument(
+        "--exclude-prefix",
+        action="append",
+        default=[],
+        help="module name or basename prefix to exclude (repeatable)",
+    )
+    python.add_argument(
+        "--shard",
+        help="1-indexed LPT duration-balanced shard slice '<index>/<total>' (e.g. 1/4)",
+    )
+    python.add_argument(
+        "--durations-path",
+        type=Path,
+        help=(
+            "prior module-timing.ndjson or JSON duration map for LPT sharding and "
+            "longest-first scheduling"
+        ),
+    )
     python.add_argument("--verbosity", type=int, default=1)
     python.add_argument(
         "--workers", default=os.environ.get("PYTHON_TEST_WORKERS", "auto")
@@ -1409,6 +1812,28 @@ def _parser() -> argparse.ArgumentParser:
         "--release-evidence",
         action="store_true",
         help="run from test one and do not reuse known-failure annotations",
+    )
+    python.add_argument(
+        "--pin-cache-path",
+        type=Path,
+        default=None,
+        help=(
+            "optional upstream dependency-closure pin cache JSON path to skip "
+            "verified unchanged test modules and record new passes"
+        ),
+    )
+    python.add_argument(
+        "--no-pin-cache",
+        action="store_true",
+        help="disable upstream dependency-closure pin cache reading and writing",
+    )
+    python.add_argument(
+        "--pin-cache-write-only",
+        action="store_true",
+        help=(
+            "execute all selected test modules fresh without skipping while "
+            "recording verified passes into --pin-cache-path"
+        ),
     )
     gates = commands.add_parser("gates", help="run checkpointed Make targets")
     gates.add_argument("--state", type=Path, required=True)
@@ -1465,6 +1890,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             report_path=arguments.report,
             workers=arguments.workers,
             worker_timeout=arguments.worker_timeout,
+            modules_file=arguments.modules_file,
+            exclude_modules_file=arguments.exclude_modules_file,
+            exclude_patterns=tuple(arguments.exclude_pattern),
+            exclude_prefixes=tuple(arguments.exclude_prefix),
+            shard=arguments.shard,
+            durations_path=arguments.durations_path,
+            pin_cache_path=arguments.pin_cache_path,
+            no_pin_cache=arguments.no_pin_cache,
+            pin_cache_write_only=arguments.pin_cache_write_only,
         )
     if not _make_will_execute(os.environ):
         print(

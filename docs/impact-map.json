@@ -1,0 +1,201 @@
+{
+  "schema": "urn:literate-ai:schema:v2:documentation-impact-map",
+  "entries": [
+    {
+      "id": "project-identity-migration",
+      "kind": "feature",
+      "code_globs": [
+        "src/literate_ai/project_identity_migration.py",
+        "src/literate_ai/adapters/project_identity_migration.py",
+        "src/literate_ai/adapters/project_inheritance.py",
+        "src/literate_ai/cli/project_identity*.py",
+        "src/literate_ai/cli/reparent*.py",
+        "schemas/v2/projects-skills.schema.json"
+      ],
+      "docs": [
+        "docs/user/repository-migration.md",
+        "docs/user/repository-lifecycle.md",
+        "docs/architecture/repository-inheritance.md",
+        "docs/user/configuration-and-cli.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": false
+    },
+    {
+      "id": "project-tasks",
+      "kind": "feature",
+      "code_globs": [
+        "src/literate_ai/project_tasks*.py",
+        "src/literate_ai/adapters/project_tasks*.py",
+        "src/literate_ai/cli/task*.py",
+        "skills/agent/manage-project-tasks/**"
+      ],
+      "docs": [
+        "docs/decisions/0083-roadmap-backed-project-tasks.md",
+        "docs/architecture/user-directed-work-loop.md",
+        "docs/user/configuration-and-cli.md",
+        "docs/roadmap/active-work.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": false
+    },
+    {
+      "id": "operator-status",
+      "kind": "feature",
+      "code_globs": [
+        "src/literate_ai/operator_status*.py",
+        "src/literate_ai/status*.py",
+        "src/literate_ai/cli/status*.py",
+        "src/literate_ai/adapters/status*.py"
+      ],
+      "docs": [
+        "docs/user/configuration-and-cli.md",
+        "docs/user/current-features.md",
+        "docs/user/getting-started.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": true
+    },
+    {
+      "id": "component-locks-and-plans",
+      "kind": "subsystem",
+      "code_globs": [
+        "src/literate_ai/application/component_lock_planning.py",
+        "src/literate_ai/application/component_execution_planning.py",
+        "src/literate_ai/application/component_invalidation.py",
+        "src/literate_ai/application/standard_project_lifecycle.py",
+        "src/literate_ai/adapters/cache/**",
+        "src/literate_ai/adapters/standard_rebuild.py",
+        "src/literate_ai/adapters/standard_project.py",
+        "src/literate_ai/adapters/generation_preparation.py",
+        "src/literate_ai/adapters/models/coding_cli.py",
+        "src/literate_ai/contracts/executable_components/**",
+        "src/literate_ai/contracts/generation_cache.py",
+        "schemas/v2/generation-cache.schema.json",
+        "schemas/v2/executable-component-*.schema.json"
+      ],
+      "docs": [
+        "docs/decisions/0005-executable-component-semantics.md",
+        "docs/architecture/component-execution-plans.md",
+        "docs/architecture/component-authoring-lock-boundary.md",
+        "docs/architecture/provider-resolution.md",
+        "docs/user/components-and-versioning.md",
+        "docs/user/caches-packages-publication.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": true
+    },
+    {
+      "id": "flavors-and-builders",
+      "kind": "subsystem",
+      "code_globs": [
+        "flavors/**",
+        "src/literate_ai/adapters/flavors*.py",
+        "src/literate_ai/contracts/flavors*.py",
+        "src/literate_ai/application/flavor*.py",
+        "src/literate_ai/cli/flavor*.py"
+      ],
+      "docs": [
+        "docs/architecture/component-flavors.md",
+        "docs/user/flavors-and-targets.md",
+        "docs/user/target-matrices.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": true
+    },
+    {
+      "id": "release-pipeline",
+      "kind": "subsystem",
+      "code_globs": [
+        "src/literate_ai/release*.py",
+        "src/literate_ai/adapters/release*.py",
+        "src/literate_ai/cli/release*.py",
+        "scripts/release*.py",
+        "docs/development/release-gates.json"
+      ],
+      "docs": [
+        "docs/architecture/project-releases.md",
+        "docs/development/release-gates.md",
+        "docs/decisions/0034-continuous-evidence-bound-release-closure.md",
+        "docs/decisions/0085-bounded-release-trains-and-patch-id-reuse.md",
+        "docs/user/public-export.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": false
+    },
+    {
+      "id": "ci-and-qualification",
+      "kind": "subsystem",
+      "code_globs": [
+        "src/literate_ai/ci_test_plan.py",
+        "src/literate_ai/adapters/harness_inventory.py",
+        "src/literate_ai/adapters/worker*.py",
+        "src/literate_ai/cli/worker*.py",
+        "skills/agent/ci-test-plan/**",
+        "skills/agent/align-workers/**",
+        "Makefile",
+        ".github/workflows/**"
+      ],
+      "docs": [
+        "docs/user/test-matrix.md",
+        "docs/testing/test-suite-audit.md",
+        "docs/decisions/0084-tiered-on-demand-qualification.md",
+        "docs/architecture/worker-storage-protocol.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": false
+    },
+    {
+      "id": "documentation-and-labs",
+      "kind": "subsystem",
+      "code_globs": [
+        "src/literate_ai/documentation_impact.py",
+        "src/literate_ai/cli/docs_impact.py",
+        "src/literate_ai/adapters/documentation*.py",
+        "schemas/v2/documentation-impact-map.schema.json",
+        "tools/documentation/**",
+        "docs/impact-map.json"
+      ],
+      "docs": [
+        "docs/architecture/documentation-artifacts.md",
+        "docs/user/configuration-and-cli.md",
+        "docs/user/project-layout.md",
+        "docs/conference/README.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": true
+    },
+    {
+      "id": "video-courses",
+      "kind": "subsystem",
+      "code_globs": [
+        "src/literate_ai/video*.py",
+        "src/literate_ai/cli/video*.py",
+        "src/literate_ai/adapters/video*.py",
+        "docs/courses/**"
+      ],
+      "docs": [
+        "docs/user/instructional-videos.md",
+        "docs/courses/README.md",
+        "docs/courses/EVIDENCE.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": true
+    },
+    {
+      "id": "cli-and-schemas",
+      "kind": "cli-command",
+      "code_globs": [
+        "src/literate_ai/cli/dispatch.py",
+        "src/literate_ai/schema_catalog.py",
+        "schemas/v2/**"
+      ],
+      "docs": [
+        "docs/user/configuration-and-cli.md",
+        "docs/architecture/authoring-and-record-formats.md",
+        "docs/architecture/design-traceability.md"
+      ],
+      "conference_site_relevant": false
+    }
+  ]
+}

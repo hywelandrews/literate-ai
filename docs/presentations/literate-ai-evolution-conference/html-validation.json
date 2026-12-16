@@ -5,8 +5,8 @@
   "expected_slide_count": 14,
   "speaker_notes_count": 14,
   "embedded_image_count": 4,
-  "sha256": "5243a93edda7a81c4ab93c3fb6268a208eafc3515872086ef95fd0c1b0d9b509",
-  "byte_count": 1353967,
+  "sha256": "df38c445c4c4f7f5e89e4d0b3da894955f2396af7bc87d96cc4f39ee7e2e1a89",
+  "byte_count": 1356877,
   "browser_review": "pass",
   "findings": []
 }

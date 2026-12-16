@@ -372,6 +372,138 @@ class DerivedLayoutMigrationTests(unittest.TestCase):
             )
             self.assertEqual(foreign.read_bytes(), b"FOREIGN_OPERATOR_BYTES\n")
 
+    def test_migrates_conversion_authority_and_identity_migrations_and_status_succeeds(
+        self,
+    ) -> None:
+        import io
+        from unittest.mock import patch
+
+        from literate_ai.adapters.conversion_authority import (
+            ConversionAuthorityError,
+            FilesystemConversionAuthorityStore,
+        )
+        from literate_ai.adapters.project_identity_migration import RECORD_SCHEMA
+        from literate_ai.cli import main as cli_main
+        from literate_ai.contracts import canonical_identity, canonical_json_bytes
+        from literate_ai.contracts.operator_adoption import (
+            ConversionAuthorityStage,
+            ConversionAuthorityState,
+        )
+
+        def invoke_status(project_root: Path) -> tuple[int, dict]:
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with (
+                patch("literate_ai.cli.dispatch.maybe_host_self_update"),
+                patch("literate_ai.cli.dispatch.ensure_user_mcp_catalog"),
+                patch("literate_ai.cli.dispatch._run_operator_mcp_discovery"),
+            ):
+                code = cli_main(
+                    ["--json", "status", "--project", str(project_root)],
+                    stdout=stdout,
+                    stderr=stderr,
+                )
+            payload = stdout.getvalue().strip() or stderr.getvalue().strip()
+            return code, json.loads(payload)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "derived-with-identity-migration"
+            _init_project(root, layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE, empty=False)
+            _seed_native_app_and_custom_delegates(root)
+            project = load_project(root)
+
+            # Seed root-layout conversion-authority.json with an identity migration.
+            evidence = canonical_identity({"fixture": "adopted-evidence"})
+            previous_state = ConversionAuthorityState(
+                project_id="legacy-origin-name",
+                stage=ConversionAuthorityStage.WRAPPED,
+                evidence_identities=(evidence,),
+            )
+            record = {
+                "schema": RECORD_SCHEMA,
+                "previous_state": previous_state.to_dict(),
+                "from_project_id": "legacy-origin-name",
+                "to_project_id": project.definition.project_id,
+                "project_definition_identity": canonical_identity({"manifest": 1}).uri,
+                "source_identity": canonical_identity({"source": 1}).uri,
+                "historical_evidence": {"inventory": evidence.uri},
+                "authority_identity": canonical_identity({"authority": 1}).uri,
+            }
+            record_identity = canonical_identity(record)
+            record_rel = (
+                f".literate/project-identity-migrations/{record_identity.digest}.json"
+            )
+            record_path = root / record_rel
+            record_path.parent.mkdir(parents=True, exist_ok=True)
+            record_bytes = canonical_json_bytes(record) + b"\n"
+            record_path.write_bytes(record_bytes)
+
+            state = ConversionAuthorityState(
+                project_id=project.definition.project_id,
+                stage=ConversionAuthorityStage.WRAPPED,
+                evidence_identities=(evidence,),
+                identity_migration_identity=record_identity,
+            )
+            authority_bytes = canonical_json_bytes(state.to_dict()) + b"\n"
+            (root / ".literate" / "conversion-authority.json").write_bytes(
+                authority_bytes
+            )
+
+            # Pre-migration status succeeds on legacy root layout.
+            pre_code, pre_packet = invoke_status(root)
+            self.assertEqual(pre_code, 0, pre_packet)
+            self.assertTrue(pre_packet["ok"])
+
+            plan = plan_derived_layout_migration(root)
+            moves = {item["source"]: item for item in plan["moves"]}
+            self.assertIn(".literate/conversion-authority.json", moves)
+            self.assertFalse(moves[".literate/conversion-authority.json"]["rewritten"])
+            self.assertIn(record_rel, moves)
+            self.assertFalse(moves[record_rel]["rewritten"])
+
+            applied = apply_derived_layout_migration(
+                root, plan["plan_identity"], acknowledge=True
+            )
+            self.assertTrue(applied["applied"])
+
+            # Root .literate/ is gone and exact bytes moved under litai/.literate/.
+            self.assertFalse((root / ".literate").exists())
+            migrated_authority = (
+                root / "litai" / ".literate" / "conversion-authority.json"
+            )
+            migrated_record = root / "litai" / record_rel
+            self.assertEqual(migrated_authority.read_bytes(), authority_bytes)
+            self.assertEqual(migrated_record.read_bytes(), record_bytes)
+
+            # Immediately after migration, validate + store + `litai status` all pass!
+            validation = validate_project(
+                root,
+                require_authority_review=True,
+                include_test_receipt=False,
+                synchronize_source_intelligence=False,
+            )
+            self.assertEqual(validation["project_id"], project.definition.project_id)
+            self.assertEqual(
+                FilesystemConversionAuthorityStore(root).load_optional(), state
+            )
+
+            post_code, post_packet = invoke_status(root)
+            self.assertEqual(post_code, 0, post_packet)
+            self.assertTrue(post_packet["ok"])
+            conv = post_packet["result"]["project"]["conversion_authority"]
+            self.assertEqual(conv["path"], "litai/.literate/conversion-authority.json")
+            self.assertEqual(conv["identity_migration_identity"], record_identity.uri)
+
+            # Removing the migrated history record must fail closed.
+            migrated_record.unlink()
+            with self.assertRaises(ConversionAuthorityError) as err:
+                FilesystemConversionAuthorityStore(root).load_optional()
+            self.assertEqual(err.exception.code, "conversion_authority.state_invalid")
+            broken_code, broken_packet = invoke_status(root)
+            self.assertEqual(broken_code, 2, broken_packet)
+            self.assertEqual(
+                broken_packet["error"]["code"], "conversion_authority.state_invalid"
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

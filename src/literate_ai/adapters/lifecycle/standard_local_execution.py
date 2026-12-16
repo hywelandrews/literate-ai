@@ -6,6 +6,7 @@ import hashlib
 import json
 from datetime import datetime, timedelta
 
+from literate_ai._lazy import load_symbol, load_symbols
 from literate_ai.application.standard_project_lifecycle import (
     StandardComponentBuildPlan,
 )
@@ -587,12 +588,14 @@ class _StandardLocalExecutionMixin:
         admission_guard,
     ) -> StandardComponentAcceptanceEvidence:
         """Admit acceptance only for exact current controller stage custody."""
-        from literate_ai.adapters.action_build_result import (
-            _capture_files,
-            _verify_files,
+        _capture_files, _verify_files = load_symbols(
+            "literate_ai.adapters.action_build_result",
+            "_capture_files",
+            "_verify_files",
         )
-        from literate_ai.adapters.action_provider_build import (
-            verify_accepted_component_records,
+        verify_accepted_component_records = load_symbol(
+            "literate_ai.adapters.action_provider_build",
+            "verify_accepted_component_records",
         )
 
         if not callable(admission_guard) or not isinstance(

@@ -90,6 +90,18 @@
             {"type": "null"},
             {"$ref": "urn:literate-ai:schema:v1:content-identity"}
           ]
+        },
+        "node_recipe_identity": {
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "urn:literate-ai:schema:v1:content-identity"}
+          ]
+        },
+        "node_execution_plan_identity": {
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "urn:literate-ai:schema:v1:content-identity"}
+          ]
         }
       }
     },

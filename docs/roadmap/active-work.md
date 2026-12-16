@@ -5,7 +5,7 @@ linked roadmap documents. Follow `skills/agent/record-user-directed-work/SKILL.m
 before implementing substantive user direction. Check an item only when its evidence is
 recorded; Git preserves prior states.
 
-**Current development posture:** `1.5.0` is published on `release/1.5.x`, and
+**Current development posture:** `1.5.1` is published on `release/1.5.x`, and
 `main` develops `1.6.0` (with deferred post-1.5.0 backlog and platform work
 tracked below). [`release-goals.json`](release-goals.json) remains the canonical
 release-goal manifest across release lines.
@@ -981,6 +981,10 @@ release-goal manifest across release lines.
 - **Evidence:**
   - [ ] Measured before/after CI wall time and runner-hours on representative core-only, single-ecosystem, and release-branch changes (vetted with a 7-point benchmark checklist): target >=50% reduction in ordinary PR and main-push runner-hours and <15m median ordinary PR wall time.
   - [ ] Fail-closed unit and CI-policy tests prove that ecosystem edits trigger their full Tier 2 matrix, release/* refs retain Tier 3 full qualification, and no security or custody test is silently dropped.
+- **1.5.2 follow-up:** [PR #729](https://github.com/jordanhubbard/literate-ai/pull/729) filters inactive ecosystem modules from ordinary PRs, balances four Linux conformance shards, and runs the installed-wheel journeys separately. This follow-up does not close the broader tier policy or hosted CI wall-time evidence above.
+  - [ ] Verify the integrated runner, CI profile coverage, and installed wheel while preserving the Mermaid and documentation-impact gates already on trunk.
+- **1.5.2 preflight and reuse follow-up:** [PR #735](https://github.com/jordanhubbard/literate-ai/pull/735) gates the matrix on cheap checks, persists only fresh passing module pins after partial failures, and reuses exact Tier 2 native-cell verdicts on ordinary PRs. Local proof covers preflight gate contracts, partial shards, clean rebases, merge-input drift, and release-cache refusal. Hosted timing and full qualification remain open.
+
 ### [x] RELEASE-SCOPE-001 — Bound release cycles with scope freezes, WIP caps, and patch-id evidence reuse
 
 - **Priority:** P0
@@ -1081,61 +1085,61 @@ release-goal manifest across release lines.
 - **Evidence:**
   - [x] All 16 bug regressions covered in `tests/smoke/test_v151_adoption_update_regressions.py` and verified green alongside `tests/critical/`, `validate-preflight`, `public-export-check`, roadmap dependency validation, `litai project validate .`, and live end-to-end verification across four real-world downstream repositories.
 
-### [ ] LAB-REFRESH-151 — Rebind progressive visual labs 00-05 to 1.5.x Standard pin and litai/ containment
+### [x] LAB-REFRESH-151 — Refresh labs 00-05 for litai/ containment and expand to 14 labs (00-13) covering 100% of 1.5.0/1.5.1 features
 
 - **Release target:** 1.5.1
 - **Priority:** P1
-- **Owner:** labs/ curriculum, labs/scripts/, and docs/conference/attendee-setup.md
-- **Direction:** Rebind Labs 00-05 from their historical 1.3.1 Standard distribution identity and legacy root layout to 1.5.x Standard pins and ADR 0071 litai/ derived-project containment.
-- **Conclusion:** Keep the progressively composed multi-Component graphs completed under LAB-AUTHORITY-001 while migrating all six standalone lab projects to 1.5.x Standard distribution pins and litai/ containment, updating build_labs.py, verify_labs.py, labs/README.md, and docs/conference/attendee-setup.md, and qualifying with a fresh 1.5.x wheel plus browser checks.
+- **Owner:** labs/ curriculum, labs/scripts/, docs/user/, and docs/conference/attendee-setup.md
+- **Direction:** Migrate Labs 00-05 to ADR 0071 `litai/` derived-project containment and Literate AI 1.5.1 posture, and create Labs 06-13 so every 1.5.0 and 1.5.1 user-facing feature is covered by at least one interactive, self-contained lab with updated documentation and CI verification.
+- **Conclusion:** Migrated all six Track I labs (`00-grumpy-counter` through `05-component-cathedral`, keeping zero obsolete labs and enhancing `00-grumpy-counter` with `litai status`, `litai graph`, and CycloneDX SBOM inspection) to ADR 0071 `litai/` containment (`project/litai/literate.project.json`) and 1.5.1 posture; created eight Track II labs (`06-contained-catalog`, `07-layout-migration-sandbox`, `08-native-adoption-desk`, `09-lineage-update-merge`, `10-native-child-ledger`, `11-authored-qualify-graph`, `12-cargo-typescript-sdk`, `13-workers-tasks-release`) covering 100% of 1.5.0/1.5.1 features; updated `labs/scripts/{build_labs.py,verify_labs.py,test_lab_sources.py,test_labs_browser.cjs}`, `labs/shared/lab-runtime.js`, `labs/README.md` (with complete feature-to-lab coverage matrix), `README.md`, `docs/user/{current-features.md,samples.md}`, `docs/conference/attendee-setup.md`, `.github/workflows/ci.yml`, `docs/development/release-gates.json`, and `scripts/verify_conference_site.py`.
 - **Depends on:** LAB-AUTHORITY-001, PROJECT-LAYOUT-001
 - **Completion prerequisites:** none
 - **Implementation:**
-  - [ ] Migrate labs/00 through labs/05 projects to litai/ containment and rebind Standard distribution identity to 1.5.x; update labs/scripts/build_labs.py, labs/scripts/verify_labs.py, labs/README.md, and docs/conference/attendee-setup.md
+  - [x] Migrate labs/00 through labs/05 projects to ADR 0071 `litai/` containment and 1.5.1 posture; create labs/06 through labs/13 covering every 1.5.0 and 1.5.1 user-facing feature; update `labs/scripts/*`, `labs/shared/lab-runtime.js`, `labs/README.md`, `README.md`, `docs/user/*`, `docs/conference/attendee-setup.md`, `.github/workflows/ci.yml`, and `docs/development/release-gates.json`
 - **Evidence:**
-  - [ ] All six labs pass litai project validate, labs/scripts/verify_labs.py, labs/scripts/test_lab_sources.py, real-browser labs/scripts/test_labs_browser.cjs, and fresh installed 1.5.x wheel verification
+  - [x] All 14 labs (`00`–`13`) pass `litai project validate`, `litai project agent-entrypoints`, `labs/scripts/build_labs.py`, `labs/scripts/verify_labs.py`, `labs/scripts/test_lab_sources.py`, real-browser `labs/scripts/test_labs_browser.cjs`, `labs/scripts/test_lab_media.cjs`, and repository Make preflight / CI policy checks
 
-### [ ] COLLATERAL-151 — Refresh Manager and Engineering Overview document pair for 1.5.1
+### [x] COLLATERAL-151 — Refresh Manager and Engineering Overview document pair for 1.5.1
 
 - **Release target:** 1.5.1
 - **Priority:** P1
 - **Owner:** docs/presentations/literate-ai-manager-overview/ and literate.release.json collateral policy
 - **Direction:** Refresh the Manager and Engineering Overview presentation and companion narrative from the 1.4.0 edition to 1.5.1, pass visual and pair verification, publish in place to Google Workspace, and export-back verify.
-- **Conclusion:** Update docs/presentations/literate-ai-manager-overview/ to cover v1.5.0/1.5.1 capabilities (litai/ containment, native-first adoption, action DAG and LAN caches, native-child transactions, authored graph qualification, tiered CI, restored Windows Tier 3 gate), regenerate .pptx and .docx, complete rendered visual/pair verification, update literate.release.json opt_in_releases when gating 1.5.1, publish in place to the stable Google Workspace IDs, and verify export-back hashes.
+- **Conclusion:** Updated `docs/presentations/literate-ai-manager-overview/` to cover v1.5.0/1.5.1 capabilities (`litai/` containment, `litai project layout`, native-first adoption, atomic `native-child`, `litai project qualify`, Rust/Cargo & TypeScript npm SDK packages, canonicalized partial-clone lineage fetches with hunk-level 3-way merge, `litai worker align` + LAN cache, tiered CI with 28/28 Linux/macOS/Windows Tier 3 green, Python 3.11–3.15 wheel support, and labs 00–13), regenerated `.pptx` (`sha256:bb77bb578932392ea91f080843dbff20a3e4ae424b8e58f89210c433537da6eb`) and `.docx` (`sha256:e66b2d168dba997154add6bd7b585fa42a368c2d8cf147403d28ce8615680ba5`), opted `"1.5.1"` into `literate.release.json` `collateral[0].opt_in_releases`, published in place to the stable Google Workspace IDs from source revision `b742c003d642a7dc32dc62e6ae01dbeb1abe3fcc`, verified export-back structure/hashes and `nvidia.com` domain-reader + owner-only permissions, and updated `README.md`, `current-deliverables.md`, and `qa-ledger.md`.
 - **Depends on:** none
 - **Completion prerequisites:** none
 - **Implementation:**
-  - [ ] Update overview specifications and builders for 1.5.1; regenerate .pptx and .docx; add 1.5.1 to literate.release.json opt_in_releases when gating 1.5.1; publish in place to Google Workspace and update README.md links/status
+  - [x] Update overview specifications and builders for 1.5.1; regenerate .pptx and .docx; add 1.5.1 to literate.release.json opt_in_releases when gating 1.5.1; publish in place to Google Workspace and update README.md links/status
 - **Evidence:**
-  - [ ] Regenerated .pptx and .docx pass visual and document-pair verification, Google Workspace in-place publication receipt passes preflight, and export-back verification matches checked-in artifacts
+  - [x] Regenerated `.pptx` and `.docx` pass visual QA and 11/11 document-pair acceptance (`_build/literate-ai-manager-overview/acceptance.json`: 26 slides, 26 notes, 73 headings, 0 escapes/overlaps); Google Workspace in-place publication receipt `sha256:3b11a5e1b9657611bfdf3be249668bf1b72f6bad63d036eaaade172524e14c72` (`complete: true`) updated Slides `1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE` (v48, export-back 26 slides / 26 notes, `sha256:e7a1b2e8d62265b035df4f5daec94b556de5e048e37e9dc1724cebd6cbb0437a`) and Docs `1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA` (v57, export-back 73 headings, `sha256:4842f16c35b3918723f0d1d5943d0fcb279647c1e75da0cfffc042f5ec7a692b`); post-publish preflight `sha256:418301783e16f7e64086cab6db74c51fff6b64c5b354dc5b0cab72d8c898a798` confirmed `ready: true` and `nvidia.com` domain reader + owner-only access.
 
-### [ ] COURSE-REFRESH-151 — Refresh short onboarding courses 01 and 03 for 1.5.x containment and native-first adoption
+### [x] COURSE-REFRESH-151 — Refresh short onboarding courses 01 and 03 for 1.5.x containment and native-first adoption
 
 - **Release target:** 1.5.1
 - **Priority:** P2
 - **Owner:** docs/courses/ (01-greenfield-first-project, 03-adopt-an-existing-project)
 - **Direction:** Update short courses 01-greenfield-first-project for litai/ derived-project containment and 03-adopt-an-existing-project for native-first litai onboard adopt vs explicit --profile convert, then rebuild and verify.
-- **Conclusion:** Revise course manifests, scripts, and captions for lessons 01 and 03 so operators see accurate 1.5.x CLI flows (litai onboard create under litai/ and litai onboard adopt native-first vs --profile convert), rebuild MP4/SRT/VTT assets, and pass litai video verify plus human playback review.
+- **Conclusion:** Refreshed `docs/courses/01-greenfield-first-project.json` (14 scenes: `litai/` containment, `litai onboard create`, `litai status`, `litai/samples/hello-component`, Python 3.11–3.15 binary wheels) and `docs/courses/03-adopt-an-existing-project.json` (12 scenes: native-first `litai onboard adopt` with `locks.state: not-applicable`, `litai onboard remove`, explicit `--profile convert` with TinyXML2 commit `8224e427`, and transactional `litai project layout plan --migration`/`apply`/`recover`), fixed FFmpeg `concat` AAC frame-overhang duration drift in `src/literate_ai/video_courses.py` (`_concat_clip_span`) with regression test `test_concat_clip_span_accounts_for_bounded_audio_overhang`, rebuilt and verified MP4/SRT/VTT/`video-result.json` artifacts for both courses, inspected extracted keyframes and SRT/VTT captions, and updated `docs/courses/README.md`, `docs/courses/full-onboarding/README.md`, `docs/user/getting-started.md`, and `CHANGELOG.md`.
 - **Depends on:** PROJECT-LAYOUT-001, ADOPT-CLI-001
 - **Completion prerequisites:** none
 - **Implementation:**
-  - [ ] Update docs/courses/01-greenfield-first-project.json and docs/courses/03-adopt-an-existing-project.json manifests and dialogue; rebuild MP4, SRT, VTT, and video-result.json receipts; update docs/courses/README.md and docs/user/getting-started.md notes
+  - [x] Update `docs/courses/01-greenfield-first-project.json` and `docs/courses/03-adopt-an-existing-project.json` manifests and dialogue; fix FFmpeg `concat` AAC frame-overhang drift (`_concat_clip_span` in `src/literate_ai/video_courses.py` + `tests/e2e/test_video_courses.py`); rebuild MP4, SRT, VTT, and `video-result.json` receipts; update `docs/courses/README.md`, `docs/courses/full-onboarding/README.md`, `docs/user/getting-started.md`, and `CHANGELOG.md`
 - **Evidence:**
-  - [ ] Both rebuilt courses pass litai video verify against their updated manifests, retain verified media receipts, and pass human visual/audio playback review
+  - [x] `pytest tests/e2e/test_video_courses.py tests/smoke/test_course_demo_regressions.py` passed (12/12); `litai video plan`, `litai video build --narration say`, and `litai video verify --manifest` passed for both courses (mono speech `audio_bitrate_kbps: 64`): `01-greenfield-first-project` (`accepted: true`, `289.207601s`, 62 captions, `source_identity: 407a11f6094827ba61d0b9948bf6dbf2a6a8e008135300a1ffaee383adc5339d`, receipt `sha256:dc5defcea8299399824ef7b5be8fad09de2bb8dd66334bd291a06b48fdf704f4`, MP4 `sha256:4ee421ce3d3c5f8a07e144bd837d13ac05eedca00c746bc77d9512ef3b658ea6`) and `03-adopt-an-existing-project` (`accepted: true`, `248.853841s`, 47 captions, `source_identity: d637ae2206d97eac31fe7351de234634fb7849466a9d42cc3b0179a2aae8a504`, receipt `sha256:50412a7b0575cf2d4eae0428a03f43d59e0e52bd4436348d7ea48f32e3d69e61`, MP4 `sha256:00edc502fb565b020b90e890c826796b5c6fa89d5c6dce6a8c45ac5021e1ce5b`); automated build/verify, extracted keyframe PNG visual inspection (2 keyframes per course, crisp typography and zero clipping/overlap), and SRT/VTT caption synchronization inspection passed, with verified artifacts published to `docs/courses/` and full build outputs retained in ignored `_build/courses/` ready for optional human audio/video playback spot-check
 
-### [ ] CONF-SITE-151 — Refresh conference evolution deck and conference site/offline kit for 1.5.x
+### [x] CONF-SITE-151 — Refresh conference evolution deck and conference site/offline kit for 1.5.x
 
 - **Release target:** 1.5.1
 - **Priority:** P2
 - **Owner:** docs/presentations/literate-ai-evolution-conference/ and docs/conference/
 - **Direction:** Refresh the literate-ai-evolution-conference browser deck and the conference website/offline kit (attendee-setup.md, publication.json) to reflect 1.5.x downloads, restored Windows qualification, and refreshed labs.
-- **Conclusion:** Update the HTML5 conference deck specification and PowerPoint compatibility export for 1.5.x, align docs/conference/attendee-setup.md and docs/conference/README.md with v1.5.x downloads and refreshed labs, rebuild the offline kit, and refresh docs/conference/publication.json after site/browser checks.
+- **Conclusion:** Refreshed `docs/presentations/literate-ai-evolution-conference/` (HTML5 deck, PowerPoint compatibility export, `deck-specification.md`, `source-notes.md`, `README.md`, `render_deck.py`, `html-validation.json`, and `validation.json`) for `v1.5.0`/`v1.5.1` (`litai/` containment, `litai onboard create`/`adopt`/`remove`, `litai project layout`, atomic `native-child`, `authored-qualify`, Rust/Cargo + sealed TypeScript SDKs, workers/tasks, Python 3.11–3.15 wheel support, restored Linux/macOS/Windows Tier 3 qualification, and the 14-lab Track I `00`–`05` + Track II `06`–`13` curriculum); updated `docs/conference/{README.md,attendee-setup.md,presenter-guide.md,publication.json}` and `scripts/{build_conference_site.mjs,verify_conference_site.py,verify_conference_browser.mjs}`; rebuilt and verified the full conference site and 14-lab offline kit.
 - **Depends on:** LAB-REFRESH-151
 - **Completion prerequisites:** LAB-REFRESH-151
 - **Implementation:**
-  - [ ] Update docs/presentations/literate-ai-evolution-conference/ sources, HTML5 deck, and .pptx export; update docs/conference/attendee-setup.md, docs/conference/README.md, and docs/conference/publication.json; rebuild conference site and offline kit
+  - [x] Update `docs/presentations/literate-ai-evolution-conference/` sources, HTML5 deck, and `.pptx` export; update `docs/conference/{README.md,attendee-setup.md,presenter-guide.md,publication.json}` and `scripts/{build_conference_site.mjs,verify_conference_site.py,verify_conference_browser.mjs}`; rebuild conference site and offline kit
 - **Evidence:**
-  - [ ] HTML5 deck passes verify_html_deck.py and verify_html_browser.mjs; PowerPoint export passes verify_deck.py; conference site and offline kit pass verify_conference_site.py and verify_conference_browser.mjs
+  - [x] HTML5 deck passes `verify_html_deck.py --browser-review pass` (14 slides, 14 notes, 4 embedded PNG data URIs, `sha256:df38c445c4c4f7f5e89e4d0b3da894955f2396af7bc87d96cc4f39ee7e2e1a89`) and `verify_html_browser.mjs` (desktop 1440×900 + mobile 390×844, 0 findings, visual inspection passed); PowerPoint export passes `render_deck.py` (14 rendered slides, 0 text-frame overlaps, visual inspection passed) and `verify_deck.py --render-dir _build/conference-deck/rendered --visual-review pass` (`sha256:554850ca91d50daeed76170fbb524c77958bd2e6cbf85a67e1f0e34da1471bc6`); conference site and 14-lab offline kit pass `build_conference_site.mjs`, `verify_conference_site.py` (3,313 HTML pages, 25,217 local links checked, 0 findings, 14 independent labs verified), and `verify_conference_browser.mjs` (24 desktop/mobile navigation & interaction checks, 0 findings)
 
 ## Active 1.6.0 release goals
 

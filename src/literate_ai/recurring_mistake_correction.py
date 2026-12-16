@@ -17,10 +17,12 @@ Implements the deterministic core behind ``skills/agent/correct-recurring-mistak
 from __future__ import annotations
 
 import ast
+import fnmatch
 import hashlib
 import json
 import re
 import subprocess
+import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -269,6 +271,41 @@ DEFAULT_CLUSTER_RULES: tuple[MistakeClusterRule, ...] = (
             re.IGNORECASE,
         ),
         path_prefixes=("src/", "tests/", "scripts/"),
+    ),
+    MistakeClusterRule(
+        class_id="template-package-data-drift",
+        title="Project template files omitted from pyproject.toml package-data globs",
+        recommended_level="types_lint_ci",
+        subject_pattern=re.compile(
+            r"(?:package-data|project_template.*package|package.*manifest|impact-map\.json)",
+            re.IGNORECASE,
+        ),
+        path_prefixes=("pyproject.toml",),
+    ),
+    MistakeClusterRule(
+        class_id="cli-verb-docs-inventory-drift",
+        title=(
+            "Public CLI verbs added without updating docs/user/configuration-and-cli.md"
+        ),
+        recommended_level="types_lint_ci",
+        subject_pattern=re.compile(
+            r"(?:cli\s+docs?|command\s+reference|configuration-and-cli|public\s+cli\s+verb)",
+            re.IGNORECASE,
+        ),
+        path_prefixes=("docs/user/configuration-and-cli.md",),
+    ),
+    MistakeClusterRule(
+        class_id="ci-workflow-policy-unmapped",
+        title=(
+            "Workflow or CI policy files under .github/ unmapped in "
+            "select_ci_profile.py"
+        ),
+        recommended_level="types_lint_ci",
+        subject_pattern=re.compile(
+            r"(?:select_ci_profile|ci\s+profile|tier-?2|scoped.*workflow|native\s+probes)",
+            re.IGNORECASE,
+        ),
+        path_prefixes=("scripts/select_ci_profile.py", ".github/"),
     ),
 )
 
@@ -692,6 +729,627 @@ def check_runtime_source_test_imports(
     return EnforcerResult(enforcer_id, target, not findings, tuple(findings))
 
 
+def _package_data_pattern_matches(relative_path: str, pattern: str) -> bool:
+    """Match setuptools package-data globs segment-by-segment."""
+
+    path_parts = relative_path.split("/")
+    pattern_parts = pattern.split("/")
+    if len(path_parts) != len(pattern_parts):
+        return False
+    return all(
+        fnmatch.fnmatchcase(part, glob_part)
+        for part, glob_part in zip(path_parts, pattern_parts, strict=True)
+    )
+
+
+def _extract_template_paths_from_source(source: str) -> tuple[str, ...]:
+    """Return sorted template-relative paths declared in _TEMPLATE_FILES dicts."""
+
+    tree = ast.parse(source)
+    paths: set[str] = set()
+    target_names = {"_TEMPLATE_FILES", "_STARTER_TEMPLATE_FILES"}
+    for node in tree.body:
+        name: str | None = None
+        value: ast.AST | None = None
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
+            name, value = node.targets[0].id, node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            name, value = node.target.id, node.value
+        if name not in target_names or not isinstance(value, ast.Dict):
+            continue
+        for item in value.values:
+            if isinstance(item, ast.Constant) and isinstance(item.value, str):
+                paths.add(item.value)
+    return tuple(sorted(paths))
+
+
+def check_template_package_data_coverage(
+    repo_root: Path, *, revision: str | None = None
+) -> EnforcerResult:
+    """Verify every template file referenced by project_initialization is packaged."""
+
+    enforcer_id = "template-package-data-drift"
+    target = revision or "working-tree"
+    reader = _TreeReader(repo_root, revision)
+    findings: list[StructuralFinding] = []
+
+    pyproject_text = reader.read_text("pyproject.toml")
+    if pyproject_text is None:
+        return EnforcerResult(
+            enforcer_id,
+            target,
+            False,
+            (
+                StructuralFinding(
+                    enforcer_id, "pyproject.toml", "pyproject.toml is missing"
+                ),
+            ),
+        )
+    try:
+        pyproject = tomllib.loads(pyproject_text)
+    except tomllib.TOMLDecodeError as exc:
+        return EnforcerResult(
+            enforcer_id,
+            target,
+            False,
+            (StructuralFinding(enforcer_id, "pyproject.toml", f"invalid TOML: {exc}"),),
+        )
+
+    package_data = (
+        pyproject.get("tool", {}).get("setuptools", {}).get("package-data", {})
+    )
+    raw_patterns = package_data.get("literate_ai.project_template", [])
+    patterns = tuple(
+        item for item in raw_patterns if isinstance(item, str) and item.strip()
+    )
+
+    init_path = "src/literate_ai/adapters/project_initialization.py"
+    init_source = reader.read_text(init_path)
+    if init_source is None:
+        return EnforcerResult(
+            enforcer_id,
+            target,
+            False,
+            (StructuralFinding(enforcer_id, init_path, f"{init_path} is missing"),),
+        )
+    try:
+        template_paths = _extract_template_paths_from_source(init_source)
+    except SyntaxError as exc:
+        return EnforcerResult(
+            enforcer_id,
+            target,
+            False,
+            (StructuralFinding(enforcer_id, init_path, f"syntax error: {exc}"),),
+        )
+
+    for rel_path in template_paths:
+        if not any(_package_data_pattern_matches(rel_path, pat) for pat in patterns):
+            findings.append(
+                StructuralFinding(
+                    enforcer_id,
+                    "pyproject.toml",
+                    f"project_template file {rel_path!r} referenced by "
+                    f"{init_path} is not matched by "
+                    "[tool.setuptools.package-data].'literate_ai.project_template'",
+                )
+            )
+    return EnforcerResult(enforcer_id, target, not findings, tuple(findings))
+
+
+def _extract_public_cli_verbs_from_tree(reader: _TreeReader) -> tuple[str, ...] | None:
+    """Statically extract public CLI command paths from cli/dispatch.py + subparsers."""
+
+    cache: dict[
+        str,
+        tuple[
+            dict[str, ast.FunctionDef],
+            dict[str, tuple[str, ...]],
+            dict[str, tuple[str, str]],
+        ],
+    ] = {}
+
+    def load_module(rel_path: str):
+        if rel_path in cache:
+            return cache[rel_path]
+        source = reader.read_text(rel_path)
+        if source is None:
+            return None
+        try:
+            tree = ast.parse(source, filename=rel_path)
+        except SyntaxError:
+            return None
+        funcs = {
+            node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
+        }
+        consts: dict[str, tuple[str, ...]] = {}
+        imports: dict[str, tuple[str, str]] = {}
+        pkg_dir = rel_path.rsplit("/", 1)[0]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                if node.level > 0 and node.module:
+                    target_path = f"{pkg_dir}/{node.module.replace('.', '/')}.py"
+                    for alias in node.names:
+                        imports[alias.asname or alias.name] = (target_path, alias.name)
+                elif (
+                    node.level == 0
+                    and node.module
+                    and node.module.startswith("literate_ai.")
+                ):
+                    target_path = "src/" + node.module.replace(".", "/") + ".py"
+                    for alias in node.names:
+                        imports[alias.asname or alias.name] = (target_path, alias.name)
+        for node in tree.body:
+            name: str | None = None
+            value: ast.AST | None = None
+            if (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+            ):
+                name, value = node.targets[0].id, node.value
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                name, value = node.target.id, node.value
+            if name and isinstance(value, (ast.Tuple, ast.List)):
+                if all(
+                    isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                    for elt in value.elts
+                ):
+                    consts[name] = tuple(
+                        elt.value
+                        for elt in value.elts
+                        if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                    )
+            elif name and isinstance(value, ast.Dict):
+                if all(
+                    isinstance(key, ast.Constant) and isinstance(key.value, str)
+                    for key in value.keys
+                ):
+                    consts[name] = tuple(
+                        key.value
+                        for key in value.keys
+                        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+                    )
+        cache[rel_path] = (funcs, consts, imports)
+        return cache[rel_path]
+
+    entry_path = "src/literate_ai/cli/dispatch.py"
+    loaded = load_module(entry_path)
+    if loaded is None:
+        entry_path = "src/literate_ai/cli.py"
+        loaded = load_module(entry_path)
+    if loaded is None or "_parser" not in loaded[0]:
+        return None
+
+    children: dict[tuple[str, ...], list[str]] = {}
+    required_map: dict[tuple[str, ...], bool] = {}
+
+    def eval_str_iter(
+        expr: ast.AST,
+        local_seqs: Mapping[str, tuple[str, ...]],
+        consts: Mapping[str, tuple[str, ...]],
+    ) -> list[tuple[str, ...]]:
+        if isinstance(expr, (ast.Tuple, ast.List)):
+            items: list[tuple[str, ...]] = []
+            for elt in expr.elts:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                    items.append((elt.value,))
+                elif (
+                    isinstance(elt, (ast.Tuple, ast.List))
+                    and elt.elts
+                    and isinstance(elt.elts[0], ast.Constant)
+                    and isinstance(elt.elts[0].value, str)
+                ):
+                    items.append(
+                        tuple(
+                            sub.value
+                            for sub in elt.elts
+                            if isinstance(sub, ast.Constant)
+                            and isinstance(sub.value, str)
+                        )
+                    )
+            return items
+        if isinstance(expr, ast.Name):
+            seq = local_seqs.get(expr.id) or consts.get(expr.id)
+            if seq is not None:
+                return [(item,) for item in seq]
+        if (
+            isinstance(expr, ast.Call)
+            and isinstance(expr.func, ast.Name)
+            and expr.func.id in {"sorted", "tuple", "list"}
+            and expr.args
+        ):
+            return eval_str_iter(expr.args[0], local_seqs, consts)
+        if (
+            isinstance(expr, ast.Call)
+            and isinstance(expr.func, ast.Attribute)
+            and expr.func.attr in {"items", "keys"}
+            and isinstance(expr.func.value, ast.Name)
+        ):
+            seq = local_seqs.get(expr.func.value.id) or consts.get(expr.func.value.id)
+            if seq is not None:
+                return [(item,) for item in seq]
+        return []
+
+    def walk_fn(
+        rel_path: str, fn_node: ast.FunctionDef, env: dict[str, tuple[Any, ...]]
+    ) -> None:
+        mod = load_module(rel_path)
+        if mod is None:
+            return
+        funcs, consts, imports = mod
+
+        def handle_call(
+            expr: ast.AST, target_var: str | None, loop_vars: Mapping[str, str]
+        ) -> None:
+            if not isinstance(expr, ast.Call):
+                return
+            fn = expr.func
+            if isinstance(fn, ast.Name):
+                if fn.id in {"JsonArgumentParser", "ArgumentParser"}:
+                    if target_var:
+                        env[target_var] = ("parser", ())
+                    return
+                callee_path: str | None = None
+                callee_fn: ast.FunctionDef | None = None
+                if fn.id in funcs:
+                    callee_path, callee_fn = rel_path, funcs[fn.id]
+                elif fn.id in imports:
+                    tpath, tname = imports[fn.id]
+                    tmod = load_module(tpath)
+                    if tmod is not None and tname in tmod[0]:
+                        callee_path, callee_fn = tpath, tmod[0][tname]
+                if callee_fn is not None and callee_path is not None:
+                    sub_env: dict[str, tuple[Any, ...]] = {}
+                    for arg_node, param in zip(
+                        expr.args, callee_fn.args.args, strict=False
+                    ):
+                        if isinstance(arg_node, ast.Name) and arg_node.id in env:
+                            sub_env[param.arg] = env[arg_node.id]
+                    for kw in expr.keywords:
+                        if (
+                            kw.arg
+                            and isinstance(kw.value, ast.Name)
+                            and kw.value.id in env
+                        ):
+                            sub_env[kw.arg] = env[kw.value.id]
+                    if sub_env:
+                        walk_fn(callee_path, callee_fn, sub_env)
+                    return
+            if isinstance(fn, ast.Attribute):
+                attr = fn.attr
+                recv = fn.value.id if isinstance(fn.value, ast.Name) else None
+                if attr == "ArgumentParser":
+                    if target_var:
+                        env[target_var] = ("parser", ())
+                elif (
+                    attr == "add_subparsers"
+                    and recv in env
+                    and env[recv][0] == "parser"
+                ):
+                    prefix = env[recv][1]
+                    req = False
+                    for kw in expr.keywords:
+                        if kw.arg == "required" and isinstance(kw.value, ast.Constant):
+                            req = bool(kw.value.value)
+                    if target_var:
+                        env[target_var] = ("subparsers", prefix, req)
+                    required_map[prefix] = req
+                    children.setdefault(prefix, [])
+                elif (
+                    attr == "add_parser"
+                    and recv in env
+                    and env[recv][0] == "subparsers"
+                ):
+                    prefix = env[recv][1]
+                    cmd_name: str | None = None
+                    if expr.args:
+                        arg0 = expr.args[0]
+                        if isinstance(arg0, ast.Constant) and isinstance(
+                            arg0.value, str
+                        ):
+                            cmd_name = arg0.value
+                        elif isinstance(arg0, ast.Name) and arg0.id in loop_vars:
+                            cmd_name = loop_vars[arg0.id]
+                    if cmd_name is not None:
+                        child_prefix = (*prefix, cmd_name)
+                        if target_var:
+                            env[target_var] = ("parser", child_prefix)
+                        if cmd_name not in children.setdefault(prefix, []):
+                            children[prefix].append(cmd_name)
+
+        def walk_block(
+            stmts: Sequence[ast.stmt],
+            loop_vars: dict[str, str],
+            local_seqs: dict[str, tuple[str, ...]],
+        ) -> None:
+            for stmt in stmts:
+                if isinstance(stmt, ast.For):
+                    items = eval_str_iter(stmt.iter, local_seqs, consts)
+                    if items:
+                        for item in items:
+                            sub_loop = dict(loop_vars)
+                            if isinstance(stmt.target, ast.Name):
+                                sub_loop[stmt.target.id] = item[0]
+                            elif (
+                                isinstance(stmt.target, ast.Tuple)
+                                and stmt.target.elts
+                                and isinstance(stmt.target.elts[0], ast.Name)
+                            ):
+                                sub_loop[stmt.target.elts[0].id] = item[0]
+                            walk_block(stmt.body, sub_loop, local_seqs)
+                        continue
+                    walk_block(stmt.body, loop_vars, local_seqs)
+                elif isinstance(stmt, ast.If):
+                    walk_block(stmt.body, loop_vars, local_seqs)
+                    walk_block(stmt.orelse, loop_vars, local_seqs)
+                elif isinstance(stmt, ast.With):
+                    walk_block(stmt.body, loop_vars, local_seqs)
+                elif (
+                    isinstance(stmt, ast.Assign)
+                    and len(stmt.targets) == 1
+                    and isinstance(stmt.targets[0], ast.Name)
+                ):
+                    var = stmt.targets[0].id
+                    if isinstance(stmt.value, (ast.Tuple, ast.List)) and all(
+                        isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                        for elt in stmt.value.elts
+                    ):
+                        local_seqs[var] = tuple(
+                            elt.value
+                            for elt in stmt.value.elts
+                            if isinstance(elt, ast.Constant)
+                            and isinstance(elt.value, str)
+                        )
+                    elif isinstance(stmt.value, ast.Dict) and all(
+                        isinstance(key, ast.Constant) and isinstance(key.value, str)
+                        for key in stmt.value.keys
+                    ):
+                        local_seqs[var] = tuple(
+                            key.value
+                            for key in stmt.value.keys
+                            if isinstance(key, ast.Constant)
+                            and isinstance(key.value, str)
+                        )
+                    handle_call(stmt.value, var, loop_vars)
+                elif isinstance(stmt, ast.Expr):
+                    handle_call(stmt.value, None, loop_vars)
+                elif isinstance(stmt, ast.Return) and stmt.value is not None:
+                    handle_call(stmt.value, None, loop_vars)
+
+        walk_block(fn_node.body, {}, {})
+
+    walk_fn(entry_path, loaded[0]["_parser"], {})
+
+    def collect_leaves(prefix: tuple[str, ...]) -> list[str]:
+        if prefix not in children or not children[prefix]:
+            return ["litai " + " ".join(prefix)] if prefix else []
+        out: list[str] = []
+        if prefix and not required_map.get(prefix, False):
+            out.append("litai " + " ".join(prefix))
+        for name in sorted(children[prefix]):
+            out.extend(collect_leaves((*prefix, name)))
+        return out
+
+    return tuple(collect_leaves(()))
+
+
+def _extract_documented_cli_verbs(markdown: str) -> list[str] | None:
+    """Parse the top-level ```text command inventory in configuration-and-cli.md."""
+
+    marker = "```text\n"
+    start_idx = markdown.find(marker)
+    if start_idx == -1:
+        return None
+    start = start_idx + len(marker)
+    end = markdown.find("```", start)
+    if end == -1:
+        return None
+    documented: list[str] = []
+    for line in markdown[start:end].splitlines():
+        raw = line.strip()
+        if not raw.startswith("litai"):
+            continue
+        tokens: list[str] = []
+        for token in raw.split()[1:]:
+            if (
+                token.startswith("[")
+                or token.startswith("--")
+                or "PATH" in token
+                or token.startswith("URL")
+            ):
+                break
+            tokens.append(token)
+        documented.append("litai" + ((" " + " ".join(tokens)) if tokens else ""))
+    return documented
+
+
+def check_cli_verb_docs_inventory(
+    repo_root: Path, *, revision: str | None = None
+) -> EnforcerResult:
+    """Verify every public CLI verb appears once in configuration-and-cli.md."""
+
+    enforcer_id = "cli-verb-docs-inventory-drift"
+    target = revision or "working-tree"
+    reader = _TreeReader(repo_root, revision)
+    findings: list[StructuralFinding] = []
+
+    docs_path = "docs/user/configuration-and-cli.md"
+    markdown = reader.read_text(docs_path)
+    if markdown is None:
+        return EnforcerResult(
+            enforcer_id,
+            target,
+            False,
+            (StructuralFinding(enforcer_id, docs_path, f"{docs_path} is missing"),),
+        )
+    documented = _extract_documented_cli_verbs(markdown)
+    if documented is None:
+        return EnforcerResult(
+            enforcer_id,
+            target,
+            False,
+            (
+                StructuralFinding(
+                    enforcer_id,
+                    docs_path,
+                    "missing ```text command inventory fence in "
+                    "configuration-and-cli.md",
+                ),
+            ),
+        )
+    shipped = _extract_public_cli_verbs_from_tree(reader)
+    if shipped is None:
+        return EnforcerResult(
+            enforcer_id,
+            target,
+            False,
+            (
+                StructuralFinding(
+                    enforcer_id,
+                    "src/literate_ai/cli/dispatch.py",
+                    "unable to parse public CLI parser definition",
+                ),
+            ),
+        )
+
+    seen: set[str] = set()
+    duplicates: set[str] = set()
+    for verb in documented:
+        if verb in seen:
+            duplicates.add(verb)
+        seen.add(verb)
+    for verb in sorted(duplicates):
+        findings.append(
+            StructuralFinding(
+                enforcer_id,
+                docs_path,
+                f"duplicate CLI verb in command inventory: {verb!r}",
+            )
+        )
+    for verb in shipped:
+        if verb not in seen:
+            findings.append(
+                StructuralFinding(
+                    enforcer_id,
+                    docs_path,
+                    f"public CLI verb omitted from command inventory: {verb!r}",
+                )
+            )
+    return EnforcerResult(enforcer_id, target, not findings, tuple(findings))
+
+
+def _extract_string_literals_from_ast(node: ast.AST) -> set[str]:
+    """Collect string constants inside literal sets/frozensets/tuples/lists."""
+
+    found: set[str] = set()
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        found.add(node.value)
+    elif isinstance(node, (ast.Set, ast.Tuple, ast.List)):
+        for elt in node.elts:
+            found.update(_extract_string_literals_from_ast(elt))
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        if node.func.id in {"frozenset", "set", "tuple", "list"}:
+            for arg in node.args:
+                found.update(_extract_string_literals_from_ast(arg))
+    return found
+
+
+def check_ci_workflow_policy_coverage(
+    repo_root: Path, *, revision: str | None = None
+) -> EnforcerResult:
+    """Verify every tracked .github/ file is mapped in select_ci_profile.py."""
+
+    enforcer_id = "ci-workflow-policy-unmapped"
+    target = revision or "working-tree"
+    reader = _TreeReader(repo_root, revision)
+    findings: list[StructuralFinding] = []
+
+    selector_path = "scripts/select_ci_profile.py"
+    source = reader.read_text(selector_path)
+    if source is None:
+        return EnforcerResult(
+            enforcer_id,
+            target,
+            False,
+            (
+                StructuralFinding(
+                    enforcer_id, selector_path, f"{selector_path} is missing"
+                ),
+            ),
+        )
+    try:
+        tree = ast.parse(source, filename=selector_path)
+    except SyntaxError as exc:
+        return EnforcerResult(
+            enforcer_id,
+            target,
+            False,
+            (StructuralFinding(enforcer_id, selector_path, f"syntax error: {exc}"),),
+        )
+
+    mapped_files: set[str] = set()
+    mapped_prefixes: set[str] = set()
+    file_vars = {
+        "_CI_POLICY_FILES",
+        "_DOCUMENTATION_FILES",
+        "_QUALIFICATION_FIXTURE_FILES",
+        "_CORE_FILES",
+    }
+    prefix_vars = {"_DOCUMENTATION_PREFIXES", "_CORE_PREFIXES"}
+    for node in tree.body:
+        name: str | None = None
+        value: ast.AST | None = None
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
+            name, value = node.targets[0].id, node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            name, value = node.target.id, node.value
+        if name is None or value is None:
+            continue
+        if name in file_vars:
+            mapped_files.update(_extract_string_literals_from_ast(value))
+        elif name in prefix_vars:
+            mapped_prefixes.update(_extract_string_literals_from_ast(value))
+        elif name == "TIER2_ECOSYSTEM_PACKS" and isinstance(value, ast.Dict):
+            for pack_node in value.values:
+                if not isinstance(pack_node, ast.Dict):
+                    continue
+                for k_node, v_node in zip(
+                    pack_node.keys, pack_node.values, strict=True
+                ):
+                    if isinstance(k_node, ast.Constant) and k_node.value == "files":
+                        mapped_files.update(_extract_string_literals_from_ast(v_node))
+                    elif (
+                        isinstance(k_node, ast.Constant) and k_node.value == "prefixes"
+                    ):
+                        mapped_prefixes.update(
+                            _extract_string_literals_from_ast(v_node)
+                        )
+
+    github_files = reader.list_files(".github")
+    for path in github_files:
+        if path in mapped_files or any(
+            path.startswith(prefix) for prefix in mapped_prefixes
+        ):
+            continue
+        findings.append(
+            StructuralFinding(
+                enforcer_id,
+                path,
+                f"{path!r} is unmapped in {selector_path} and fails closed to "
+                "Tier-2 nuclear CI fanout",
+            )
+        )
+    return EnforcerResult(enforcer_id, target, not findings, tuple(findings))
+
+
 EnforcerCallable = Callable[..., EnforcerResult]
 
 STRUCTURAL_ENFORCERS: Mapping[str, EnforcerCallable] = {
@@ -699,6 +1357,9 @@ STRUCTURAL_ENFORCERS: Mapping[str, EnforcerCallable] = {
     "agent-skill-template-drift": check_agent_skill_template_parity,
     "roadmap-goal-heading-and-anchor-drift": check_roadmap_goal_heading_and_anchors,
     "runtime-source-test-import-leak": check_runtime_source_test_imports,
+    "template-package-data-drift": check_template_package_data_coverage,
+    "cli-verb-docs-inventory-drift": check_cli_verb_docs_inventory,
+    "ci-workflow-policy-unmapped": check_ci_workflow_policy_coverage,
 }
 
 
@@ -800,6 +1461,70 @@ DEFAULT_RULE_TO_ENFORCER_TABLE: tuple[RuleToEnforcerEntry, ...] = (
         ),
         historical_fix_commits=("9f2d948e93e95fc34dbdf77e64a0037d4f139432",),
         pre_fix_proof_commits=("9f2d948e93e95fc34dbdf77e64a0037d4f139432~1",),
+    ),
+    RuleToEnforcerEntry(
+        class_id="template-package-data-drift",
+        rule=(
+            "Every project_template file referenced by _TEMPLATE_FILES or "
+            "_STARTER_TEMPLATE_FILES in project_initialization.py must match "
+            "[tool.setuptools.package-data].'literate_ai.project_template' in "
+            "pyproject.toml"
+        ),
+        enforcer_level="types_lint_ci",
+        enforcer_symbol=(
+            "literate_ai.recurring_mistake_correction:"
+            "check_template_package_data_coverage"
+        ),
+        historical_fix_commits=(
+            "3f6fe1a9e2e0a0758438b2f2c8d33f24f4677731",
+            "873af6d28ccb00162b28016db48d5700bfdc492f",
+        ),
+        pre_fix_proof_commits=(
+            "3f6fe1a9e2e0a0758438b2f2c8d33f24f4677731~1",
+            "b6b74e129ea8d4416a3f8271dea1815784cd61a6",
+        ),
+    ),
+    RuleToEnforcerEntry(
+        class_id="cli-verb-docs-inventory-drift",
+        rule=(
+            "Every public CLI verb registered in src/literate_ai/cli/dispatch.py "
+            "(and delegated subparsers) must appear once in the top-level command "
+            "inventory of docs/user/configuration-and-cli.md"
+        ),
+        enforcer_level="types_lint_ci",
+        enforcer_symbol=(
+            "literate_ai.recurring_mistake_correction:check_cli_verb_docs_inventory"
+        ),
+        historical_fix_commits=(
+            "7c2983b4ba230827b8dd7e83bd5b98fb343cbb4a",
+            "45ba50ebc02dd1c466fc6b0af7376268a48b735c",
+            "b84e0a5570588789fc2fdcd12b4a4c5f81d06704",
+        ),
+        pre_fix_proof_commits=(
+            "7c2983b4ba230827b8dd7e83bd5b98fb343cbb4a~1",
+            "45ba50ebc02dd1c466fc6b0af7376268a48b735c~1",
+            "b84e0a5570588789fc2fdcd12b4a4c5f81d06704~1",
+        ),
+    ),
+    RuleToEnforcerEntry(
+        class_id="ci-workflow-policy-unmapped",
+        rule=(
+            "Every tracked file under .github/ must be explicitly mapped in "
+            "scripts/select_ci_profile.py so workflow/policy edits never fail "
+            "closed to Tier-2 nuclear CI fanout"
+        ),
+        enforcer_level="types_lint_ci",
+        enforcer_symbol=(
+            "literate_ai.recurring_mistake_correction:check_ci_workflow_policy_coverage"
+        ),
+        historical_fix_commits=(
+            "615510f086093c9329cceac5c9d66baddd562e92",
+            "9c7d4c0877b23a9aad3302edd2ee798f0168b0e6",
+        ),
+        pre_fix_proof_commits=(
+            "9c7d4c0877b23a9aad3302edd2ee798f0168b0e6",
+            "b84e0a5570588789fc2fdcd12b4a4c5f81d06704",
+        ),
     ),
 )
 
@@ -997,9 +1722,12 @@ __all__ = [
     "STRUCTURAL_ENFORCERS",
     "StructuralFinding",
     "check_agent_skill_template_parity",
+    "check_ci_workflow_policy_coverage",
+    "check_cli_verb_docs_inventory",
     "check_roadmap_goal_heading_and_anchors",
     "check_runtime_source_test_imports",
     "check_schema_public_id_index",
+    "check_template_package_data_coverage",
     "mine_recurring_mistake_clusters",
     "render_rule_to_enforcer_markdown",
     "run_structural_enforcers",

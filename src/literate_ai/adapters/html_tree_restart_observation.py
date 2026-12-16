@@ -16,6 +16,7 @@ import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+from literate_ai._lazy import load_symbol
 from literate_ai.contracts.blobs import BlobRef
 from literate_ai.contracts.html_trees import HtmlTreeRenderRequest
 from literate_ai.contracts.identity import ContentIdentity, canonical_json_bytes
@@ -254,7 +255,11 @@ def observe_recorded_html_tree_output(
     index_includes_evidence = False
     if _index_observation is not None:
         from .html_tree_recorded_recovery_index import RecordedRecoveryIndexObservation
-        from .html_tree_recovery_index import _require_recovery_index_selection
+
+        _require_recovery_index_selection = load_symbol(
+            "literate_ai.adapters.html_tree_recovery_index",
+            "_require_recovery_index_selection",
+        )
 
         index_includes_evidence = (
             type(_index_observation) is RecordedRecoveryIndexObservation

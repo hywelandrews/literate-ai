@@ -381,6 +381,22 @@ class CachedCodingCliSourceGenerationRunner:
         prepared: PreparedComponentGenerationNode[Any, Any],
         /,
     ) -> SourceGenerationRunOutput:
+        output = self._run(prepared, restore_only=False)
+        assert output is not None
+        return output
+
+    def restore_source_only(
+        self, prepared: PreparedComponentGenerationNode[Any, Any]
+    ) -> SourceGenerationRunOutput | None:
+        """Materialize cached bytes and record only current source custody."""
+        return self._run(prepared, restore_only=True)
+
+    def _run(
+        self,
+        prepared: PreparedComponentGenerationNode[Any, Any],
+        *,
+        restore_only: bool,
+    ) -> SourceGenerationRunOutput | None:
         if not isinstance(prepared, PreparedComponentGenerationNode):
             raise TypeError("prepared must be a PreparedComponentGenerationNode")
         if not isinstance(prepared.recipe, GenerationRecipe):
@@ -402,6 +418,8 @@ class CachedCodingCliSourceGenerationRunner:
         if self.workspace_binding is not None:
             self.workspace_binding.require_current(prepared, fresh=True)
         if self.retained_source is not None:
+            if restore_only:
+                return None
             key = self.planned_cache_key(prepared)
             if self.assets_by_revision:
                 raise CachedCodingCliSourceGenerationError(
@@ -436,13 +454,20 @@ class CachedCodingCliSourceGenerationRunner:
         )
         if self.workspace_binding is not None:
             self.workspace_binding.require_current(prepared, fresh=True)
-        generation = self.generator.generate(
+        generate = (
+            self.generator.restore_source_only
+            if restore_only
+            else self.generator.generate
+        )
+        generation = generate(
             prepared.recipe,
             output_root=Path(prepared.workspace.locator),
             execution_plan=invocation.execution_plan,
             stage_request=stage_request,
             bounded_prompt=bounded_prompt,
         )
+        if generation is None:
+            return None
         if self.workspace_binding is not None:
             self.workspace_binding.require_current(prepared)
         output = self._record(
@@ -450,14 +475,16 @@ class CachedCodingCliSourceGenerationRunner:
             invocation,
             generation,
             planned_request_identity=cache_key.request_identity,
+            restored_source=restore_only,
         )
         if self.workspace_binding is not None:
             self.workspace_binding.require_current(prepared)
         self._candidate_cache_keys[output.candidate_identity.uri] = cache_key
-        self._pending_candidates[output.candidate_identity.uri] = (
-            output.candidate,
-            generation,
-        )
+        if not restore_only:
+            self._pending_candidates[output.candidate_identity.uri] = (
+                output.candidate,
+                generation,
+            )
         return output
 
     @staticmethod
@@ -526,6 +553,19 @@ class CachedCodingCliSourceGenerationRunner:
     def publish_accepted_candidate(self, candidate: GeneratedSourceCandidate) -> None:
         """Publish a cache entry only after outer lifecycle acceptance."""
 
+        self.generator.accept(self._require_pending_generation(candidate))
+        del self._pending_candidates[candidate.identity.uri]
+
+    def remember_validated_source(self, candidate: GeneratedSourceCandidate) -> None:
+        """Store source-only bytes after current candidate custody succeeds."""
+        self.generator.remember_validated_source(
+            self._require_pending_generation(candidate)
+        )
+        del self._pending_candidates[candidate.identity.uri]
+
+    def _require_pending_generation(
+        self, candidate: GeneratedSourceCandidate
+    ) -> CodingCliGeneration:
         if not isinstance(candidate, GeneratedSourceCandidate):
             raise TypeError("candidate must be a GeneratedSourceCandidate")
         pending = self._pending_candidates.get(candidate.identity.uri)
@@ -540,8 +580,7 @@ class CachedCodingCliSourceGenerationRunner:
                 "source_generation.candidate_substituted",
                 "candidate differs from the exact pending source candidate",
             )
-        self.generator.accept(generation)
-        del self._pending_candidates[candidate.identity.uri]
+        return generation
 
     def publish(self, membership: StandardSourceCacheMembership) -> ContentIdentity:
         """Publish one exact Standard membership after its node accepted."""
@@ -580,6 +619,7 @@ class CachedCodingCliSourceGenerationRunner:
         generation: CodingCliGeneration | None,
         *,
         planned_request_identity: ContentIdentity,
+        restored_source: bool = False,
     ) -> SourceGenerationRunOutput:
         recipe = prepared.recipe
         stage_request = invocation.stage_request
@@ -752,6 +792,11 @@ class CachedCodingCliSourceGenerationRunner:
                 "tree_record": tree_record.to_dict(),
                 "coding_cli": generation.coding_cli,
                 "model": generation.model,
+                **(
+                    {"materialized_from": "local-source-only-cache"}
+                    if restored_source
+                    else {}
+                ),
                 "coding_cli_tool_binding_identity": (
                     generation.coding_cli_tool_binding_identity
                 ),

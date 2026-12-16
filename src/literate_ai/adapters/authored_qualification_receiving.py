@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from literate_ai._lazy import load_symbols
 from literate_ai.adapters.authored_qualification_authority import (
     read_current_authored_qualification_authority,
 )
@@ -208,9 +209,13 @@ def reopen_authored_qualification_archive(
     probing or invoking any coding CLI, projects current recipes and native
     command contracts, and reopens every clean run in the archive.
     """
-    from literate_ai.adapters.authored_qualification_projection import (
+    (
         open_current_authored_qualification_projection,
         reopen_projected_authored_qualification,
+    ) = load_symbols(
+        "literate_ai.adapters.authored_qualification_projection",
+        "open_current_authored_qualification_projection",
+        "reopen_projected_authored_qualification",
     )
 
     if type(reference) is not AuthoredQualificationReference:

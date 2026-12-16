@@ -26,7 +26,7 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -591,6 +591,7 @@ def capture_base_dependency_closure(
     caller_paths: Sequence[str] = (),
     extra_dependency_paths: Sequence[str] = (),
     extra_toolchain_paths: Sequence[str] = (),
+    dependency_path_filter: Callable[[str], bool] | None = None,
     tcb_pin_identity: str | None = None,
 ) -> BaseClosureDigest:
     """Capture cryptographic base-dependency and toolchain closure at base_revision."""
@@ -610,14 +611,19 @@ def capture_base_dependency_closure(
     all_callers = tuple(sorted(set(discovered_callers) | set(caller_paths)))
     caller_blobs = {path: blobs.get(path, "ABSENT") for path in all_callers}
 
+    inferred_paths = (
+        blobs
+        if dependency_path_filter is None
+        else {path for path in blobs if dependency_path_filter(path)}
+    )
     dep_paths = sorted(
-        {path for path in blobs if _is_dependency_path(path)}
+        {path for path in inferred_paths if _is_dependency_path(path)}
         | set(extra_dependency_paths)
     )
     dep_blobs = {path: blobs.get(path, "ABSENT") for path in dep_paths}
 
     toolchain_paths = sorted(
-        {path for path in blobs if _is_toolchain_path(path)}
+        {path for path in inferred_paths if _is_toolchain_path(path)}
         | set(extra_toolchain_paths)
     )
     toolchain_blobs = {path: blobs.get(path, "ABSENT") for path in toolchain_paths}

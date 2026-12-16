@@ -4,8 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 import unittest
 from pathlib import Path
+
+from literate_ai.adapters.project_initialization import (
+    _STARTER_TEMPLATE_FILES,
+    _TEMPLATE_FILES,
+)
 
 ROOT = Path(__file__).parents[2] / "schemas" / "v1"
 V2_ROOT = Path(__file__).parents[2] / "schemas" / "v2"
@@ -220,6 +226,30 @@ class CatalogStructureTests(unittest.TestCase):
                 document["$schema"], "https://json-schema.org/draft/2020-12/schema"
             )
             walk(document)
+
+    def test_project_initialization_template_files_match_wheel_package_data(
+        self,
+    ) -> None:
+        repository = Path(__file__).resolve().parents[2]
+        definition = tomllib.loads(
+            (repository / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        patterns = definition["tool"]["setuptools"]["package-data"][
+            "literate_ai.project_template"
+        ]
+        template = repository / "src/literate_ai/project_template"
+        admitted = {
+            path.relative_to(template).as_posix()
+            for pattern in patterns
+            for path in template.glob(pattern)
+            if path.is_file()
+        }
+        declared = sorted(
+            set(_TEMPLATE_FILES.values()) | set(_STARTER_TEMPLATE_FILES.values())
+        )
+        missing_on_disk = [rel for rel in declared if not (template / rel).is_file()]
+        self.assertEqual(missing_on_disk, [])
+        self.assertEqual(sorted(set(declared) - admitted), [])
 
 
 if __name__ == "__main__":

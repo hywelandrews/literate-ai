@@ -56,9 +56,13 @@ def main():
         "docs/README.html",
         "docs/user/getting-started.html",
         "docs/user/html-repository-explorer.html",
+        "docs/conference/attendee-setup.html",
         "docs/conference/presenter-guide.html",
         "docs/presentations/literate-ai-evolution-conference/index.html",
+        "labs/README.html",
         "labs/00-grumpy-counter/index.html",
+        "labs/06-contained-catalog/index.html",
+        "labs/13-workers-tasks-release/index.html",
         "downloads/literate-ai-conference-kit.zip",
         "media/courses/eight-hours-to-make-coffee/video/eight-hours-to-make-coffee.mp4",
         "media/courses/eight-hours-to-make-coffee/video/eight-hours-to-make-coffee.vtt",
@@ -66,6 +70,12 @@ def main():
     for item in required:
         if not (SITE / item).is_file():
             findings.append(f"missing attendee artifact: {item}")
+    site_lab_pages = sorted((SITE / "labs").glob("*/index.html"))
+    if len(site_lab_pages) != 14:
+        findings.append(
+            "site must contain 14 independent lab HTML files, "
+            f"found {len(site_lab_pages)}"
+        )
     with ZipFile(SITE / "downloads/literate-ai-conference-kit.zip") as archive:
         names = archive.namelist()
         if len(names) != len(set(names)):
@@ -88,9 +98,14 @@ def main():
                     if name.startswith("labs/") and name.endswith("/index.html")
                 ]
             )
-            != 6
+            != 14
         ):
-            findings.append("offline kit must contain six independent lab HTML files")
+            findings.append("offline kit must contain 14 independent lab HTML files")
+        start_here = archive.read("START-HERE.txt").decode("utf-8")
+        if "1.3.1" in start_here or "1.4 is development" in start_here:
+            findings.append(
+                "offline kit START-HERE.txt contains stale 1.3.1/1.4 posture"
+            )
         bad = archive.testzip()
         if bad:
             findings.append(f"offline kit has corrupt member: {bad}")

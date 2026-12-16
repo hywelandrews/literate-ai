@@ -85,7 +85,7 @@ model-egress trust boundary — none abbreviated for time the way a deck must ab
    8.1. The next hardening horizon
       8.1.1. Operator adoption is now an explicit front door
       8.1.2. Exact scheduling, cache, package, and native acceptance slices
-      8.1.3. What 1.4 adds: runtime isolation, native repair, and qualification diagnostics
+      8.1.3. What 1.5.0 and 1.5.1 deliver: containment, native-first adoption, atomic composition, and tiered scale
       8.1.4. Production containment backends
       8.1.5. Multi-entrypoint deployment and rollback
       8.1.6. Native application-package formats
@@ -112,20 +112,26 @@ strict/loose trunk-first patch authority, the required `Literate-AI-Release` pul
 line, and marker-based safe collection after worktree/PR inspection. It SHALL distinguish
 LitAI command enforcement from forge protection and make no claim that forge settings are
 live merely because policy exists. It SHALL also describe the continuous
-contribution sweep and authenticated document-pair preflight required for major and
-minor cuts, without claiming that `v1.4.0` is already published.
+contribution sweep, bounded release trains (ADR 0085), and authenticated document-pair
+preflight required for major cuts and opt-in releases (`1.5.1`), without claiming that
+`v1.5.1` is already published.
 
-The 1.4 edition SHALL keep the 1.3 foundation (reviewed original-source first binding,
-target-bound Python projection, FreeBSD worker/target foundations, native SDK tree
-custody, retained execution hardening, bounded candidate repair, cross-host workers,
-Mix builds, forge coordination, tiered local-first qualification, and the twelve-gate
-release check) and SHALL describe the 1.4 additions: bounded Codex runtime state and
-remote catalog isolation, native Rust candidate repair loops, structured qualification
-diagnostics, cross-Component case deduplication, bounded per-module timing export, CUDA
-signal separation, and reviewed project-identity migration. It SHALL distinguish those
-landed framework slices from multi-worker FreeBSD HTTP cache qualification, authored-graph
-qualification, accepted-cache discovery, observation/scale tuning, and broader
-existing-repository adoption flows deferred to 1.5.0.
+The `1.5.1` edition SHALL keep the `1.4` foundation (bounded Codex runtime isolation,
+native Rust candidate repair, structured qualification diagnostics, cross-Component case
+deduplication, bounded per-module timing export, CUDA signal separation, and reviewed
+project-identity migration) and SHALL describe the shipped `v1.5.0` capabilities and
+`1.5.1` refresh scope: derived-project `litai/` containment (ADR 0071) with
+`litai project layout plan/apply/recover`, native-first `litai onboard adopt`/`create`/
+`remove`, atomic `litai project native-child`, `litai project qualify` and retained
+receipt promotion, Rust/Cargo and sealed TypeScript npm SDK packages (`package-node-sdk`,
+ADR 0073), persistent canonicalized partial-clone lineage fetches and hunk-level 3-way
+merge, `litai worker align` with production action DAG and verified LAN shared caches,
+tiered CI (ADR 0084) with 28/28 Linux/macOS/Windows Tier 3 qualification green, Python
+3.11–3.15 wheel support (`PyYAML==6.0.4`), and the expanded progressive lab curriculum
+(`00`–`13`). It SHALL distinguish those delivered and `1.5.1`-scoped slices from
+`1.6.0`-deferred scale limits, full cross-OS retained-unit packaging, Windows ARM64 host
+realization, FreeBSD first-class qualification, longitudinal SDLC telemetry (ADR 0089),
+and OS-sandboxed production containment backends.
 
 ## Style
 
@@ -135,8 +141,9 @@ text — this becomes a native Google Doc with real heading styles, not an expor
 
 ## Edition cadence
 
-Label the local `.docx` and the published Google Doc as the last major or minor
-*edition* (this regeneration is the 1.4.0 edition). Realize the `.docx` with the
-project-local `python-docx` path (`build_narrative.py`); do not make the Codex
-`documents` plugin a hidden requirement. Patch releases keep README citations on that
-edition without regenerating.
+Label the local `.docx` and the published Google Doc as the current major, minor, or
+opt-in collateral *edition* (this regeneration is the `1.5.1` edition, opted in via
+`literate.release.json`). Realize the `.docx` with the project-local `python-docx` path
+(`build_narrative.py`); do not make the Codex `documents` plugin a hidden requirement.
+Routine patch releases without collateral opt-in keep README citations on the last
+published edition without regenerating.

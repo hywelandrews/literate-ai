@@ -456,11 +456,17 @@ def project_recorded_legacy_wrapper_authority(
             inventory, baseline, _workflow_template=workflow
         ).items()
     }
-    # Lexical rendering only. Actual retained cwd/native namespace validation
-    # remains mandatory at the original source owner; never Path.resolve here.
-    rendered["litai.harness.mk"] = _MAKE(
-        inventory, legacy_directory=implementation_directory, legacy_root=None
-    ).encode("utf-8")
+    # Both canonical formats use lexical rendering only. Actual retained cwd/native
+    # namespace validation remains mandatory at the original source owner.
+    for include_documentation_targets in (True, False):
+        rendered["litai.harness.mk"] = _MAKE(
+            inventory,
+            legacy_directory=implementation_directory,
+            legacy_root=None,
+            _include_documentation_targets=include_documentation_targets,
+        ).encode("utf-8")
+        if rendered["litai.harness.mk"] == wrapper:
+            break
     epoch = None
     if (
         rendered != original_entry_bytes

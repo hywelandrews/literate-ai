@@ -19,6 +19,7 @@ from literate_ai.application.component_generation_preparation import (
 )
 from literate_ai.application.source_generation_scheduling import (
     ComponentContextEvidenceRecorder,
+    ComponentSourceGenerationResumeProvider,
     ComponentSourceGenerationRunner,
     schedule_source_generation_executions,
     validate_prepared_component_generation_node,
@@ -275,6 +276,7 @@ class StandardProjectApplicationService:
         resume_candidates: Mapping[str, SourceGenerationResumeCandidate] | None = None,
         max_parallelism: int = 1,
         context_evidence_recorder: ComponentContextEvidenceRecorder | None = None,
+        resume_provider: ComponentSourceGenerationResumeProvider | None = None,
     ) -> ProjectSourceGenerationCustody:
         """Generate all planned source trees and retain their complete custody."""
 
@@ -288,6 +290,7 @@ class StandardProjectApplicationService:
             runner=runner,
             max_parallelism=max_parallelism,
             context_evidence_recorder=context_evidence_recorder,
+            resume_provider=resume_provider,
         )
         nodes = prepared.nodes_by_revision
         components = tuple(

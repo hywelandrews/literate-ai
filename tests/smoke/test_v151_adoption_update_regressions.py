@@ -1579,11 +1579,15 @@ class Bug13UnreferencedDocumentationAssetTests(unittest.TestCase):
             layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
         )
 
-        # Simulate a pre-1.5.0 repo where docs/roadmap/release-goals.json did
-        # not yet exist and active-work.md did not reference it.
-        goals_file = root / "docs" / "roadmap" / "release-goals.json"
-        if goals_file.exists():
-            goals_file.unlink()
+        # Simulate a pre-1.5.0 repo where docs/roadmap/release-goals.json and
+        # docs/impact-map.json (added in 1.5.2, also linked from active-work.md)
+        # did not yet exist and active-work.md did not reference them.
+        for added_asset in (
+            root / "docs" / "roadmap" / "release-goals.json",
+            root / "docs" / "impact-map.json",
+        ):
+            if added_asset.exists():
+                added_asset.unlink()
 
         policy_file = root / "literate.release.json"
         if include_release_policy:
@@ -1616,7 +1620,7 @@ class Bug13UnreferencedDocumentationAssetTests(unittest.TestCase):
 
         baseline_path = root / ".literate" / "initialization-baseline.json"
         baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-        removed_paths = {"docs/roadmap/release-goals.json"}
+        removed_paths = {"docs/roadmap/release-goals.json", "docs/impact-map.json"}
         if not include_release_policy:
             removed_paths.add("literate.release.json")
         baseline["files"] = [
@@ -1674,11 +1678,16 @@ class Bug13UnreferencedDocumentationAssetTests(unittest.TestCase):
                 "litai/docs/roadmap/release-goals.json",
                 refused.get("documentation-asset-unreferenced", []),
             )
+            self.assertIn(
+                "litai/docs/impact-map.json",
+                refused.get("documentation-asset-unreferenced", []),
+            )
             self.assertIn("hint", result["framework"]["applied"])
             self.assertIn("active-work.md", result["framework"]["applied"]["hint"])
             self.assertFalse(
                 (root / "litai" / "docs" / "roadmap" / "release-goals.json").exists()
             )
+            self.assertFalse((root / "litai" / "docs" / "impact-map.json").exists())
             self.assertIn(
                 "Custom Active Work Queue",
                 (root / "litai" / "docs" / "roadmap" / "active-work.md").read_text(

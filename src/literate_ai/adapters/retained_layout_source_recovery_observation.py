@@ -10,6 +10,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from literate_ai._lazy import load_symbol
 from literate_ai.contracts.identity import canonical_identity, canonical_json_bytes
 
 from .retained_layout_recovery import read_layout_recovery_intent
@@ -74,7 +75,10 @@ def observe_source_recovery(
     """Observe exact causal progress; never infer a new recovery direction."""
     if type(journal) is not StoredSourceRecoveryJournal:
         raise TypeError("Typed source recovery journal required")
-    from .retained_layout_source_recovery_history import require_source_recovery_tip
+    require_source_recovery_tip = load_symbol(
+        "literate_ai.adapters.retained_layout_source_recovery_history",
+        "require_source_recovery_tip",
+    )
 
     require_source_recovery_tip(journal)
     root = _root(Path(project_root))

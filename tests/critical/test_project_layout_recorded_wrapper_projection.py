@@ -8,6 +8,7 @@ can issue an original live retained-source owner or grant movement authority.
 from __future__ import annotations
 
 import copy
+import os
 import unittest
 from dataclasses import replace
 from importlib.resources import files
@@ -400,6 +401,51 @@ class RecordedWrapperProjectionTests(unittest.TestCase):
             result.implementation_directory, args["implementation_directory"]
         )
         self.assertFalse(hasattr(result, "require_current"))
+
+    def pre_documentation_fixture(self):
+        args = self.fixture(
+            commands={
+                "build": "make -f Makefile",
+                "test": "make -f Makefile test",
+                "package": "make -f Makefile package",
+            },
+        )
+        # The pre-PR renderer for these same commands added native cwd quoting
+        # (and cmd.exe selection on Windows), but not documentation targets.
+        if os.name == "nt":
+            wrapper = _RELEASED_131_MAKE.replace(
+                b"\n\nbuild:", b"\nSHELL := cmd.exe\n.SHELLFLAGS := /c\n\nbuild:"
+            ).replace(b"cd $(LITAI_LEGACY)", b'cd /d "$(LITAI_LEGACY)"')
+        else:
+            wrapper = _RELEASED_131_MAKE.replace(
+                b"cd $(LITAI_LEGACY)", b"cd '$(subst ','\"'\"',$(LITAI_LEGACY))'"
+            )
+        args["original_entry_bytes"]["litai.harness.mk"] = wrapper
+        return args
+
+    def test_pre_documentation_wrapper_preserves_all_seven_exact_outputs(self):
+        args = self.pre_documentation_fixture()
+        with patch.object(Path, "resolve", side_effect=AssertionError("resolved")):
+            result = production.project_recorded_legacy_wrapper_authority(**args)
+        for attribute in ("original_bytes", "prospective_bytes"):
+            self.assertEqual(
+                {entry.logical: getattr(entry, attribute) for entry in result.entries},
+                args["original_entry_bytes"],
+            )
+
+    def test_pre_documentation_wrapper_does_not_admit_edits(self):
+        for name, before, after in (
+            ("litai.harness.mk", b"make -f Makefile test\n", b"make test\n"),
+            ("routing/legacy-adoption.json", b"\n", b"\n\n"),
+        ):
+            with self.subTest(name=name):
+                args = self.pre_documentation_fixture()
+                entries = args["original_entry_bytes"]
+                entries[name] = entries[name].replace(before, after, 1)
+                with self.assertRaisesRegex(
+                    ValueError, "differ from original producer"
+                ):
+                    production.project_recorded_legacy_wrapper_authority(**args)
 
     def test_private_original_resource_hook_preserves_default_renderer_exactly(self):
         args = self.fixture()

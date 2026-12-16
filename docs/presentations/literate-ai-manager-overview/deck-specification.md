@@ -105,22 +105,25 @@ collection with worktree and pull-request inspection. Keep 26 slides by revising
     inventory is not a claim that every cell has passed.
 16. One authority connects roadmap to operations.
 17. Existing systems become starting knowledge.
-18. `litai` separates deterministic local/configuration/document operations, package
-    planning, native construction, independent verification, and release control
-    without becoming the native build or package manager.
+18. `litai` separates deterministic local/configuration/document operations, onboarding
+    (`create`/`adopt`/`remove`), contained project layout/native-child/qualify commands,
+    worker alignment, hunk-level 3-way updates, package planning, native construction,
+    independent verification, and release control without becoming the native build or
+    package manager.
 
 ### Release engineering (labeled technical sequence)
 
 19. Release checks resume from where they stopped, not from zero. Draw every name in
-    the current Makefile `RELEASE_GATES` list (12 as of 1.4.0).
+    the current Makefile `RELEASE_GATES` list (12 as of 1.5.x).
 20. Release Policy: writable `main`, exact-main RCs, and locked release lines. Preserve
     the one-gate target diagram while making the policy explicit: only README Release
     Engineers merge or create/publish major/minor; configured loose writers get only a
     reason-bearing, trunk-first patch break-glass. Show the required PR trailer and state
     that LitAI enforcement should be mirrored by forge settings. Caption or notes must
-    also name the continuous contribution sweep and authenticated document-pair
-    preflight. Speaker notes carry merged/dead markers, safe GC, worktree/PR inspection,
-    and the GitLab boundary.
+    also name the continuous contribution sweep, bounded release trains (ADR 0085,
+    15-goal cap starting at 1.6.0, parallel release lines, opt-in collateral policy),
+    and authenticated document-pair preflight. Speaker notes carry merged/dead markers,
+    safe GC, worktree/PR inspection, and the GitLab boundary.
 21. Every generation, build, test, and release step times itself, so the system can
     answer where the minutes went, not just whether it passed.
 22. Every release is provenance-pinned and leaves a hierarchical evidence closure: the
@@ -130,14 +133,18 @@ collection with worktree and pull-request inspection. Keep 26 slides by revising
 
 ### Consequences (continued)
 
-23. The 1.4 release builds on the 1.3 retained-source and native-custody foundation.
-    It adds bounded Codex runtime state and remote catalog isolation, native Rust
-    candidate repair loops, structured qualification parity diagnostics, cross-Component
-    generated test-case inventory deduplication, bounded per-module timing export, CUDA
-    target signal separation, and reviewed project-identity migration. Distinguish these
-    implemented framework slices from multi-worker FreeBSD HTTP cache qualification,
-    authored-graph qualification, accepted-cache discovery across revisions, and
-    observation/scale tuning deferred to 1.5.0.
+23. The 1.5.0 / 1.5.1 edition delivers contained native-first delivery, atomic
+    composition, and tiered cross-platform scale: `litai/` containment (ADR 0071) and
+    `litai project layout plan/apply/recover`, native-first `litai onboard adopt` /
+    `create` / `remove`, atomic `litai project native-child`, `litai project qualify`
+    and retained receipt promotion, Rust/Cargo and sealed TypeScript npm SDK packages
+    (`package-node-sdk`, ADR 0073), persistent canonicalized partial-clone lineage
+    fetches and hunk-level 3-way merge, `litai worker align` with production action
+    DAG and verified LAN shared caches, tiered CI (ADR 0084) with 28/28 Linux/macOS/
+    Windows Tier 3 qualification green, Python 3.11–3.15 wheel support (`PyYAML==6.0.4`),
+    and the expanded progressive lab curriculum (`00`–`13`). Distinguish these from
+    `1.6.0`-deferred scale limits, Windows ARM64, FreeBSD first-class qualification,
+    longitudinal telemetry (ADR 0089), and OS-sandboxed containment backends.
 24. The end state is a living portfolio of intent.
 25. Start with one demanding application. Build for the portfolio.
 26. Build the system that builds the software.
@@ -146,11 +153,12 @@ collection with worktree and pull-request inspection. Keep 26 slides by revising
 
 The two-week horizon is a target, not a readiness guarantee. It covers four connected outcomes:
 
-1. Exercise installed 1.4 runtime-isolation, native-repair, qualification, and
-   native-custody slices against a demanding downstream application and carry them
-   through explicit evidence.
+1. Exercise installed 1.5.x contained native-first adoption (`litai/`), atomic
+   native-child composition, authored graph qualification, and retained receipt
+   promotion against a demanding downstream application with explicit evidence.
 2. Realize the production-containment contract as supported host backends.
-3. Automate multi-entrypoint deployment and durable-service operations without
-   weakening their separate authority boundaries.
-4. Extend native package construction from the qualified local Debian path to exact
-   remotely selected worker custody and the remaining provider formats.
+3. Advance 1.6.0 scale, Windows ARM64, FreeBSD qualification, longitudinal SDLC
+   telemetry (ADR 0089), and multi-entrypoint deployment operations without weakening
+   separate authority boundaries.
+4. Extend native package construction from verified pip, Conan, remote Linux `.deb`,
+   and sealed TypeScript npm SDK custody to the remaining provider formats.

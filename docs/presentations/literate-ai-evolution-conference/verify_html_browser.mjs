@@ -42,7 +42,10 @@ try {
     await page.keyboard.press("n");
     for (let number = 1; number <= 14; number += 1) {
       await page.evaluate(value => { window.location.hash = String(value); }, number);
-      await page.waitForFunction(value => document.querySelector(".slide.active")?.dataset.slide === String(value), {}, number);
+      await page.waitForFunction(value => {
+        const active = document.querySelector(".slide.active");
+        return active?.dataset.slide === String(value) && Number(getComputedStyle(active).opacity) >= 0.99;
+      }, {}, number);
       const geometry = await page.$eval(".slide.active", slide => {
         const root = slide.getBoundingClientRect();
         const escaped = [...slide.querySelectorAll("*")].filter(node => {

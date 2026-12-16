@@ -1,34 +1,34 @@
 {
   "schema": "literate-ai/conference-publication@1",
   "website": "https://jordanhubbard.github.io/literate-ai/",
-  "verified_source_revision": "0ef44bcd7282c8d3efb904e9049669b98de0d3a8",
   "first_successful_deployment": "https://github.com/jordanhubbard/literate-ai/actions/runs/40567956679",
-  "verification_scope": "Live public website and downloaded attendee artifacts; not software release qualification",
+  "refreshed_for_release": "1.5.1",
+  "verification_scope": "Refreshed v1.5.0 / 1.5.1 local static conference website, offline kit archive, HTML5/PPTX decks, and browser suite; live GitHub Pages deployment updates on merge to main via .github/workflows/conference-pages.yml",
   "site": {
-    "html_pages": 442,
-    "local_links_checked": 4149,
+    "html_pages": 3313,
+    "local_links_checked": 25217,
     "missing_local_links": 0,
     "browser_viewports": [1440, 390],
-    "browser_navigation_and_interaction_checks": 14,
-    "browser_findings": [],
-    "framework_flow_diagrams_rendered": 8
+    "browser_navigation_and_interaction_checks": 24,
+    "browser_findings": []
   },
-  "verified_live_assets_sha256": {
-    "docs/presentations/literate-ai-evolution-conference/index.html": "5243a93edda7a81c4ab93c3fb6268a208eafc3515872086ef95fd0c1b0d9b509",
+  "verified_assets_sha256": {
+    "docs/presentations/literate-ai-evolution-conference/index.html": "df38c445c4c4f7f5e89e4d0b3da894955f2396af7bc87d96cc4f39ee7e2e1a89",
+    "docs/presentations/literate-ai-evolution-conference/literate-ai-evolution-conference.pptx": "554850ca91d50daeed76170fbb524c77958bd2e6cbf85a67e1f0e34da1471bc6",
     "media/courses/eight-hours-to-make-coffee/video/eight-hours-to-make-coffee.mp4": "d01ce010654c55d6a1b3de16fa3cd8d640b758fe3559783236cfc9754e7d8e97",
     "media/courses/eight-hours-to-make-coffee/video/eight-hours-to-make-coffee.vtt": "0e6cbde161e0fe0e059cc61828366d06392d02ea08c9bb01983050932e1d1d16"
   },
-  "first_live_offline_kit": {
+  "offline_kit": {
     "url": "https://jordanhubbard.github.io/literate-ai/downloads/literate-ai-conference-kit.zip",
-    "sha256": "9c8705ea35ab85527152d5f4ff5fb18fa6bf151613c305d40d6d8af76f331575",
-    "crc_check": "passed on freshly downloaded archive",
+    "local_build_sha256": "b0e42e871f699c24e1bb19fb67017c814b8fbb3d3f8ca9b1f70f6b5b43af6635",
+    "crc_check": "passed on built archive",
     "embedded_slide_mp4_and_srt_hashes_match_reviewed_sources": true,
-    "independent_labs": 6,
-    "note": "Archive timestamps can change on rebuild; the hashes above identify the first verified publication."
+    "independent_labs": 14,
+    "note": "Archive member timestamps can change on rebuild; the hashes above record the verified 1.5.1 refresh build."
   },
   "limits": [
-    "1.3.0 remains the published software distribution; 1.3.1 qualification remains open.",
-    "The six current labs are authored teaching demonstrations; the canonical Component curriculum remains open.",
-    "Product CI was not a prerequisite for conference website publication, by explicit user direction."
+    "v1.5.0 is the latest published software distribution with full Linux, macOS, and Windows Tier 3 native qualification (28/28 jobs green); 1.5.1 is the patch refresh line and main develops 1.6.0.",
+    "All 14 labs (Track I 00-05 and Track II 06-13) use ADR 0071 litai/ containment with lock-derived authority graphs; bundled sources are retained authoring inputs until a Standard rebuild issues a project receipt.",
+    "FreeBSD first-class qualification, Windows ARM64, retained scale limits, command workers, and 1.6.0 performance telemetry remain open development work."
   ]
 }

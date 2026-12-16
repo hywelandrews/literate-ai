@@ -1,23 +1,30 @@
 # Manager and engineering overview
 
-This is the reproducible authoring package for the **1.4.0** manager and
+This is the reproducible authoring package for the **1.5.1** manager and
 engineering document pair: a `presentation` member (Google Slides deck) and a
 `narrative` member (Google Doc), per
 `component://literate-ai/literate-ai-overview`'s declared realization.
 
-**1.4.0 edition.** This package carries the verified local 1.4.0 edition:
-bounded Codex runtime state and remote catalog isolation, native Rust candidate repair
-loops, structured qualification diagnostics, cross-Component case inventory
-deduplication, bounded per-module timing export, CUDA signal separation, and reviewed
-project-identity migration on the 1.3 retained-source and native-custody foundation.
-The stable Google Workspace pair below carries the same 1.4.0 edition after an
-account-bound in-place update and successful export-back verification.
+**1.5.1 edition published and export-back verified.** This package carries the
+refreshed **1.5.1** edition covering the shipped `v1.5.0` architecture and `1.5.1`
+refresh train: derived-project `litai/` containment (ADR 0071) and
+`litai project layout plan/apply/recover`, native-first
+`litai onboard adopt`/`create`/`remove`, atomic `litai project native-child`,
+`litai project qualify` and retained receipt promotion, Rust/Cargo and sealed
+TypeScript npm SDK packages (`package-node-sdk`, ADR 0073), persistent
+canonicalized partial-clone lineage fetches and hunk-level 3-way merge,
+`litai worker align` with production action DAG and verified LAN shared caches,
+tiered CI (ADR 0084) with 28/28 Linux/macOS/Windows Tier 3 qualification green,
+Python 3.11–3.15 wheel support (`PyYAML==6.0.4`), and the expanded progressive lab
+curriculum (`00`–`13`). Both stable Google Workspace resources below were updated
+in place and export-back verified for `1.5.1` (receipt
+`sha256:3b11a5e1b9657611bfdf3be249668bf1b72f6bad63d036eaaade172524e14c72`).
 
-Published presentation: [Literate-AI — Application Foundry Vision](https://docs.google.com/presentation/d/1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE/edit?usp=drivesdk)
+Published presentation (stable resource, v48): [Literate-AI — Application Foundry Vision](https://docs.google.com/presentation/d/1zGugAIHdxXNSDKJia9jak55_0J0LnpSq2dFt2F5OZpE/edit?usp=drivesdk)
 
-Published narrative: [Literate-AI — Application Foundry Narrative](https://docs.google.com/document/d/1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA/edit?usp=drivesdk)
+Published narrative (stable resource, v57): [Literate-AI — Application Foundry Narrative (1.5.1 edition)](https://docs.google.com/document/d/1C6jtFrm9oAj6dg4CuLimylzu5HdaP6CovP2KY8U1HRA/edit?usp=drivesdk)
 
-Start with the [1.4.0 deliverables](current-deliverables.md), then read
+Start with the [1.5.1 deliverables](current-deliverables.md), then read
 the [deck specification](deck-specification.md),
 [narrative specification](narrative-specification.md), [source notes](source-notes.md),
 and [QA ledger](qa-ledger.md). The local [regeneration skill](SKILL.md) describes the
@@ -43,19 +50,18 @@ The source package and both regenerated members now document writable Free/Pre-r
 `main`, exact-main RC tags, release-line lockdown and README Release Engineer authority,
 per-project strict/loose patch authority, mandatory `Literate-AI-Release` pull-request
 classification, safe marker-based branch collection, continuous contribution
-disposition, document-pair preflight, and the implemented 0.9 multi-entrypoint,
-durable-service, host-path, and native-install boundaries plus release closure. The
-1.4.0 edition also carries the implemented doctor/status/onboard operator front door,
-explicit brownfield authority stages, native SDK and compiled-library custody, retained
-source lifecycle progress, exact worker-routing/remote-receipt slices, bounded action-DAG
-scheduling, shared-cache authority, real local Debian packages, native CLI and gRPC
-acceptance, repository-owned worktree placement, bounded candidate repair, cross-host
-action workers, native Mix builds, forge-default coordination, bounded Codex runtime
-isolation, native Rust candidate repair, structured qualification diagnostics,
-cross-Component case deduplication, bounded per-module timing export, CUDA signal
-separation, and reviewed project-identity migration. Local acceptance and
-the state of the 1.4.0 publication receipt are recorded in
-[the QA ledger](qa-ledger.md).
+disposition, bounded release trains (ADR 0085), document-pair preflight, and the
+implemented 0.9–1.4 foundations plus the shipped `v1.5.0` and `1.5.1` refresh
+capabilities: derived-project `litai/` containment (ADR 0071), `litai project layout
+plan/apply/recover`, native-first `litai onboard adopt`/`create`/`remove`, atomic
+`litai project native-child`, `litai project qualify` and retained receipt promotion,
+Rust/Cargo and sealed TypeScript npm SDK packages (`package-node-sdk`), persistent
+canonicalized partial-clone lineage fetches and hunk-level 3-way merge,
+`litai worker align` with production action DAG and verified LAN shared caches,
+tiered CI (ADR 0084) with 28/28 Linux/macOS/Windows Tier 3 green, Python 3.11–3.15
+wheel support (`PyYAML==6.0.4`), and the expanded progressive lab curriculum (`00`–`13`).
+Local acceptance and the completed `1.5.1` preflight, in-place publication, and
+export-back verification receipts are recorded in [the QA ledger](qa-ledger.md).
 
 Visual inputs: [cover](assets/cover-hero.png),
 [manager section](assets/manager-section.png),

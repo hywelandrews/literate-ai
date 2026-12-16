@@ -2,7 +2,7 @@
 
 This page is the version-aware map of Literate AI's operator-visible features.
 The source tree on `main` is the **1.6.0 development line**. The latest published
-release is **1.5.0**. A feature
+release is **1.5.1**. A feature
 described as *current development* below may therefore be newer than the latest wheel.
 Use the [release page](https://github.com/jordanhubbard/literate-ai/releases/latest)
 for published artifacts and the [active queue](../roadmap/active-work.md) for unfinished
@@ -28,19 +28,19 @@ qualification.
 
 ## Current development emphasis
 
-The 1.6.0 line builds on the shipped `v1.5.0` release train (which delivered
-`litai/` containment, production action-DAG scheduling with verified LAN shared
-caches, native-child transactions, authored graph qualification, tiered CI, and
-restored Linux/macOS/Windows Tier 3 qualification) rather than introducing a
-second orchestration system. Active 1.6.0 work includes remaining deferred
-platform and scale programs (`RETAINED-SCALE-LIMITS-001`,
-`RETAINED-UNIT-PACKAGE-001`, `HOST-WINARM-001`, `COMMAND-WORKER-001`,
-`WORKER-001`, `SDLC-001`, and `PERF-TELEMETRY-001`), while a `1.5.1` collateral
-and curriculum refresh updates the labs, manager overview, short courses, and
-conference kit for `1.5.x`. Unchecked acceptance items on `main` are not release
+The 1.6.0 line builds on the shipped `v1.5.0`/`v1.5.1` release train (which
+delivered `litai/` containment, production action-DAG scheduling with verified
+LAN shared caches, native-child transactions, authored graph qualification,
+tiered CI, restored Linux/macOS/Windows Tier 3 qualification, Python 3.15
+wheels, adoption/update reliability fixes, and refreshed 14-lab, short-course,
+overview, and conference collateral) rather than introducing a second
+orchestration system. Active 1.6.0 work includes remaining deferred platform and
+scale programs (`RETAINED-SCALE-LIMITS-001`, `RETAINED-UNIT-PACKAGE-001`,
+`HOST-WINARM-001`, `COMMAND-WORKER-001`, `WORKER-001`, `SDLC-001`, and
+`PERF-TELEMETRY-001`). Unchecked acceptance items on `main` are not release
 claims.
 
-The 1.5.0 release line (and earlier 1.3.1 patch line) has its own published release
+The 1.5.x release line (and earlier 1.3.1 patch line) has its own published release
 record and historical goal manifest. Work on `main` does not retroactively change a
 published release's qualification.
 
@@ -59,11 +59,20 @@ published release's qualification.
 
 ## Learn by making strange things
 
-The [visual labs](https://github.com/jordanhubbard/literate-ai/blob/main/labs) are six progressively composed, free-standing examples.
-They begin with a single-Component grumpy counter and progress through two- and
-three-Component graphs to a five-Component cathedral combining math, physics, 3D
-projection, music, audio, and video capture across JavaScript and Python Flavors.
+The [visual labs](https://github.com/jordanhubbard/literate-ai/blob/main/labs) are 14 progressively composed, free-standing projects using ADR 0071 `litai/` containment:
+
+- **Track I (`00`–`05`)** begins with a single-Component grumpy counter (plus `litai status`,
+  `litai graph`, and CycloneDX SBOM inspection) and progresses through two- and
+  three-Component graphs to a five-Component cathedral combining math, physics, 3D
+  projection, music, audio, and video capture across JavaScript and Python Flavors.
+- **Track II (`06`–`13`)** covers every 1.5.0 and 1.5.1 user-facing feature: contained
+  catalogs and Python 3.11–3.15 wheels, layout migration and O(1) large-repo streaming,
+  native-first `litai onboard adopt`/`remove`, lineage caching and 3-way `litai update`
+  merge, atomic `litai project native-child` journals, `litai project qualify` bounded
+  repair and HTML receipt trees, Rust/Cargo + sealed TypeScript npm SDK composition,
+  and worker alignment, task queues, action-DAG LAN caching, tiered CI, and release trains.
+
 Each lab exposes its readable specifications, lock-derived authority graph, and
 exact bundled source beside the running artifact. The surrounding-harness panel
 distinguishes retained authoring inputs from actual canonical Components,
-selected Flavors, and lifecycle receipts under LAB-AUTHORITY-001.
+selected Flavors, and lifecycle receipts under `LAB-AUTHORITY-001` and `LAB-REFRESH-151`.

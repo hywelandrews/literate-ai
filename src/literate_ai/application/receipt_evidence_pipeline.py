@@ -88,6 +88,7 @@ class PlannedStep:
     evidence: str
     source: str
     pattern: str = ""
+    shard: str = ""
     report: str = ""
     junit_file: str = ""
     junit_run: str = ""
@@ -338,13 +339,19 @@ def plan_job(
                 continue
             if evidence == E1_UNITTEST:
                 looped = "${patterns[" in run or "TEST_PATTERNS" in run
+                shard = (
+                    str(row.get("shard") or "") if "PYTHON_TEST_SHARD=" in run else ""
+                )
                 index = counters.get(E1_UNITTEST, 0)
                 add(
                     E1_UNITTEST,
                     source,
                     pattern=selector,
+                    shard=shard,
                     report=(
-                        f"python-test-report-{index}.json"
+                        f"python-test-report-shard-{shard.replace('/', '-of-')}.json"
+                        if shard
+                        else f"python-test-report-{index}.json"
                         if looped and index
                         else "python-test-report.json"
                     ),
@@ -591,9 +598,13 @@ def discover_job(planned: PlannedJob, *, root, out, python: str) -> list[str]:
                     "from literate_ai.contracts.identity import canonical_json_bytes; "
                     "from literate_ai.test_checkpointing import unittest_selection; "
                     "sys.stdout.buffer.write(canonical_json_bytes(unittest_selection("
-                    "Path.cwd(), start_directory=sys.argv[1], pattern=sys.argv[2])))",
+                    "Path.cwd(), start_directory=sys.argv[1], pattern=sys.argv[2], "
+                    "shard=sys.argv[3] or None, "
+                    "durations_path=Path('.github/ci-module-durations.json') "
+                    "if sys.argv[3] else None)))",
                     E1_START,
                     step.pattern,
+                    step.shard,
                 ],
                 cwd=root,
                 capture_output=True,

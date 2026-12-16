@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from literate_ai._lazy import load_symbol
 from literate_ai.contracts.identity import ContentIdentity, canonical_identity
 from literate_ai.contracts.retained_project import (
     RetainedProjectLimits,
@@ -180,7 +181,9 @@ def observe_original_namespace_under_lifecycle_lock(
     This pre-mutation foundation does not move or omit any source node.
     """
 
-    from .lifecycle_lock import _LifecycleRuntimeCustody
+    _LifecycleRuntimeCustody = load_symbol(
+        "literate_ai.adapters.lifecycle_lock", "_LifecycleRuntimeCustody"
+    )
 
     if (
         type(original) is not RetainedOriginalNamespace
@@ -304,8 +307,13 @@ def observe_retained_root_namespace(
         raise RetainedLayoutError("Resolved wrapper coordinates disagree")
     runtime_paths = frozenset()
     if runtime_origin is not None:
-        from .retained_layout_runtime_origin import InitialRuntimeOrigin
-        from .retained_runtime_origin import RetainedRuntimeOrigin
+        InitialRuntimeOrigin = load_symbol(
+            "literate_ai.adapters.retained_layout_runtime_origin",
+            "InitialRuntimeOrigin",
+        )
+        RetainedRuntimeOrigin = load_symbol(
+            "literate_ai.adapters.retained_runtime_origin", "RetainedRuntimeOrigin"
+        )
 
         if type(runtime_origin) not in (InitialRuntimeOrigin, RetainedRuntimeOrigin):
             raise TypeError("Typed runtime provenance required")

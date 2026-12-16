@@ -1,0 +1,13 @@
+{
+  "level": "10",
+  "title": "Native-Child Transaction Ledger",
+  "subtitle": "Add and revise qualified native children through crash-safe, custody-verified journals.",
+  "learning": "Inspect atomic litai project native-child (plan-add, plan-revise, apply, status, recover) journaled transactions, wide filesystem custody, and retained-parent refusal boundaries (ADRs 0062, 0066).",
+  "stage": "Atomic native-child journal & recovery ledger",
+  "media": [
+    "html",
+    "math"
+  ],
+  "diagram_kind": "resolved-authority-graph",
+  "graph_source": "project/litai/components/frontend-application/native-child-ledger/component.lock.json"
+}

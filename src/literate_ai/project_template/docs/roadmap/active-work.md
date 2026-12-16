@@ -4,7 +4,9 @@ This file is the durable resumption queue for user-directed and discovered work.
 implementation, follow `skills/agent/record-user-directed-work/SKILL.md`.
 Keep detailed designs in focused roadmap documents and link them here.
 Record release scope in the [release-goal manifest](release-goals.json); the release
-gate cross-checks it against this queue.
+gate cross-checks it against this queue. Map code changes to affected documentation in
+the [documentation impact map](../impact-map.json) and verify it with `litai docs impact`
+and `litai docs check --changed`.
 
 ## Detailed-roadmap lifecycle
 

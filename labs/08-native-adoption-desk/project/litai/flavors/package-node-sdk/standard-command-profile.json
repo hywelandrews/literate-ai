@@ -1,0 +1,8 @@
+{
+  "schema": "urn:literate-ai:schema:v2:standard-node-sdk-command-profile",
+  "target": "node-sdk",
+  "toolchain": "npm",
+  "compiler_toolchain": "typescript",
+  "manifest": "source/package.json",
+  "exports_manifest": "source/sdk-exports.json"
+}

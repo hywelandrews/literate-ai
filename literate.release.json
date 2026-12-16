@@ -43,7 +43,7 @@
       "name": "literate-ai-manager-overview",
       "ecosystem": "google-workspace",
       "required_for": ["major"],
-      "opt_in_releases": ["1.4.0"],
+      "opt_in_releases": ["1.4.0", "1.5.1"],
       "artifacts": {
         "presentation": "docs/presentations/literate-ai-manager-overview/literate-ai-manager-and-engineering-overview.pptx",
         "narrative": "docs/presentations/literate-ai-manager-overview/literate-ai-manager-and-engineering-overview.docx"

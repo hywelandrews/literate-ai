@@ -10,5 +10,5 @@
     "3d"
   ],
   "diagram_kind": "resolved-authority-graph",
-  "graph_source": "project/components/frontend-application/impossible-furniture/component.lock.json"
+  "graph_source": "project/litai/components/frontend-application/impossible-furniture/component.lock.json"
 }

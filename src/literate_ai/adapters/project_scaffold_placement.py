@@ -452,6 +452,26 @@ class ProjectScaffoldPlacement:
             value = json.loads(content)
             value["roadmap"] = reference(value["roadmap"])
             return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode()
+        if logical == "docs/impact-map.json":
+            value = json.loads(content)
+            for entry in value.get("entries", []):
+                if not isinstance(entry, dict):
+                    continue
+                if isinstance(entry.get("docs"), list):
+                    entry["docs"] = [reference(doc) for doc in entry["docs"]]
+                if isinstance(entry.get("code_globs"), list):
+                    globs = entry["code_globs"]
+                    if "literate.project.json" in globs:
+                        manifest = reference("literate.project.json")
+                        if manifest not in globs:
+                            globs.append(manifest)
+                        # Components may live in either the application tree or
+                        # the framework tree. Keep both matcher coordinates.
+                        prefix = PurePosixPath(manifest).parent
+                        contained = (prefix / "components/**").as_posix()
+                        if "components/**" in globs and contained not in globs:
+                            globs.append(contained)
+            return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode()
         if logical.endswith((".md", ".mdc")):
             from .project_scaffold_references import project_owned_runtime_references
 

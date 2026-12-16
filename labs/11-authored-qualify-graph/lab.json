@@ -1,0 +1,13 @@
+{
+  "level": "11",
+  "title": "Authored Graph Qualification & Receipts",
+  "subtitle": "Qualify authored native graphs with bounded repair loops, quarantined oracles, and receipt trees.",
+  "learning": "Explore litai project qualify plan/apply, typed bounded repair loops, retained-project-promotion-evidence@1 receipt promotion, and the hierarchical HTML receipt tree explorer.",
+  "stage": "Qualification loop & HTML receipt tree explorer",
+  "media": [
+    "html",
+    "math"
+  ],
+  "diagram_kind": "resolved-authority-graph",
+  "graph_source": "project/litai/components/frontend-application/authored-qualify-graph/component.lock.json"
+}

@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from threading import Event
 from unittest import mock
 
@@ -229,6 +229,11 @@ class CleanWheelSourceProjectionTests(unittest.TestCase):
                 self.assertEqual(_host_flavor(platform_name), expected)
 
     def test_every_template_data_file_is_admitted_by_wheel_package_data(self) -> None:
+        from literate_ai.adapters.project_initialization import (
+            _STARTER_TEMPLATE_FILES,
+            _TEMPLATE_FILES,
+        )
+
         repository = Path(__file__).resolve().parents[2]
         definition = tomllib.loads(
             (repository / "pyproject.toml").read_text(encoding="utf-8")
@@ -237,6 +242,15 @@ class CleanWheelSourceProjectionTests(unittest.TestCase):
             "literate_ai.project_template"
         ]
         template = repository / "src/literate_ai/project_template"
+        # Use anchored ``Path.glob`` (matching setuptools package-data semantics)
+        # rather than ``PurePosixPath.match`` which matches from the right and
+        # would mask nested-directory omissions.
+        admitted = {
+            path.relative_to(template).as_posix()
+            for pattern in patterns
+            for path in template.glob(pattern)
+            if path.is_file()
+        }
         uncovered = []
         for path in sorted(template.rglob("*")):
             if (
@@ -245,11 +259,18 @@ class CleanWheelSourceProjectionTests(unittest.TestCase):
                 or "__pycache__" in path.parts
             ):
                 continue
-            relative = PurePosixPath(path.relative_to(template).as_posix())
-            if not any(relative.match(pattern) for pattern in patterns):
-                uncovered.append(relative.as_posix())
+            relative = path.relative_to(template).as_posix()
+            if relative not in admitted:
+                uncovered.append(relative)
 
         self.assertEqual(uncovered, [])
+        declared = sorted(
+            set(_TEMPLATE_FILES.values()) | set(_STARTER_TEMPLATE_FILES.values())
+        )
+        self.assertEqual(
+            [rel for rel in declared if not (template / rel).is_file()], []
+        )
+        self.assertEqual(sorted(set(declared) - admitted), [])
 
     def test_distribution_origin_is_exact_and_rejects_credentials(self) -> None:
         document = json.loads(
@@ -308,6 +329,71 @@ class CleanWheelSourceProjectionTests(unittest.TestCase):
                 )
                 self.assertTrue(workspace.is_dir())
             self.assertFalse((real_tmp / "literate-wheel-smoke-case").exists())
+
+    def test_overbudget_failure_still_emits_warning(self) -> None:
+        with (
+            mock.patch.dict(os.environ, {"LITAI_WHEEL_SMOKE_BUDGET_MINUTES": "1"}),
+            mock.patch.object(wheel_smoke, "_main", side_effect=RuntimeError("failed")),
+            mock.patch.object(wheel_smoke.time, "monotonic", side_effect=(0, 61)),
+            mock.patch.object(sys, "stderr") as stderr,
+            self.assertRaisesRegex(RuntimeError, "failed"),
+        ):
+            wheel_smoke._run_with_budget()
+        self.assertIn(
+            "::warning title=Shard duration budget exceeded::", str(stderr.mock_calls)
+        )
+
+    def test_pr_wheel_cannot_export_release_custody(self) -> None:
+        with (
+            mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "wheel_smoke.py",
+                    "--profile",
+                    "pr-core",
+                    "--qualified-wheel-manifest",
+                    "manifest.json",
+                ],
+            ),
+            mock.patch.object(sys, "stderr") as stderr,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            wheel_smoke._main()
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("requires the full profile", str(stderr.mock_calls))
+
+    def test_wheel_smoke_profiles_and_ecosystem_gates(self) -> None:
+        default_args = wheel_smoke._build_argument_parser().parse_args([])
+        self.assertEqual(default_args.profile, "full")
+        self.assertEqual(default_args.max_workers, 4)
+        self.assertEqual(default_args.include_ecosystem, [])
+
+        full_plan = wheel_smoke.wheel_smoke_plan(profile="full")
+        self.assertTrue(full_plan["repeated_wheel_build"])
+        self.assertTrue(full_plan["second_environment_install"])
+        self.assertTrue(full_plan["worker_runtime_bootstrap"])
+        self.assertTrue(full_plan["uv_tool_worker_bootstrap"])
+        self.assertTrue(full_plan["rust_harness"])
+
+        pr_plan = wheel_smoke.wheel_smoke_plan(profile="pr-core")
+        self.assertFalse(pr_plan["repeated_wheel_build"])
+        self.assertFalse(pr_plan["second_environment_install"])
+        self.assertFalse(pr_plan["worker_runtime_bootstrap"])
+        self.assertFalse(pr_plan["uv_tool_worker_bootstrap"])
+        self.assertFalse(pr_plan["rust_harness"])
+
+        pr_rust_plan = wheel_smoke.wheel_smoke_plan(
+            profile="pr-core", include_ecosystems=("rust",), max_workers=2
+        )
+        self.assertFalse(pr_rust_plan["repeated_wheel_build"])
+        self.assertTrue(pr_rust_plan["rust_harness"])
+        self.assertEqual(pr_rust_plan["max_workers"], 2)
+
+        with self.assertRaises(ValueError):
+            wheel_smoke.wheel_smoke_plan(profile="invalid")
+        with self.assertRaises(ValueError):
+            wheel_smoke.wheel_smoke_plan(profile="pr-core", max_workers=0)
 
 
 if __name__ == "__main__":

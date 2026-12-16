@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from literate_ai.adapters.conversion_authority import (
-    CONVERSION_AUTHORITY_FILE,
     ConversionAuthorityError,
     FilesystemConversionAuthorityStore,
     evidence_for_conversion_stage,
@@ -307,7 +306,7 @@ def _conversion_authority_from_args(args: Namespace) -> dict[str, Any]:
             "schema": "literate-ai/conversion-authority-command@1",
             "operation": operation,
             "project": str(project.root),
-            "path": CONVERSION_AUTHORITY_FILE,
+            "path": store.path.relative_to(project.root).as_posix(),
             "identity": state.identity.uri,
         }
     except CliFailure:

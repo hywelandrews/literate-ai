@@ -11,13 +11,17 @@ import time
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.builders.python import discover_python_toolchain
 from literate_ai.adapters.dependencies import (
     CycloneDxLifecycleResolver,
     HostDependencyObservation,
 )
-from literate_ai.adapters.dependencies.mix_resolution import MixDependencyObserver
+
+if TYPE_CHECKING:
+    from literate_ai.adapters.dependencies.mix_resolution import MixDependencyObserver
 from literate_ai.adapters.dependencies.python_install import (
     PIP_INSTALLER,
     install_python_wheels,
@@ -558,7 +562,10 @@ class _StandardLocalPythonSbomMixin:
             prepare_python_library_imports,
             require_python_library_source_bom,
         )
-        from literate_ai.adapters.standard_project import _STANDARD_BUILD_DRIVER
+
+        _STANDARD_BUILD_DRIVER = load_symbol(
+            "literate_ai.adapters.standard_project", "_STANDARD_BUILD_DRIVER"
+        )
 
         command = contract.command(ComponentCommandPhase.BUILD).argv
         if len(command) < 4 or command[2:4] != (

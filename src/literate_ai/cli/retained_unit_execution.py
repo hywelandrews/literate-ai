@@ -9,6 +9,7 @@ import platform
 from dataclasses import dataclass
 from pathlib import Path
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.component_lock_application import (
     current_project_component_locks,
 )
@@ -263,8 +264,9 @@ def execute_retained_unit_package_from_args(
         raise ValueError("retained.execution.authorization-required")
     if receiver_context is None:
         if selected.worker.kind is not ExecutionWorkerKind.LOCAL:
-            from .retained_unit_remote_execution import (
-                execute_remote_retained_unit_package,
+            execute_remote_retained_unit_package = load_symbol(
+                "literate_ai.cli.retained_unit_remote_execution",
+                "execute_remote_retained_unit_package",
             )
 
             return execute_remote_retained_unit_package(
