@@ -366,7 +366,7 @@ def mine_recurring_mistake_clusters(
         )
 
     commits: list[MinedCommit] = []
-    raw_text = completed.stdout.decode("utf-8", errors="replace")
+    raw_text = completed.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
     for block in raw_text.split("===COMMIT===\n"):
         lines = [line.strip() for line in block.splitlines() if line.strip()]
         if len(lines) < 2:
@@ -1140,16 +1140,17 @@ def _extract_public_cli_verbs_from_tree(reader: _TreeReader) -> tuple[str, ...] 
 def _extract_documented_cli_verbs(markdown: str) -> list[str] | None:
     """Parse the top-level ```text command inventory in configuration-and-cli.md."""
 
+    normalized = markdown.replace("\r\n", "\n").replace("\r", "\n")
     marker = "```text\n"
-    start_idx = markdown.find(marker)
+    start_idx = normalized.find(marker)
     if start_idx == -1:
         return None
     start = start_idx + len(marker)
-    end = markdown.find("```", start)
+    end = normalized.find("```", start)
     if end == -1:
         return None
     documented: list[str] = []
-    for line in markdown[start:end].splitlines():
+    for line in normalized[start:end].splitlines():
         raw = line.strip()
         if not raw.startswith("litai"):
             continue

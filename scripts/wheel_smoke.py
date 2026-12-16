@@ -2084,7 +2084,7 @@ def assert_installed_agent_bootstrap(
             capture_output=True,
             text=True,
             env=environment,
-            timeout=45,
+            timeout=120 if os.name == "nt" else 45,
             check=False,
         )
         try:
@@ -2107,6 +2107,7 @@ def assert_installed_agent_bootstrap(
         manifest_path.write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
+            newline="\n",
         )
         incompatible = probe(executable=litai)
     finally:
@@ -2124,7 +2125,10 @@ def assert_installed_agent_bootstrap(
         or manifest_path.read_bytes() != original_manifest
         or (project / "AGENTS.md").read_bytes() != original_agents
     ):
-        raise RuntimeError("installed bootstrap did not preserve pin and state gates")
+        raise RuntimeError(
+            "installed bootstrap did not preserve pin and state gates: "
+            f"ready={ready!r}, missing={missing!r}, incompatible={incompatible!r}"
+        )
     return {"ready": True, "missing": True, "incompatible": True, "route": True}
 
 

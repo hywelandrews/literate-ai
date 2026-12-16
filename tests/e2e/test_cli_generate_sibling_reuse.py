@@ -43,9 +43,9 @@ def test_generate_restores_sibling_under_new_lock_and_force_bypasses_cache(
     tmp_path, monkeypatch
 ):
     project, changed, _, host = _build_polyglot_project(tmp_path / "project")
-    build = tmp_path / "generated"
+    build = (tmp_path / "generated").resolve()
     monkeypatch.setenv("BUILD_DIR", str(build))
-    monkeypatch.setenv("OBJ_DIR", str(tmp_path / "object"))
+    monkeypatch.setenv("OBJ_DIR", str((tmp_path / "object").resolve()))
     selection = _fake_coding_cli_selection(tmp_path / "bin")
     calls = []
 

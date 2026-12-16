@@ -114,9 +114,13 @@ def _host_os_flavor() -> tuple[str, str]:
 
 def _fake_coding_cli_selection(root: Path) -> CodingCliSelection:
     root.mkdir(parents=True, exist_ok=True)
-    launcher = root / "claude"
-    launcher.write_text("#!/usr/bin/env python3\nprint('ok')\n", encoding="utf-8")
-    launcher.chmod(0o755)
+    if os.name == "nt":
+        launcher = root / "claude.cmd"
+        launcher.write_text("@echo off\r\necho ok\r\n", encoding="utf-8")
+    else:
+        launcher = root / "claude"
+        launcher.write_text("#!/usr/bin/env python3\nprint('ok')\n", encoding="utf-8")
+        launcher.chmod(0o755)
     digest = hashlib.sha256(launcher.read_bytes()).hexdigest()
     return CodingCliSelection(
         name="claude",
@@ -1095,9 +1099,15 @@ class MultiComponentFlavorIsolationCacheTests(unittest.TestCase):
 
             class _FakeTool:
                 def __init__(self, name: str) -> None:
-                    stub = temp_root / "tools" / f"fake-{name}"
-                    stub.write_text(f"#!/bin/sh\necho {name}\n", encoding="utf-8")
-                    stub.chmod(0o755)
+                    if os.name == "nt":
+                        stub = temp_root / "tools" / f"fake-{name}.cmd"
+                        stub.write_text(
+                            f"@echo off\r\necho {name}\r\n", encoding="utf-8"
+                        )
+                    else:
+                        stub = temp_root / "tools" / f"fake-{name}"
+                        stub.write_text(f"#!/bin/sh\necho {name}\n", encoding="utf-8")
+                        stub.chmod(0o755)
                     self.name = name
                     self.executable = str(stub.resolve())
                     self.executable_identity = (

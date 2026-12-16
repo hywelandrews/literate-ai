@@ -21,13 +21,20 @@ from contextlib import suppress
 from pathlib import Path
 
 _OUTPUT_LIMIT = 1024 * 1024
+_DEFAULT_PROBE_TIMEOUT = 90 if os.name == "nt" else 30
+_READER_JOIN_GRACE_SECONDS = 5 if os.name == "nt" else 1
 _OWNER_DIGEST = "c026143eb7e3621d89eb3dbaaa5a2171cca031264cd425a0a343d66ef230e5b1"
 
 
 def _process_owner():
     """Load only the bundled, reviewed stdlib helper, including under Python -I."""
     path = Path(__file__).with_name("_bootstrap_processes.py")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     with os.fdopen(os.open(path, flags), "rb") as stream:
         opened = os.fstat(stream.fileno())
         if not stat.S_ISREG(opened.st_mode) or opened.st_size > 65536:
@@ -61,7 +68,9 @@ def _owned_probe_launcher(command: list[str]) -> int:
     return subprocess.call(command, stdin=subprocess.DEVNULL)
 
 
-def _run_version_probe(command: list[str], *, cwd: Path, timeout: float = 30):
+def _run_version_probe(
+    command: list[str], *, cwd: Path, timeout: float = _DEFAULT_PROBE_TIMEOUT
+):
     owner_module = _process_owner()
     process = None
     readers = []
@@ -139,7 +148,7 @@ def _run_version_probe(command: list[str], *, cwd: Path, timeout: float = 30):
                     process.wait(timeout=1)
         finally:
             ownership.release()
-            join_deadline = time.monotonic() + 1
+            join_deadline = time.monotonic() + _READER_JOIN_GRACE_SECONDS
             for reader in readers:
                 reader.join(max(0, join_deadline - time.monotonic()))
             if process is not None:
@@ -216,7 +225,7 @@ def check(project: Path, executable: str | None) -> dict[str, object]:
                 "--require-project",
             ],
             cwd=project_root,
-            timeout=30,
+            timeout=_DEFAULT_PROBE_TIMEOUT,
         )
         output = completed.stdout if completed.stdout.strip() else completed.stderr
         envelope = json.loads(output)

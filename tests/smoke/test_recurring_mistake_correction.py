@@ -212,6 +212,31 @@ class SyntheticDefectEnforcerTests(unittest.TestCase):
             self.assertEqual(len(failed.findings), 1)
             self.assertIn("litai docs impact", failed.findings[0].message)
 
+    def test_cli_verb_docs_inventory_enforcer_handles_crlf_markdown(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            docs = root / "docs" / "user"
+            docs.mkdir(parents=True)
+            (docs / "configuration-and-cli.md").write_bytes(
+                b"# CLI\r\n\r\n```text\r\nlitai status\r\n```\r\n"
+            )
+            cli_dir = root / "src" / "literate_ai" / "cli"
+            cli_dir.mkdir(parents=True)
+            (cli_dir / "dispatch.py").write_bytes(
+                b"def _parser():\r\n"
+                b"    parser = ArgumentParser()\r\n"
+                b"    commands = parser.add_subparsers(required=True)\r\n"
+                b'    commands.add_parser("status")\r\n'
+                b'    docs = commands.add_parser("docs")\r\n'
+                b"    docs_commands = docs.add_subparsers(required=True)\r\n"
+                b'    docs_commands.add_parser("impact")\r\n'
+                b"    return parser\r\n"
+            )
+            failed = check_cli_verb_docs_inventory(root)
+            self.assertFalse(failed.passed)
+            self.assertEqual(len(failed.findings), 1)
+            self.assertIn("litai docs impact", failed.findings[0].message)
+
     def test_ci_workflow_policy_enforcer_catches_unmapped_github_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
