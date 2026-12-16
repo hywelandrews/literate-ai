@@ -19,6 +19,7 @@ from literate_ai.adapters.project_initialization import (
     FilesystemProjectInitializationAdapter,
     host_platform_selector,
 )
+from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
 from literate_ai.application.library_artifacts import project_library_import_surface
 from literate_ai.contracts import ProjectInitializationOrigin, RepositoryParentSelection
 from tests.support.fixtures_rust_library_harness import NativeRustVerifierFixture
@@ -54,6 +55,10 @@ def author_public_project(
         flavor_selectors=selectors,
         parent_selection=RepositoryParentSelection.root(),
         bootstrap_tools=False,
+        # This fixture authors its Component at <project>/components. Derived
+        # projects now default to the contained litai/ layout, so request the
+        # root layout it was written for.
+        layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
     )
     component = project / "components/qualified-fixture"
     (component / "interfaces").mkdir(parents=True)
