@@ -983,6 +983,7 @@ release-goal manifest across release lines.
   - [ ] Fail-closed unit and CI-policy tests prove that ecosystem edits trigger their full Tier 2 matrix, release/* refs retain Tier 3 full qualification, and no security or custody test is silently dropped.
 - **1.5.2 follow-up:** [PR #729](https://github.com/jordanhubbard/literate-ai/pull/729) filters inactive ecosystem modules from ordinary PRs, balances four Linux conformance shards, and runs the installed-wheel journeys separately. This follow-up does not close the broader tier policy or hosted CI wall-time evidence above.
   - [ ] Verify the integrated runner, CI profile coverage, and installed wheel while preserving the Mermaid and documentation-impact gates already on trunk.
+- **1.5.2 preflight and reuse follow-up:** [PR #735](https://github.com/jordanhubbard/literate-ai/pull/735) gates the matrix on cheap checks, persists only fresh passing module pins after partial failures, and reuses exact Tier 2 native-cell verdicts on ordinary PRs. Local proof covers preflight gate contracts, partial shards, clean rebases, merge-input drift, and release-cache refusal. Hosted timing and full qualification remain open.
 
 ### [x] RELEASE-SCOPE-001 — Bound release cycles with scope freezes, WIP caps, and patch-id evidence reuse
 

@@ -38,6 +38,7 @@ DEFAULT_MAX_IMPACT_RATIO = 0.45
 BASELINE_CONTRACT_MODULES: tuple[str, ...] = (
     "tests.smoke.test_schema_catalog",
     "tests.smoke.test_agent_skill_catalog",
+    "tests.smoke.test_cli_help",
     "tests.critical.test_wire_contract_versions",
     "tests.critical.test_ci_action_pins",
     "tests.critical.test_dependency_chain_isolation",
@@ -75,8 +76,17 @@ SHARED_CORE_ESCALATION_PREFIXES: tuple[str, ...] = (
 # Explicit repository data-root bindings for contract/catalog tests whose behavior
 # depends on non-Python assets outside Python AST imports.
 _TEST_ASSET_INPUT_ROOTS: dict[str, tuple[str, ...]] = {
-    "tests.smoke.test_schema_catalog": ("schemas",),
+    "tests.smoke.test_schema_catalog": (
+        "schemas",
+        "pyproject.toml",
+        "src/literate_ai/project_template",
+    ),
     "tests.smoke.test_agent_skill_catalog": ("SKILL.md", "skills/agent"),
+    "tests.smoke.test_cli_help": ("docs/user/configuration-and-cli.md",),
+    "tests.smoke.test_wheel_smoke": (
+        "pyproject.toml",
+        "src/literate_ai/project_template",
+    ),
     "tests.smoke.test_agent_entrypoints": (
         "SKILL.md",
         "skills/agent",
@@ -109,6 +119,11 @@ _TEST_ASSET_INPUT_ROOTS: dict[str, tuple[str, ...]] = {
 # Maps changed non-Python asset prefixes to the contract tests they directly affect.
 _ASSET_PREFIX_TO_TESTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("schemas/", ("tests.smoke.test_schema_catalog",)),
+    ("docs/user/configuration-and-cli.md", ("tests.smoke.test_cli_help",)),
+    (
+        "src/literate_ai/project_template/",
+        ("tests.smoke.test_schema_catalog", "tests.smoke.test_wheel_smoke"),
+    ),
     (
         "skills/agent/",
         (
@@ -361,14 +376,16 @@ def classify_planes(changed_paths: Sequence[str]) -> tuple[str, ...]:
 
     planes: set[str] = set()
     for raw in changed_paths:
-        path = raw.removeprefix("./")
+        path = raw
+        while path.startswith("./"):
+            path = path[2:]
         if not path:
             continue
         matched_specific = False
 
         # Documentation plane
         if (
-            path.startswith("docs/")
+            path.startswith(("docs/", "media/"))
             or path
             in {
                 "README.md",
@@ -376,6 +393,7 @@ def classify_planes(changed_paths: Sequence[str]) -> tuple[str, ...]:
                 "CONTRIBUTING.md",
                 "PROJECT.md",
                 "labs/README.md",
+                ".github/workflows/conference-pages.yml",
                 "scripts/build_conference_site.mjs",
                 "scripts/verify_conference_browser.mjs",
             }

@@ -312,8 +312,11 @@ format-check: $(DEV_PREREQUISITE) ## Check Python formatting without changing fi
 lint: $(DEV_PREREQUISITE) ## Run strict Python lint checks.
 	$(STEP) lint -- $(RUFF) check src tests scripts $(SAMPLE_PYTHON)
 
-openspec-check: python-version $(RUNTIME_PREREQUISITE) $(OPENSPEC_TOOL_STAMP) ## Strictly validate all OpenSpec changes and specifications.
+.PHONY: openspec-dependencies
+openspec-dependencies: python-version $(RUNTIME_PREREQUISITE) $(OPENSPEC_TOOL_STAMP) ## Audit pinned OpenSpec tool dependencies.
 	$(STEP) openspec-dependencies -- $(NPM) --prefix "$(OPENSPEC_RUNTIME_DIR)" run dependencies:check
+
+openspec-check: python-version $(RUNTIME_PREREQUISITE) openspec-dependencies ## Strictly validate all OpenSpec changes and specifications.
 	$(STEP) openspec-check -- $(OPENSPEC) validate --all --strict --no-interactive
 
 documentation-check: python-version $(RUNTIME_PREREQUISITE) $(DOCUMENTATION_TOOL_STAMP) ## Extract and render every Mermaid diagram in Markdown.

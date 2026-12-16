@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from threading import Event
 from unittest import mock
 
@@ -229,6 +229,11 @@ class CleanWheelSourceProjectionTests(unittest.TestCase):
                 self.assertEqual(_host_flavor(platform_name), expected)
 
     def test_every_template_data_file_is_admitted_by_wheel_package_data(self) -> None:
+        from literate_ai.adapters.project_initialization import (
+            _STARTER_TEMPLATE_FILES,
+            _TEMPLATE_FILES,
+        )
+
         repository = Path(__file__).resolve().parents[2]
         definition = tomllib.loads(
             (repository / "pyproject.toml").read_text(encoding="utf-8")
@@ -237,6 +242,15 @@ class CleanWheelSourceProjectionTests(unittest.TestCase):
             "literate_ai.project_template"
         ]
         template = repository / "src/literate_ai/project_template"
+        # Use anchored ``Path.glob`` (matching setuptools package-data semantics)
+        # rather than ``PurePosixPath.match`` which matches from the right and
+        # would mask nested-directory omissions.
+        admitted = {
+            path.relative_to(template).as_posix()
+            for pattern in patterns
+            for path in template.glob(pattern)
+            if path.is_file()
+        }
         uncovered = []
         for path in sorted(template.rglob("*")):
             if (
@@ -245,11 +259,18 @@ class CleanWheelSourceProjectionTests(unittest.TestCase):
                 or "__pycache__" in path.parts
             ):
                 continue
-            relative = PurePosixPath(path.relative_to(template).as_posix())
-            if not any(relative.match(pattern) for pattern in patterns):
-                uncovered.append(relative.as_posix())
+            relative = path.relative_to(template).as_posix()
+            if relative not in admitted:
+                uncovered.append(relative)
 
         self.assertEqual(uncovered, [])
+        declared = sorted(
+            set(_TEMPLATE_FILES.values()) | set(_STARTER_TEMPLATE_FILES.values())
+        )
+        self.assertEqual(
+            [rel for rel in declared if not (template / rel).is_file()], []
+        )
+        self.assertEqual(sorted(set(declared) - admitted), [])
 
     def test_distribution_origin_is_exact_and_rejects_credentials(self) -> None:
         document = json.loads(

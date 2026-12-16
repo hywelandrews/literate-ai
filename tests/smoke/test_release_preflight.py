@@ -20,6 +20,7 @@ class ReleasePreflightTests(unittest.TestCase):
             "repository-layout-check",
             "python-check",
             "lint",
+            "openspec-dependencies",
             "openspec-check",
             "documentation-check",
             "driver-review",
@@ -104,7 +105,12 @@ class ReleasePreflightTests(unittest.TestCase):
     def test_stale_authority_refuses_before_validate_expensive_gates(self):
         expensive = {"python-check", "installed-e2e"}
         for jobs in (1, 4):
-            for failing in ("driver-review", "runner-review", "openspec-check"):
+            for failing in (
+                "driver-review",
+                "runner-review",
+                "openspec-dependencies",
+                "openspec-check",
+            ):
                 with self.subTest(jobs=jobs, failing=failing):
                     result, observed, _, _, _, _ = self._validate(
                         failing=failing, jobs=jobs
@@ -117,6 +123,7 @@ class ReleasePreflightTests(unittest.TestCase):
         preflight = {
             "repository-layout-check",
             "lint",
+            "openspec-dependencies",
             "openspec-check",
             "documentation-check",
             "driver-review",
@@ -145,6 +152,7 @@ class ReleasePreflightTests(unittest.TestCase):
         preflight = (
             "repository-layout-check",
             "lint",
+            "openspec-dependencies",
             "openspec-check",
             "documentation-check",
             "driver-review",
@@ -152,6 +160,7 @@ class ReleasePreflightTests(unittest.TestCase):
         )
         expensive = ("python-check", "installed-e2e")
         for target, failing in (
+            ("validate", "openspec-dependencies"),
             ("validate", "openspec-check"),
             ("validate", "driver-review"),
             ("validate", "none"),
@@ -221,7 +230,10 @@ class ReleasePreflightTests(unittest.TestCase):
                 )
                 if failing != "none":
                     self.assertNotEqual(result.returncode, 0, result.stdout)
-                    self.assertTrue((events / f"{failing}.started").is_file())
+                    self.assertTrue(
+                        (events / f"{failing}.started").is_file(),
+                        result.stdout + result.stderr,
+                    )
                     self.assertFalse(
                         any((events / f"{gate}.started").exists() for gate in expensive)
                     )
@@ -351,7 +363,7 @@ class ReleasePreflightTests(unittest.TestCase):
             directory = Path(temporary).resolve()
             override = directory / "capture.mk"
             override.write_text(
-                "repository-layout-check lint openspec-check "
+                "repository-layout-check lint openspec-dependencies openspec-check "
                 "driver-review runner-review:\n"
                 "\t@true\n"
                 "STEP := echo STEP\n"

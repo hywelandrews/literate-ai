@@ -97,7 +97,9 @@ class CliHelpTests(unittest.TestCase):
                 paths.extend(leaves(child, (*prefix, name)))
             return paths
 
-        shipped = leaves(_parser(), ())
+        with mock.patch.dict(os.environ, _PLAIN_TEXT_ENVIRONMENT, clear=True):
+            parser = _parser()
+        shipped = leaves(parser, ())
         missing = [item for item in shipped if item not in documented]
         extra = [
             item
@@ -106,14 +108,17 @@ class CliHelpTests(unittest.TestCase):
         ]
         self.assertEqual(missing, [])
         self.assertEqual(extra, [])
-        for line in documented:
-            topic = line.split()[1:]
-            if line == "litai graph rebalance":
-                topic = ["graph"]
-            status, stdout, stderr = self.invoke("help", *topic)
-            self.assertEqual(status, 0, line)
-            self.assertEqual(stderr, "")
-            self.assertTrue(stdout.startswith("usage: litai "))
+        # Exercise real help dispatch for every topic without rebuilding the
+        # same command tree hundreds of times in the fast contract gate.
+        with mock.patch("literate_ai.cli.dispatch._parser", return_value=parser):
+            for line in documented:
+                topic = line.split()[1:]
+                if line == "litai graph rebalance":
+                    topic = ["graph"]
+                status, stdout, stderr = self.invoke("help", *topic)
+                self.assertEqual(status, 0, line)
+                self.assertEqual(stderr, "")
+                self.assertTrue(stdout.startswith("usage: litai "))
 
 
 if __name__ == "__main__":

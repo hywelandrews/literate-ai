@@ -1354,6 +1354,15 @@ def run_unittest_suite(
     report = make_report()
     _write_known_failure_report(report_path, report)
     markers.record_report(report)
+    if fresh_test_results is not None:
+        # Populate before returning on fail-fast. Outcomes for resumed tests
+        # come from repair markers, not this execution, and cannot seed pins.
+        fresh_test_results.extend(
+            key not in passed_set
+            and key in outcomes
+            and outcomes[key].status is TestOutcomeStatus.PASSED
+            for key in test_keys
+        )
     if not result.wasSuccessful():
         return 1
     if annotations:
@@ -1371,11 +1380,6 @@ def run_unittest_suite(
             file=stream,
         )
         return 2
-    if fresh_test_results is not None:
-        fresh_test_results.extend(
-            key in outcomes and outcomes[key].status is TestOutcomeStatus.PASSED
-            for key in test_keys
-        )
     return 0
 
 
@@ -1728,9 +1732,8 @@ def discover_and_run_unittests(
         # The suite can exit successfully with skips or empty module suites.
         # Only cache modules with at least one case and all fresh case passes.
         passed_modules: dict[str, bool] = {}
-        if returncode == 0:
-            for mod, passed in zip(test_origins, fresh_test_results, strict=True):
-                passed_modules[mod] = passed_modules.get(mod, True) and passed
+        for mod, passed in zip(test_origins, fresh_test_results, strict=True):
+            passed_modules[mod] = passed_modules.get(mod, True) and passed
         cache = TestPinCache.load(resolved_pin_cache)
         for mod in executed_modules:
             if not passed_modules.get(mod):
@@ -1745,6 +1748,13 @@ def discover_and_run_unittests(
             durations={mod: per_module_avg for mod in executed_modules},
         )
         cache.save()
+        if returncode != 0:
+            print(
+                f"checkpoint: saved {sum(passed_modules.values())}/"
+                f"{len(executed_modules)} verified passing module pin(s) "
+                "to pin cache after partial failure",
+                file=stream,
+            )
     return returncode
 
 

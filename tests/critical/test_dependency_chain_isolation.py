@@ -45,24 +45,23 @@ def _extract_static_imports(
     module_name: str,
     *,
     is_package: bool,
-    top_level_only: bool = False,
-) -> set[str]:
+) -> tuple[set[str], set[str]]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     imports: set[str] = set()
+    top_imports: set[str] = set()
     pkg_parts = module_name.split(".") if is_package else module_name.split(".")[:-1]
 
-    def visit(node: ast.AST) -> None:
+    def visit(node: ast.AST, top_level: bool) -> None:
         if isinstance(node, ast.If) and _is_type_checking_guard(node):
             for stmt in node.orelse:
-                visit(stmt)
+                visit(stmt, top_level)
             return
-        if top_level_only and isinstance(
+        top_level = top_level and not isinstance(
             node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-        ):
-            return
+        )
         if isinstance(node, ast.Import):
             for alias in node.names:
-                imports.add(alias.name)
+                record(alias.name, top_level)
         elif isinstance(node, ast.ImportFrom):
             if node.level > 0:
                 base = pkg_parts[: len(pkg_parts) - (node.level - 1)]
@@ -74,15 +73,20 @@ def _extract_static_imports(
             else:
                 target_base = node.module or ""
             if target_base:
-                imports.add(target_base)
+                record(target_base, top_level)
                 for alias in node.names:
                     if alias.name != "*":
-                        imports.add(f"{target_base}.{alias.name}")
+                        record(f"{target_base}.{alias.name}", top_level)
         for child in ast.iter_child_nodes(node):
-            visit(child)
+            visit(child, top_level)
 
-    visit(tree)
-    return imports
+    def record(target: str, top_level: bool) -> None:
+        imports.add(target)
+        if top_level:
+            top_imports.add(target)
+
+    visit(tree, True)
+    return imports, top_imports
 
 
 def _resolve_module(target: str, known: set[str]) -> str | None:
@@ -97,9 +101,9 @@ def _resolve_module(target: str, known: set[str]) -> str | None:
     return None
 
 
-def _build_src_import_graph(
-    *, top_level_only: bool = False
-) -> tuple[set[str], dict[str, set[str]], dict[str, set[str]]]:
+def _build_src_import_graph() -> tuple[
+    set[str], dict[str, set[str]], dict[str, set[str]], dict[str, set[str]]
+]:
     src_mods = {
         _module_name(path, SRC_ROOT): path
         for path in sorted((SRC_ROOT / "literate_ai").rglob("*.py"))
@@ -107,23 +111,22 @@ def _build_src_import_graph(
     known = set(src_mods)
     forward: dict[str, set[str]] = defaultdict(set)
     reverse: dict[str, set[str]] = defaultdict(set)
+    top_forward: dict[str, set[str]] = defaultdict(set)
     for mod, path in src_mods.items():
-        for imp in _extract_static_imports(
-            path,
-            mod,
-            is_package=path.name == "__init__.py",
-            top_level_only=top_level_only,
-        ):
+        imports, top_imports = _extract_static_imports(
+            path, mod, is_package=path.name == "__init__.py"
+        )
+        for imp in imports:
             resolved = _resolve_module(imp, known)
             if resolved is not None and resolved != mod:
                 forward[mod].add(resolved)
                 reverse[resolved].add(mod)
-    return known, forward, reverse
+                if imp in top_imports:
+                    top_forward[mod].add(resolved)
+    return known, forward, reverse, top_forward
 
 
-def _tarjan_sccs(
-    nodes: set[str], adjacency: dict[str, set[str]]
-) -> list[list[str]]:
+def _tarjan_sccs(nodes: set[str], adjacency: dict[str, set[str]]) -> list[list[str]]:
     index_counter = 0
     indices: dict[str, int] = {}
     lowlink: dict[str, int] = {}
@@ -248,9 +251,12 @@ def _flavor_plane(module_name: str) -> str | None:
 
 
 class DependencyChainIsolationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.nodes, cls.forward, cls.reverse, cls.top_forward = _build_src_import_graph()
+
     def test_max_scc_is_collapsed_and_top_level_imports_are_acyclic(self) -> None:
-        nodes, forward, _reverse = _build_src_import_graph(top_level_only=False)
-        sccs = _tarjan_sccs(nodes, forward)
+        sccs = _tarjan_sccs(self.nodes, self.forward)
         max_scc = len(sccs[0])
         self.assertLessEqual(
             max_scc,
@@ -258,10 +264,7 @@ class DependencyChainIsolationTests(unittest.TestCase):
             f"Max SCC regressed to {max_scc} modules: {sccs[0][:10]}",
         )
 
-        top_nodes, top_forward, _top_reverse = _build_src_import_graph(
-            top_level_only=True
-        )
-        top_sccs = _tarjan_sccs(top_nodes, top_forward)
+        top_sccs = _tarjan_sccs(self.nodes, self.top_forward)
         self.assertLessEqual(
             len(top_sccs[0]),
             _MAX_ALLOWED_TOP_LEVEL_SCC_SIZE,
@@ -269,13 +272,12 @@ class DependencyChainIsolationTests(unittest.TestCase):
         )
 
     def test_zero_cross_flavor_static_import_edges(self) -> None:
-        nodes, forward, _reverse = _build_src_import_graph(top_level_only=False)
         violations: list[str] = []
-        for source in sorted(nodes):
+        for source in sorted(self.nodes):
             source_flavor = _flavor_plane(source)
             if source_flavor is None:
                 continue
-            for target in sorted(forward.get(source, ())):
+            for target in sorted(self.forward.get(source, ())):
                 target_flavor = _flavor_plane(target)
                 if target_flavor is not None and target_flavor != source_flavor:
                     violations.append(
@@ -289,11 +291,9 @@ class DependencyChainIsolationTests(unittest.TestCase):
         )
 
     def test_blast_radius_of_migration_and_flavor_builders_is_bounded(self) -> None:
-        _nodes, forward, reverse = _build_src_import_graph(top_level_only=False)
-
         migration = "literate_ai.adapters.project_identity_migration"
-        migration_rev = _reachable(migration, reverse)
-        migration_fwd = _reachable(migration, forward)
+        migration_rev = _reachable(migration, self.reverse)
+        migration_fwd = _reachable(migration, self.forward)
         self.assertLessEqual(
             len(migration_rev),
             _MAX_MIGRATION_REVERSE_SRC,
@@ -310,7 +310,7 @@ class DependencyChainIsolationTests(unittest.TestCase):
         # Ensure scripts/run_samples.py does not statically reach migration.
         run_samples = REPO_ROOT / "scripts" / "run_samples.py"
         if run_samples.is_file():
-            sample_imports = _extract_static_imports(
+            sample_imports, _ = _extract_static_imports(
                 run_samples, "scripts.run_samples", is_package=False
             )
             self.assertNotIn(migration, sample_imports)
@@ -320,7 +320,7 @@ class DependencyChainIsolationTests(unittest.TestCase):
             "literate_ai.adapters.builders.rust",
             "literate_ai.adapters.builders.javascript",
         ):
-            rev = _reachable(builder, reverse)
+            rev = _reachable(builder, self.reverse)
             self.assertLessEqual(
                 len(rev),
                 _MAX_FLAVOR_BUILDER_REVERSE_SRC,
@@ -401,8 +401,7 @@ class DependencyChainIsolationTests(unittest.TestCase):
                     args = [
                         arg.value
                         for arg in node.args
-                        if isinstance(arg, ast.Constant)
-                        and isinstance(arg.value, str)
+                        if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
                     ]
                     if not args:
                         continue

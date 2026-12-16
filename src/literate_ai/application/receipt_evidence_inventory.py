@@ -40,6 +40,8 @@ EVIDENCE_TYPES = frozenset(
 _SUPPORT_ACTIONS = frozenset(
     {
         "actions/cache",
+        "actions/cache/restore",
+        "actions/cache/save",
         "actions/checkout",
         "actions/setup-go",
         "actions/setup-node",
