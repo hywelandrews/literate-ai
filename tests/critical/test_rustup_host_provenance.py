@@ -35,6 +35,12 @@ _CANONICAL_TARGETS = (
 )
 
 
+# Homebrew writes `#!/bin/bash` wrappers. Hosts without /bin/bash (for example
+# FreeBSD) cannot execute that interpreter, so the synthetic wrapper uses
+# `#!/bin/sh` there. Litai accepts both, and the wrapper body is plain POSIX.
+_ENV_WRAPPER_SHEBANG = "#!/bin/bash" if os.path.exists("/bin/bash") else "#!/bin/sh"
+
+
 def _write_executable(path: Path, body: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
@@ -506,7 +512,7 @@ class RustupHostProvenanceTests(unittest.TestCase):
         for name in ("rustup", "rustc", "cargo"):
             wrapper = cellar_bin / name
             wrapper.write_text(
-                "#!/bin/bash\n"
+                f"{_ENV_WRAPPER_SHEBANG}\n"
                 f'RUSTUP_OVERRIDE_UNIX_FALLBACK_SETTINGS="{settings}" '
                 f'exec "{libexec_bin / name}"  "$@"\n',
                 encoding="utf-8",
@@ -599,7 +605,9 @@ class RustupHostProvenanceTests(unittest.TestCase):
         settings_b.write_text('default_toolchain = "stable"\n', encoding="utf-8")
 
         def _wrap(env_assign: str, target: Path, extra: str = "") -> str:
-            return f'#!/bin/bash\n{env_assign} exec "{target}" {extra} "$@"\n'
+            return (
+                f'{_ENV_WRAPPER_SHEBANG}\n{env_assign} exec "{target}" {extra} "$@"\n'
+            )
 
         fallback_a = f'RUSTUP_OVERRIDE_UNIX_FALLBACK_SETTINGS="{settings_a}"'
         fallback_b = f'RUSTUP_OVERRIDE_UNIX_FALLBACK_SETTINGS="{settings_b}"'
