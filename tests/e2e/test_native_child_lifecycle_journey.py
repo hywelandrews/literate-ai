@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -115,40 +116,122 @@ def _child_authority_digest(root: Path) -> ContentIdentity:
 class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
     """Real parent/child CLI journeys across add, revise, consumer, and recovery."""
 
-    def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.base = Path(temporary.name).resolve()
-        self.root = self.base / "parent"
-        self.outside = self.base / "outside"
-        self.outside.mkdir()
-        self.host_os = _host_os_target()
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls._class_temp = tempfile.TemporaryDirectory(prefix="litai-nclj-")
+        cls.addClassCleanup(cls._class_temp.cleanup)
+        cls._base = Path(cls._class_temp.name).resolve()
+        cls._parent = cls._base / "parent"
+        cls._outside_dir = cls._base / "outside"
+        cls._outside_dir.mkdir()
+        cls._host_os = _host_os_target()
 
-        retained._legacy_project(self.root)
+        cls._installed_temp = tempfile.TemporaryDirectory(prefix="litai-nclj-dist-")
+        cls.addClassCleanup(cls._installed_temp.cleanup)
+        cls._distribution = binding_fixtures.FakeDistribution(
+            Path(cls._installed_temp.name)
+        )
+        cls._policy = load_current_standard_lifecycle_policy()
+        cls._observation = binding_fixtures.observe(cls._distribution)
+        cls._driver = StandardProjectLifecycleDriver(
+            cls._observation.identity, cls._policy.identity
+        )
+
+        # Build the expensive adopted+receipt parent once and snapshot both the
+        # RETAINED-ready state and the QUALIFIED+a-v1 state at canonical path
+        # `cls._parent` so every test restores an identical clean copy.
+        retained._legacy_project(cls._parent)
         retained._adapter().initialize(
-            self.root,
-            flavor_selectors=retained._selectors(self.root),
+            cls._parent,
+            flavor_selectors=retained._selectors(cls._parent),
             source_intelligence_provider="none",
             convert=True,
         )
-        candidate = self.outside / "retained-receipt.json"
+        candidate = cls._outside_dir / "retained-receipt.json"
         for argv in (
             ("run-retained", str(candidate), "--worker-id", "local"),
             ("update", str(candidate)),
         ):
             status, result = retained._invoke(
-                "project", "test-receipt", *argv, "--project", str(self.root)
+                "project", "test-receipt", *argv, "--project", str(cls._parent)
             )
-            self.assertEqual(status, 0, result)
+            if status != 0:
+                raise AssertionError(
+                    f"class setup test-receipt {argv} failed: {result}"
+                )
+        cls._retained_snapshot = cls._base / "snapshot-retained"
+        shutil.copytree(cls._parent, cls._retained_snapshot, symlinks=True)
 
-        installed = tempfile.TemporaryDirectory()
-        self.addCleanup(installed.cleanup)
-        self.distribution = binding_fixtures.FakeDistribution(Path(installed.name))
-        self.policy = load_current_standard_lifecycle_policy()
-        self.observation = binding_fixtures.observe(self.distribution)
-        self.driver = StandardProjectLifecycleDriver(
-            self.observation.identity, self.policy.identity
+        builder = cls(
+            "test_add_then_revise_with_unchanged_sibling_and_separate_consumer_v2"
         )
+        builder.base = cls._base
+        builder.root = cls._parent
+        builder.outside = cls._outside_dir
+        builder.host_os = cls._host_os
+        builder.distribution = cls._distribution
+        builder.policy = cls._policy
+        builder.observation = cls._observation
+        builder.driver = cls._driver
+
+        def _class_validate(
+            project_root: Path, *, synchronize_source_intelligence: bool = False
+        ):
+            resolved = Path(project_root).resolve()
+            if resolved == cls._parent:
+                return validated_project_authority_identity(
+                    project_root,
+                    synchronize_source_intelligence=synchronize_source_intelligence,
+                )
+            return _child_authority_digest(resolved)
+
+        with (
+            mock.patch(
+                "literate_ai.adapters.retained_provider_authority."
+                "resolve_standard_project_lifecycle_driver",
+                side_effect=lambda driver: resolve_standard_project_lifecycle_driver(
+                    driver,
+                    distribution_observer=lambda: binding_fixtures.observe(
+                        cls._distribution
+                    ),
+                    policy_loader=lambda: cls._policy,
+                ),
+            ),
+            mock.patch(
+                "literate_ai.adapters.native_child_plans."
+                "validated_project_authority_identity",
+                side_effect=_class_validate,
+            ),
+        ):
+            cls._child_a_v1 = builder._create_qualified_child(
+                "a-v1",
+                project_id="lib-counter",
+                component_name="counter",
+                spec_body=_openspec_body("Counter v1", "integer 1"),
+                contract_body="# Public API v1\n\n`value() -> 1`\n",
+                run_tag="a-v1",
+                return_value=1,
+            )
+            builder._register_and_qualify_parent(cls._child_a_v1)
+        cls._qualified_snapshot = cls._base / "snapshot-qualified"
+        shutil.copytree(cls._parent, cls._qualified_snapshot, symlinks=True)
+
+    def setUp(self) -> None:
+        self.base = self._base
+        self.root = self._parent
+        if self.root.exists():
+            shutil.rmtree(self.root)
+        shutil.copytree(self._qualified_snapshot, self.root, symlinks=True)
+        outside_tmp = tempfile.TemporaryDirectory(prefix="litai-nclj-out-")
+        self.addCleanup(outside_tmp.cleanup)
+        self.outside = Path(outside_tmp.name).resolve()
+        self.host_os = self._host_os
+        self.distribution = self._distribution
+        self.policy = self._policy
+        self.observation = self._observation
+        self.driver = self._driver
+
         self._binding_patch = mock.patch(
             "literate_ai.adapters.retained_provider_authority."
             "resolve_standard_project_lifecycle_driver",
@@ -186,16 +269,7 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
         self._validate_patch.start()
         self.addCleanup(self._validate_patch.stop)
 
-        self.child_a_v1 = self._create_qualified_child(
-            "a-v1",
-            project_id="lib-counter",
-            component_name="counter",
-            spec_body=_openspec_body("Counter v1", "integer 1"),
-            contract_body="# Public API v1\n\n`value() -> 1`\n",
-            run_tag="a-v1",
-            return_value=1,
-        )
-        self._register_and_qualify_parent(self.child_a_v1)
+        self.child_a_v1 = dict(self._child_a_v1)
 
     def _create_qualified_child(
         self,
@@ -1001,23 +1075,10 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
         # Issue #350 compatibility boundary: an original-source-authoritative
         # RETAINED parent must fail closed with an explicit gap message without
         # suggesting authority escalation or direct registry edits.
-        retained_parent = self.base / "retained-parent"
-        retained._legacy_project(retained_parent)
-        retained._adapter().initialize(
-            retained_parent,
-            flavor_selectors=retained._selectors(retained_parent),
-            source_intelligence_provider="none",
-            convert=True,
-        )
-        candidate = self.outside / "retained-only-receipt.json"
-        for argv in (
-            ("run-retained", str(candidate), "--worker-id", "local"),
-            ("update", str(candidate)),
-        ):
-            status, result = retained._invoke(
-                "project", "test-receipt", *argv, "--project", str(retained_parent)
-            )
-            self.assertEqual(status, 0, result)
+        if self.root.exists():
+            shutil.rmtree(self.root)
+        shutil.copytree(self._retained_snapshot, self.root, symlinks=True)
+        retained_parent = self.root
         snapshot = ProjectConfigurationStore(retained_parent).read()
         project = LoadedProject(snapshot.root, snapshot.definition)
         store = conversion.FilesystemConversionAuthorityStore(retained_parent)

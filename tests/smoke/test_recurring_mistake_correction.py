@@ -19,9 +19,12 @@ from literate_ai.recurring_mistake_correction import (
     RecurringMistakeError,
     RuleToEnforcerEntry,
     check_agent_skill_template_parity,
+    check_ci_workflow_policy_coverage,
+    check_cli_verb_docs_inventory,
     check_roadmap_goal_heading_and_anchors,
     check_runtime_source_test_imports,
     check_schema_public_id_index,
+    check_template_package_data_coverage,
     mine_recurring_mistake_clusters,
     render_rule_to_enforcer_markdown,
     run_structural_enforcers,
@@ -157,6 +160,77 @@ class SyntheticDefectEnforcerTests(unittest.TestCase):
             failed = check_runtime_source_test_imports(root)
             self.assertFalse(failed.passed)
             self.assertIn("_pytest.junitxml", failed.findings[0].message)
+
+    def test_template_package_data_enforcer_catches_unmatched_template_file(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "pyproject.toml").write_text(
+                "[tool.setuptools.package-data]\n"
+                '"literate_ai.project_template" = ["*.md", "docs/*.md"]\n',
+                encoding="utf-8",
+            )
+            init_file = (
+                root / "src" / "literate_ai" / "adapters" / "project_initialization.py"
+            )
+            init_file.parent.mkdir(parents=True)
+            init_file.write_text(
+                '_TEMPLATE_FILES = {"readme": "README.md", '
+                '"map": "docs/impact-map.json"}\n',
+                encoding="utf-8",
+            )
+            failed = check_template_package_data_coverage(root)
+            self.assertFalse(failed.passed)
+            self.assertEqual(len(failed.findings), 1)
+            self.assertIn("docs/impact-map.json", failed.findings[0].message)
+
+    def test_cli_verb_docs_inventory_enforcer_catches_omitted_verb(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            docs = root / "docs" / "user"
+            docs.mkdir(parents=True)
+            (docs / "configuration-and-cli.md").write_text(
+                "# CLI\n\n```text\nlitai status\n```\n",
+                encoding="utf-8",
+            )
+            cli_dir = root / "src" / "literate_ai" / "cli"
+            cli_dir.mkdir(parents=True)
+            (cli_dir / "dispatch.py").write_text(
+                "def _parser():\n"
+                "    parser = ArgumentParser()\n"
+                "    commands = parser.add_subparsers(required=True)\n"
+                '    commands.add_parser("status")\n'
+                '    docs = commands.add_parser("docs")\n'
+                "    docs_commands = docs.add_subparsers(required=True)\n"
+                '    docs_commands.add_parser("impact")\n'
+                "    return parser\n",
+                encoding="utf-8",
+            )
+            failed = check_cli_verb_docs_inventory(root)
+            self.assertFalse(failed.passed)
+            self.assertEqual(len(failed.findings), 1)
+            self.assertIn("litai docs impact", failed.findings[0].message)
+
+    def test_ci_workflow_policy_enforcer_catches_unmapped_github_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scripts = root / "scripts"
+            scripts.mkdir(parents=True)
+            (scripts / "select_ci_profile.py").write_text(
+                '_CI_POLICY_FILES = frozenset({".github/workflows/ci.yml"})\n',
+                encoding="utf-8",
+            )
+            workflows = root / ".github" / "workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "ci.yml").write_text("name: ci\n", encoding="utf-8")
+            (workflows / "unmapped.yml").write_text(
+                "name: unmapped\n", encoding="utf-8"
+            )
+            failed = check_ci_workflow_policy_coverage(root)
+            self.assertFalse(failed.passed)
+            self.assertEqual(len(failed.findings), 1)
+            self.assertEqual(failed.findings[0].path, ".github/workflows/unmapped.yml")
 
 
 class HistoryMiningAndRealHistoricalProofTests(unittest.TestCase):

@@ -34,7 +34,8 @@ class SourceRecoveryDirectionTests(unittest.TestCase):
     def fixture(self, direction="rollback", layout="new/retained"):
         helper = fixtures.SourceRecoveryExecutionTests()
         self.addCleanup(helper.doCleanups)
-        case, reservation, initial = helper.fixture(direction, layout)
+        with fixtures.compact_retained_layout_templates():
+            case, reservation, initial = helper.fixture(direction, layout)
         with helper.acquire(case, initial) as owner:
             journal = owner.journal
             native = execution.move_source_entry_exclusive

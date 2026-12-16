@@ -55,7 +55,9 @@ class CiActionPinTests(unittest.TestCase):
             "main",
             (
                 "README.md",
+                ".github/dependabot.yml",
                 ".github/workflows/ci.yml",
+                ".github/workflows/conference-pages.yml",
                 "scripts/select_ci_profile.py",
                 "tests/critical/test_ci_action_pins.py",
             ),

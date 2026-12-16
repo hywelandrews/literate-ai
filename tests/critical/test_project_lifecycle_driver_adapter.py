@@ -167,6 +167,89 @@ class ProjectLifecycleDriverAdapterTests(unittest.TestCase):
                         )
                     self.assertEqual(raised.exception.code, code)
 
+    def test_repository_driver_tcb_excludes_unrelated_control_plane_modules(
+        self,
+    ) -> None:
+        from pathlib import PurePosixPath
+
+        from literate_ai.projects import load_project
+
+        repo_root = Path(__file__).resolve().parents[2]
+        project = load_project(repo_root)
+        driver = project.definition.lifecycle_driver
+        self.assertIsNotNone(driver)
+        assert driver is not None
+        self.assertNotIn("src/literate_ai", driver.implementation_paths)
+        self.assertNotIn("src/literate_ai/adapters", driver.implementation_paths)
+        self.assertNotIn("src/literate_ai/cli", driver.implementation_paths)
+        self.assertIn("scripts/run_samples.py", driver.implementation_paths)
+
+        excluded_control_plane = (
+            "src/literate_ai/adapters/project_identity_migration.py",
+            "src/literate_ai/adapters/project_tasks.py",
+            "src/literate_ai/adapters/operator_status.py",
+            "src/literate_ai/video_courses.py",
+            "src/literate_ai/documentation_impact.py",
+            "src/literate_ai/test_impact.py",
+            "src/literate_ai/project_releases.py",
+            "src/literate_ai/cli/operator.py",
+            "src/literate_ai/cli/docs_impact.py",
+            "src/literate_ai/cli/test_impact.py",
+        )
+        declared = tuple(PurePosixPath(item) for item in driver.implementation_paths)
+        for rel in excluded_control_plane:
+            candidate = PurePosixPath(rel)
+            self.assertTrue((repo_root / rel).is_file(), rel)
+            for root in declared:
+                self.assertFalse(
+                    candidate == root or root in candidate.parents,
+                    f"Unrelated control-plane module {rel} is covered by "
+                    f"TCB entry {root}",
+                )
+
+        # Verify in an isolated temporary clone that mutating unrelated
+        # control-plane modules leaves implementation_identity byte-identical.
+        with tempfile.TemporaryDirectory() as temporary:
+            clone = Path(temporary).resolve()
+            for entry in driver.implementation_paths:
+                src = repo_root / entry
+                dst = clone / entry
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if src.is_dir():
+                    for file_path in src.rglob("*"):
+                        if (
+                            file_path.is_file()
+                            and "__pycache__" not in file_path.parts
+                            and not any(
+                                p.startswith(".")
+                                for p in file_path.relative_to(src).parts
+                            )
+                            and file_path.suffix not in {".pyc", ".pyo"}
+                        ):
+                            out = dst / file_path.relative_to(src)
+                            out.parent.mkdir(parents=True, exist_ok=True)
+                            out.write_bytes(file_path.read_bytes())
+                else:
+                    dst.write_bytes(src.read_bytes())
+            for rel in (
+                "src/literate_ai/adapters/project_identity_migration.py",
+                "src/literate_ai/test_impact.py",
+            ):
+                target = clone / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("# original\n", encoding="utf-8")
+
+            clone_project = SimpleNamespace(root=clone)
+            before = lifecycle_driver_implementation_identity(clone_project, driver)
+            for rel in (
+                "src/literate_ai/adapters/project_identity_migration.py",
+                "src/literate_ai/test_impact.py",
+            ):
+                (clone / rel).write_text("# edited control-plane\n", encoding="utf-8")
+            after = lifecycle_driver_implementation_identity(clone_project, driver)
+            self.assertEqual(before, after)
+            self.assertEqual(before, driver.implementation_identity)
+
 
 if __name__ == "__main__":
     unittest.main()

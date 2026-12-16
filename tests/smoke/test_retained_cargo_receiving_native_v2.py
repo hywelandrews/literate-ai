@@ -53,17 +53,60 @@ from tests.support.fixtures_test_retained_cargo_import import blob
     "requires native POSIX Cargo/Rust and retained Make/Git adoption",
 )
 class RetainedCargoNativeReceivingV2Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls._class_tmp = tempfile.TemporaryDirectory(prefix="nrv2-cls-")
+        cls.addClassCleanup(cls._class_tmp.cleanup)
+        cls._work = Path(cls._class_tmp.name).resolve() / "work"
+        cls._work.mkdir()
+        cls._snapshot = Path(cls._class_tmp.name).resolve() / "snapshot"
+        # Initialize the adopted Make/Git project and prewarm the Cargo fixture
+        # once at canonical path `cls._work`, then snapshot to `cls._snapshot`
+        # so each test case restores an identical clean copy in milliseconds.
+        fixture = native_fixtures.NativeReceivingFixture(cls._work)
+        project = cls._work / "converted"
+        import subprocess
+
+        from tests.support.fixtures_test_retained_harness_receipts import (
+            _adapter,
+            _legacy_project,
+            _selectors,
+        )
+
+        _legacy_project(project)
+        (project / ".gitignore").write_text("pkgs/\ncargo-output/\n")
+        subprocess.run(
+            ["git", "init", "-q", str(project)],
+            check=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=20,
+        )
+        _adapter().initialize(
+            project,
+            flavor_selectors=_selectors(project),
+            source_intelligence_provider="none",
+            convert=True,
+        )
+        fixture.setUp()
+        cls.addClassCleanup(fixture.doCleanups)
+        cls._template_fixture = fixture
+        shutil.copytree(cls._work, cls._snapshot, symlinks=True)
+
     def open_case(self, *, retire=True, native_custody=None):
-        base = Path(
-            self.enterContext(tempfile.TemporaryDirectory(prefix="nrv2-"))
-        ).resolve()
-        fixture = native_fixtures.NativeReceivingFixture(base)
+        base = self._work
+        if base.exists():
+            shutil.rmtree(base)
+        shutil.copytree(self._snapshot, base, symlinks=True)
+        fixture = self._template_fixture
         self.reviewed, self.fixture = self.enterContext(
             scratch_review_fixture(
                 base,
                 with_provider=True,
                 fixture=fixture,
                 native_custody=native_custody,
+                reuse_initialized=True,
             )
         )
         root = self.reviewed.project.root
