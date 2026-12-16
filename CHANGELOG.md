@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.5.2 - 2026-12-16
+
+[README.md](https://github.com/jordanhubbard/literate-ai/blob/v1.5.2/README.md)
+
 ### Lifecycle-Driver TCB Narrowing, Test Setup Subtraction & Structural Mistake Enforcers (`1.5.2`)
 
 - **Narrowed lifecycle-driver TCB (`literate.project.json`, `tests/critical/test_project_lifecycle_driver_adapter.py`):** Replace broad `src/literate_ai` directory hashing in `lifecycle_driver.implementation_paths` with the exact bounded runtime execution closure (`scripts/run_samples.py`, selected `adapters/*`, `application`, `artifacts`, `bootstrap`, `composition`, `contracts`, `models`, `ports`, `publication`, `registry`, `security`, `sources`, `storage`, `validation`, `workflows`, `workspace`, and core identity/receipt modules) so CLI-only, version-string, release-tooling, and impact-analysis changes (`#736`) no longer churn `lifecycle_driver.implementation_identity`.
