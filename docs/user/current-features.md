@@ -2,7 +2,7 @@
 
 This page is the version-aware map of Literate AI's operator-visible features.
 The source tree on `main` is the **1.6.0 development line**. The latest published
-release is **1.5.0**. A feature
+release is **1.5.1**. A feature
 described as *current development* below may therefore be newer than the latest wheel.
 Use the [release page](https://github.com/jordanhubbard/literate-ai/releases/latest)
 for published artifacts and the [active queue](../roadmap/active-work.md) for unfinished
@@ -28,18 +28,22 @@ qualification.
 
 ## Current development emphasis
 
-The `1.5.x` release line builds on the shipped `v1.5.0` release train (which delivered
+The `1.5.x` release line builds on the shipped `v1.5.0`/`v1.5.1` release train (which delivered
 `litai/` containment, production action-DAG scheduling with verified LAN shared
-caches, native-child transactions, authored graph qualification, tiered CI, and
-restored Linux/macOS/Windows Tier 3 qualification) rather than introducing a
-second orchestration system. Deferred platform and scale programs
+caches, native-child transactions, authored graph qualification, tiered CI,
+restored Linux/macOS/Windows Tier 3 qualification, Python 3.15 wheels,
+adoption/update reliability fixes, and refreshed 14-lab, short-course,
+overview, and conference collateral) rather than introducing a second
+orchestration system. Deferred platform and scale programs
 (`RETAINED-SCALE-LIMITS-001`, `RETAINED-UNIT-PACKAGE-001`, `HOST-WINARM-001`,
 `COMMAND-WORKER-001`, `WORKER-001`, and `SDLC-001`) continue on `main` for `1.6.0`,
-while the `1.5.1` patch release delivers adoption/update hardening plus refreshed
-labs, manager overview, short courses, and conference kit for `1.5.x`. Unchecked
-acceptance items on `main` are not release claims.
+while the `1.5.2` patch release delivers contained identity-migration history
+validation, content-addressed Mermaid caching, scoped documentation and test
+impact analysis, multi-component incremental source-cache isolation, SCC
+dissolution, CI velocity/tier hygiene, and structural mistake enforcers.
+Unchecked acceptance items on `main` are not release claims.
 
-The 1.5.0 release line (and earlier 1.3.1 patch line) has its own published release
+The 1.5.x release line (and earlier 1.3.1 patch line) has its own published release
 record and historical goal manifest. Work on `main` does not retroactively change a
 published release's qualification.
 

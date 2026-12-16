@@ -5,8 +5,8 @@ linked roadmap documents. Follow `skills/agent/record-user-directed-work/SKILL.m
 before implementing substantive user direction. Check an item only when its evidence is
 recorded; Git preserves prior states.
 
-**Current development posture:** `1.5.0` is published on `release/1.5.x` (preparing
-`1.5.1`), and `main` develops `1.6.0` (with deferred post-1.5.0 backlog and platform
+**Current development posture:** `1.5.1` is published on `release/1.5.x` (preparing
+`1.5.2`), and `main` develops `1.6.0` (with deferred post-1.5.0 backlog and platform
 work tracked below). [`release-goals.json`](release-goals.json) remains the canonical
 release-goal manifest across release lines.
 
@@ -1140,6 +1140,64 @@ release-goal manifest across release lines.
   - [x] Update `docs/presentations/literate-ai-evolution-conference/` sources, HTML5 deck, and `.pptx` export; update `docs/conference/{README.md,attendee-setup.md,presenter-guide.md,publication.json}` and `scripts/{build_conference_site.mjs,verify_conference_site.py,verify_conference_browser.mjs}`; rebuild conference site and offline kit
 - **Evidence:**
   - [x] HTML5 deck passes `verify_html_deck.py --browser-review pass` (14 slides, 14 notes, 4 embedded PNG data URIs, `sha256:df38c445c4c4f7f5e89e4d0b3da894955f2396af7bc87d96cc4f39ee7e2e1a89`) and `verify_html_browser.mjs` (desktop 1440×900 + mobile 390×844, 0 findings, visual inspection passed); PowerPoint export passes `render_deck.py` (14 rendered slides, 0 text-frame overlaps, visual inspection passed) and `verify_deck.py --render-dir _build/conference-deck/rendered --visual-review pass` (`sha256:554850ca91d50daeed76170fbb524c77958bd2e6cbf85a67e1f0e34da1471bc6`); conference site and 14-lab offline kit pass `build_conference_site.mjs`, `verify_conference_site.py` (3,313 HTML pages, 25,217 local links checked, 0 findings, 14 independent labs verified), and `verify_conference_browser.mjs` (24 desktop/mobile navigation & interaction checks, 0 findings)
+
+## Active 1.5.2 release goals
+
+### [x] ADOPT-MIGRATION-152 — Fix contained litai/ project identity-migration history validation
+
+- **Release target:** 1.5.2
+- **Priority:** P0
+- **Owner:** `src/literate_ai/adapters/project_identity_migration.py`, `src/literate_ai/adapters/conversion_authority.py`
+- **Direction:** Resolve `project-identity-migrations/` history, manifest, and `conversion-authority.json` paths through `ProjectConfigurationStore.context` so contained `litai/` projects (such as `RemoteDesktop`) pass `litai status`, `litai verify`, and conversion-authority checks without weakening fail-closed validation.
+- **Conclusion:** Landed in `#727` (`e6ad4a008`), resolving contained `litai/` and root-placed layout coordinates uniformly and adding regression coverage in `tests/critical/test_derived_layout_migration.py`.
+- **Depends on:** PROJECT-LAYOUT-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Resolve `project-identity-migrations/` and `conversion-authority.json` coordinates via `ProjectConfigurationStore.context` and report layout-relative conversion-authority paths in `litai project convert-stage` (`#727`)
+- **Evidence:**
+  - [x] Regression tests in `tests/critical/test_derived_layout_migration.py` and full `main` CI green (`#727`)
+
+### [x] INCREMENTAL-DOCS-152 — Content-addressed Mermaid render cache, code-to-doc impact map, and multi-component incremental source-cache isolation
+
+- **Release target:** 1.5.2
+- **Priority:** P0
+- **Owner:** `tools/documentation/`, `src/literate_ai/documentation_impact.py`, `src/literate_ai/application/component_invalidation.py`, `src/literate_ai/adapters/cache/`
+- **Direction:** Eliminate redundant Chromium Mermaid re-renders via SHA-256 content-addressed caching and scoped `litai docs impact` / `litai docs check --changed` (`docs/impact-map.json`), and isolate multi-component incremental source-cache keys and lock-diff invalidation across sibling Components.
+- **Conclusion:** Landed across `#728` (`9e9319323`), `#730` (`a59e78637`), and `#732` (`65381ea40`), shipping SHA-256 Mermaid render caching with zero-Chromium launch on 100% cache hit, `urn:literate-ai:schema:v2:documentation-impact-map` + `docs/impact-map.json` + `litai docs impact|check`, lock-independent `GenerationRecipe.node_recipe_identity`, generation/build/test lock-diff invalidation sets, per-node `provider_resolutions` scoping, component-scoped Standard rebuild authority, and `pyproject.toml` template wheel packaging fixes.
+- **Depends on:** ACCEPTED-CACHE-DISCOVERY-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Ship SHA-256 Mermaid render cache, bounded concurrency, conference PR path scoping, `docs/impact-map.json`, `litai docs impact` / `litai docs check`, and multi-component incremental source-cache / lock-diff isolation (`#728`, `#730`, `#732`)
+- **Evidence:**
+  - [x] `mermaid-cache.test.mjs`, `test_documentation_impact.py`, `test_documentation_changed_files.py`, `test_component_invalidation.py`, `test_multicomponent_flavor_isolation_cache.py`, `test_standard_rebuild_invalidation.py`, `test_cli_generate_sibling_reuse.py`, and full `main` CI green
+
+### [x] SCC-TEST-IMPACT-152 — Dissolve Python import SCCs and add upstream dependency-closure test pin caching
+
+- **Release target:** 1.5.2
+- **Priority:** P0
+- **Owner:** `src/literate_ai/_lazy.py`, `src/literate_ai/adapters/_flavor_registry.py`, `src/literate_ai/test_impact.py`, `src/literate_ai/cli/test_impact.py`
+- **Direction:** Break the 511-module Python import SCC (`<= 10`), isolate ecosystem flavor imports behind lazy PEP 562 package barrels and registries, and ship per-test SHA-256 upstream dependency-closure pin caching with `litai test impact` and `litai test fast-check`.
+- **Conclusion:** Landed in `#733` (`96d9bb86d`), collapsing maximum all-import SCC size from 508 to 5 (and top-level SCCs to 1 acyclic), enforcing AST plane-isolation guards in `tests/critical/test_dependency_chain_isolation.py`, shipping `literate-ai/test-module-pin@2` closure pins + `litai test impact|fast-check`, and plane-gating PR `sample-composition` while keeping `main` pushes and Tier 3 qualification 100% uncached.
+- **Depends on:** EARLY-PRUNE-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Convert eager barrels to PEP 562 lazy `__getattr__`, isolate flavor builders/lifecycles, enforce AST SCC/plane guards (`max_scc <= 10`), and ship `litai test impact` / `litai test fast-check` with checkpointed pin-cache support (`#733`)
+- **Evidence:**
+  - [x] `tests/critical/test_dependency_chain_isolation.py`, `tests/smoke/test_test_impact.py`, and full `main` CI green (`#733`)
+
+### [x] CI-VELOCITY-HYGIENE-152 — CI tier hygiene, LPT sharding, parallel wheel smoke, preflight gate, TCB narrowing, and structural mistake enforcers
+
+- **Release target:** 1.5.2
+- **Priority:** P0
+- **Owner:** `.github/workflows/ci.yml`, `scripts/select_ci_profile.py`, `scripts/wheel_smoke.py`, `literate.project.json`, `src/literate_ai/recurring_mistake_correction.py`
+- **Direction:** Stop Tier-2 ecosystem test leaks into Tier-1 PR CI, balance Linux conformance across 4 LPT shards, parallelize `wheel_smoke.py`, gate CI on a fast 60s `preflight` job with PR `fail-fast`, persist partial-failure passing pins, cache Tier-2 toolchains with `git patch-id` PR verdict reuse, narrow `lifecycle_driver.implementation_paths`, subtract redundant test setup/dead helpers, and enforce recurring-mistake rules structurally.
+- **Conclusion:** Landed across `#729` (`f0d11610f`), `#735` (`d459336cc`), and `#736` (`c661b6144`), preserving 100% fresh full-suite execution on `release/*`, tags, `push` to `main`, and `make release-check` while cutting PR fanout/latency, narrowing the lifecycle-driver TCB, removing 15 dead `tests/support/*` modules, and shipping `litai skills mine-mistakes` / `litai skills check-enforcers`.
+- **Depends on:** TIER-QUAL-001, RELEASE-SCOPE-001, SELF-EVAL-001, SUBTRACT-HYGIENE-001
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Ship Tier-2 leak prevention, 4-way LPT sharding, parallel `wheel-smoke`, 60s `preflight` gate, PR `fail-fast`, partial-failure pin save, Tier-2 toolchain caches & `git patch-id` verdict reuse, narrowed `lifecycle_driver.implementation_paths`, test fixture subtraction, and structural recurring-mistake enforcers (`#729`, `#735`, `#736`)
+- **Evidence:**
+  - [x] `test_ci_action_pins.py`, `test_receipt_evidence_inventory.py`, `test_project_lifecycle_driver_adapter.py`, `test_release_preflight.py`, `test_recurring_mistake_correction.py`, and full `main` CI green (`c661b6144`)
 
 ## Completed 1.3.1 / 1.4.0 / 1.5.0 manifest goals
 
