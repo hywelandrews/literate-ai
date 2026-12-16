@@ -21,6 +21,14 @@ from literate_ai._filesystem import (
     require_safe_directory,
     stat_is_link_or_reparse,
 )
+from literate_ai._lazy import load_symbol
+from literate_ai._retained_coordinates import (
+    CONVERSION_AUTHORITY_FILE,
+    RetainedLayoutError,
+)
+from literate_ai._retained_coordinates import (
+    original_source_occupies_coordinate as original_source_occupies_coordinate,
+)
 from literate_ai.contracts import (
     ContentIdentity,
     canonical_identity,
@@ -30,11 +38,6 @@ from literate_ai.contracts.paths import (
     canonical_relative_posix_path,
     canonical_relative_posix_paths,
 )
-
-
-class RetainedLayoutError(ValueError):
-    """The recorded implementation cannot name one direct project directory."""
-
 
 LEGACY_WRAPPER_COMPONENT = "components/legacy-project-wrapper"
 RETAINED_LAYOUT_SCHEMA = "literate-ai/retained-layout@1"
@@ -117,38 +120,6 @@ class RetainedLayoutSelection:
         except (TypeError, ValueError) as exc:
             raise RetainedLayoutError("retained layout selection is invalid") from exc
         return cls(wrapper_component, implementation_directory)
-
-
-def original_source_occupies_coordinate(project_root: Path, coordinate: str) -> bool:
-    """Find an original-source collision, including a portable spelling alias."""
-
-    relative = canonical_relative_posix_path(
-        coordinate, label="framework authority reservation"
-    )
-    current = Path(project_root)
-    try:
-        for index, part in enumerate(relative.parts):
-            alias = unicodedata.normalize("NFC", part.casefold())
-            with os.scandir(current) as entries:
-                matches = [
-                    entry.name
-                    for entry in entries
-                    if unicodedata.normalize("NFC", entry.name.casefold()) == alias
-                ]
-            if not matches:
-                return False
-            if len(matches) != 1 or matches[0] != part:
-                return True
-            current /= part
-            if index == len(relative.parts) - 1:
-                return True
-            if path_is_link_or_reparse(current) or not current.is_dir():
-                return True
-    except OSError as exc:
-        raise RetainedLayoutError(
-            "original source collision cannot be inspected"
-        ) from exc
-    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -435,7 +406,10 @@ def resolve_legacy_layout(
     implementation_directory, implementation_root = resolve_legacy_implementation(
         project_root, lift_shift, _observation=_observation
     )
-    from .retained_scaffold_coordinates import retained_scaffold_coordinate
+    retained_scaffold_coordinate = load_symbol(
+        "literate_ai.adapters.retained_scaffold_coordinates",
+        "retained_scaffold_coordinate",
+    )
 
     wrapper_component = retained_scaffold_coordinate(
         Path(project_root).absolute(),
@@ -658,7 +632,9 @@ def _layout_coordinates(
 def _require_declared_root_ownership(root, declaration, observation):
     from literate_ai.contracts import ProjectInitializationBaseline
 
-    from .retained_scaffold_coordinates import retained_scaffold_path
+    retained_scaffold_path = load_symbol(
+        "literate_ai.adapters.retained_scaffold_coordinates", "retained_scaffold_path"
+    )
 
     baseline_path = retained_scaffold_path(
         root, ".literate/initialization-baseline.json"
@@ -760,9 +736,6 @@ def resolve_qualified_retained_layout(
         _observation=_observation,
     )
     if _observation is None:
-        from literate_ai.adapters.conversion_authority import (
-            CONVERSION_AUTHORITY_FILE,
-        )
         from literate_ai.contracts import ConversionAuthorityState
         from literate_ai.projects import ProjectConfigurationStore
 

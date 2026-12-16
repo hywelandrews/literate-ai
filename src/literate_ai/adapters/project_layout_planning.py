@@ -21,6 +21,7 @@ from literate_ai._filesystem import (
     require_safe_directory,
     stat_is_link_or_reparse,
 )
+from literate_ai._lazy import load_symbol, load_symbols
 from literate_ai.adapters.builders._process import run_bounded_process
 from literate_ai.adapters.update_merge import UpdateBases
 from literate_ai.contracts import (
@@ -1115,8 +1116,9 @@ def plan_contained_catalog_continuation(
     Public data contains identities/modes/paths only. Exact observed and rewritten
     bytes stay private for the original migration writer's fresh revalidation.
     """
-    from literate_ai.adapters.project_layout_catalog_continuation import (
-        select_contained_catalog_continuation,
+    select_contained_catalog_continuation = load_symbol(
+        "literate_ai.adapters.project_layout_catalog_continuation",
+        "select_contained_catalog_continuation",
     )
     from literate_ai.contracts import RepositoryLineage, RepositoryParentSelection
 
@@ -1137,9 +1139,12 @@ def plan_contained_catalog_continuation(
     )
     if lineage.selection != parent:
         _fail("provenance_invalid", "current parent and lineage disagree")
-    from literate_ai.adapters.project_layout_component_transition import (
-        capture_component_layout_transitions,
-        require_current_component_transition,
+    capture_component_layout_transitions, require_current_component_transition = (
+        load_symbols(
+            "literate_ai.adapters.project_layout_component_transition",
+            "capture_component_layout_transitions",
+            "require_current_component_transition",
+        )
     )
 
     transitions = capture_component_layout_transitions(observation, imports, lineage)

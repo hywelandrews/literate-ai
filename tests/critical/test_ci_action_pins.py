@@ -95,14 +95,27 @@ class CiActionPinTests(unittest.TestCase):
                     selector.select_freebsd_acl("pull_request", "main", changed_paths)
                 )
 
-        # Recognized core path runs Tier 1 fast core only (4 LPT Linux 3.11
-        # conformance shards, parallel wheel-smoke, and Linux sample-composition),
-        # without non-core ecosystems or OS cells.
+        # Pure control-plane PR runs Tier 1 fast core (4 LPT Linux 3.11
+        # conformance shards + parallel wheel-smoke) and skips sample-composition.
         core_selected = selector.select_matrix(
             "pull_request", "main", ("src/literate_ai/cli/render.py",)
         )["include"]
         self.assertEqual(
             [row["task"] for row in core_selected],
+            [
+                "wheel-smoke",
+                "conformance",
+                "conformance",
+                "conformance",
+                "conformance",
+            ],
+        )
+        # Codegen-kernel PR includes sample-composition alongside Tier 1 core.
+        codegen_selected = selector.select_matrix(
+            "pull_request", "main", ("src/literate_ai/adapters/standard_project.py",)
+        )["include"]
+        self.assertEqual(
+            [row["task"] for row in codegen_selected],
             [
                 "sample-composition",
                 "wheel-smoke",
@@ -1219,6 +1232,14 @@ class CiActionPinTests(unittest.TestCase):
         self.assertIn("exclude_packs", profile_outputs)
         self.assertIn("wheel_smoke_profile", profile_outputs)
         self.assertIn("run_installed_e2e", profile_outputs)
+        self.assertIn("run_sample_composition", profile_outputs)
+        self.assertIn(
+            "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            workflow_text,
+        )
+        self.assertIn("_build/cache/test-pins", workflow_text)
+        self.assertIn("--pin-cache-path", workflow_text)
+        self.assertIn("--pin-cache-write-only", workflow_text)
         self.assertIn(
             "release-evidence-${{ matrix.os }}-"
             "${{ matrix.python }}-g${{ matrix.group }}",
@@ -1245,12 +1266,18 @@ class CiActionPinTests(unittest.TestCase):
                 step["uses"].strip(),
                 r"^actions/cache@[0-9a-f]{40}$",
             )
-            self.assertEqual(step["with"]["path"], "_build/cache/mermaid")
+        mermaid_cache_steps = [
+            step
+            for step in cache_steps
+            if step["with"]["path"] == "_build/cache/mermaid"
+        ]
+        self.assertEqual(len(mermaid_cache_steps), 3)
+        for step in mermaid_cache_steps:
             self.assertIn(
                 "hashFiles('tools/documentation/package-lock.json')",
                 step["with"]["key"],
             )
-        cache_ifs = {step.get("if") for step in cache_steps}
+        cache_ifs = {step.get("if") for step in mermaid_cache_steps}
         self.assertEqual(
             cache_ifs,
             {
@@ -1259,6 +1286,22 @@ class CiActionPinTests(unittest.TestCase):
                 "matrix.task == 'windows-gates'",
             },
         )
+        pin_cache_steps = [
+            step
+            for step in checks_steps
+            if step.get("with", {}).get("path") == "_build/cache/test-pins/pins.json"
+        ]
+        restore, save = pin_cache_steps
+        self.assertRegex(restore["uses"], r"^actions/cache/restore@[0-9a-f]{40}$")
+        self.assertRegex(save["uses"], r"^actions/cache/save@[0-9a-f]{40}$")
+        self.assertIn("github.event_name == 'pull_request'", restore["if"])
+        self.assertIn("github.event_name == 'push'", save["if"])
+        self.assertIn("github.ref == 'refs/heads/main'", save["if"])
+        self.assertIn("success()", save["if"])
+        for step in pin_cache_steps:
+            self.assertIn("full_qualification != 'true'", step["if"])
+            self.assertIn("test-pins-main-v2-", step["with"]["key"])
+            self.assertIn("matrix.shard || matrix.group", step["with"]["key"])
         conformance_step = next(
             step for step in checks_steps if step.get("name") == "Run conformance gates"
         )
@@ -1341,3 +1384,66 @@ class CiActionPinTests(unittest.TestCase):
         self.assertIn("docs/**", push_paths)
         self.assertIn("labs/**", push_paths)
         self.assertIn("CHANGELOG.md", push_paths)
+
+    def test_sample_composition_is_plane_gated_for_prs_and_preserved_on_main_and_tier3(
+        self,
+    ) -> None:
+        selector = self.selector()
+        # Pure control-plane / docs PRs skip sample-composition.
+        for path in (
+            "src/literate_ai/adapters/project_identity_migration.py",
+            "src/literate_ai/cli/render.py",
+            "tests/smoke/test_parallel_unittests.py",
+            "README.md",
+        ):
+            with self.subTest(control_plane_path=path):
+                profile = selector.classify_profile("pull_request", "main", (path,))
+                self.assertFalse(profile["run_sample_composition"])
+                rows = selector.select_matrix("pull_request", "main", (path,))[
+                    "include"
+                ]
+                self.assertNotIn("sample-composition", {r["task"] for r in rows})
+
+        # Codegen-kernel, flavors, spec-to-source skills, samples, bootstrap,
+        # pyproject.toml, and Makefile PRs run sample-composition.
+        for path in (
+            "src/literate_ai/adapters/standard_project.py",
+            "src/literate_ai/adapters/builders/python.py",
+            "src/literate_ai/adapters/_flavor_registry.py",
+            "src/literate_ai/adapters/javascript_syntax_driver.py",
+            "tests/critical/test_cpp_guarded_builder.py",
+            "flavors/lang-python/flavor.md",
+            "skills/specification-to-source/repository-layout/SKILL.md",
+            "samples/hello-component/README.md",
+            "bootstrap/README.md",
+            "pyproject.toml",
+            "Makefile",
+        ):
+            with self.subTest(codegen_path=path):
+                profile = selector.classify_profile("pull_request", "main", (path,))
+                self.assertTrue(profile["run_sample_composition"])
+                rows = selector.select_matrix("pull_request", "main", (path,))[
+                    "include"
+                ]
+                self.assertIn(
+                    ("sample-composition", "ubuntu-latest"),
+                    {(r["task"], r["os"]) for r in rows},
+                )
+
+        # Main pushes, Tier 3, missing diff, and unmapped paths ALWAYS run it.
+        for event, ref, paths in (
+            (
+                "push",
+                "refs/heads/main",
+                ("src/literate_ai/adapters/project_identity_migration.py",),
+            ),
+            ("push", "refs/heads/release/1.5.x", ("README.md",)),
+            ("schedule", "refs/heads/main", None),
+            ("pull_request", "main", None),
+            ("pull_request", "main", ("unmapped-root-file.txt",)),
+        ):
+            with self.subTest(event=event, ref=ref, paths=paths):
+                profile = selector.classify_profile(event, ref, paths)
+                self.assertTrue(profile["run_sample_composition"])
+                rows = selector.select_matrix(event, ref, paths)["include"]
+                self.assertIn("sample-composition", {r["task"] for r in rows})

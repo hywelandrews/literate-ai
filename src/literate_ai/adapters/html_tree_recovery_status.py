@@ -8,6 +8,7 @@ import re
 from contextlib import ExitStack, contextmanager
 from functools import partial
 
+from literate_ai._lazy import load_symbol
 from literate_ai.contracts.identity import ContentIdentity, canonical_identity
 
 from .html_tree_journal import MAX_JOURNAL_RECORD_BYTES
@@ -110,7 +111,10 @@ def _status_index_factory(
     if _allow_continuation and os.path.lexists(
         target / "recoveries" / attempt / "intent.json"
     ):
-        from .html_tree_continuation_status import _continuation_status_index_factory
+        _continuation_status_index_factory = load_symbol(
+            "literate_ai.adapters.html_tree_continuation_status",
+            "_continuation_status_index_factory",
+        )
 
         with _continuation_status_index_factory(
             attempt=attempt,
@@ -244,8 +248,9 @@ def observe_html_tree_recovery_status(
     from .html_tree_rerender_state import _target_has_rerender_attempt
 
     if _target_has_rerender_attempt(root, declaration, state_root, attempt):
-        from .html_tree_rerender_recovery import (
-            observe_html_tree_rerender_recovery_status,
+        observe_html_tree_rerender_recovery_status = load_symbol(
+            "literate_ai.adapters.html_tree_rerender_recovery",
+            "observe_html_tree_rerender_recovery_status",
         )
 
         return observe_html_tree_rerender_recovery_status(

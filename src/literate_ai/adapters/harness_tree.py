@@ -11,6 +11,8 @@ from collections import Counter
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from literate_ai._lazy import load_symbol
+
 SOURCE_SCOPE_SCHEMA = "literate-ai/retained-source-scope@1"
 EXCLUDED_DIRECTORY_NAMES = frozenset(
     {
@@ -89,7 +91,9 @@ def copy_retained_source_tree(
         isinstance(scope, dict)
         and scope.get("schema") == "literate-ai/retained-source-scope@2"
     ):
-        from .harness_complete_copy import copy_complete_harness_tree
+        copy_complete_harness_tree = load_symbol(
+            "literate_ai.adapters.harness_complete_copy", "copy_complete_harness_tree"
+        )
 
         copy_complete_harness_tree(
             source_root, destination_root, scope, source_context=source_context

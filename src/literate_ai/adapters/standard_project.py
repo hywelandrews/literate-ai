@@ -12,31 +12,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-from literate_ai.adapters.builders import (
-    DEFAULT_ZIG_MINIMUM_VERSION,
-    BuildError,
-    bazel_resolver_identity,
-    discover_bazel_toolchain,
-    discover_cargo_toolchain,
-    discover_cmake_toolchain,
-    discover_cpp_toolchain,
-    discover_elixir_toolchain,
-    discover_go_toolchain,
-    discover_hex_toolchain,
-    discover_make_toolchain,
-    discover_mix_toolchain,
-    discover_node_toolchain,
-    discover_npm_toolchain,
-    discover_python_toolchain,
-    discover_rust_toolchain,
-    discover_zig_toolchain,
+from literate_ai.adapters._flavor_registry import (
+    is_loaded_flavor_exact_type,
+    is_loaded_flavor_instance,
+    load_flavor_symbol,
 )
-from literate_ai.adapters.builders.cpp import bazel_sdk_build_options
-from literate_ai.adapters.builders.elixir import ElixirToolchain
-from literate_ai.adapters.builders.hex import HexToolchain
-from literate_ai.adapters.builders.rust import RustToolchain
+from literate_ai.adapters.builders._errors import BuildError
 from literate_ai.adapters.cache import (
     CachedCodingCliSourceGenerator,
     FilesystemStandardAcceptedSourcePublisher,
@@ -64,28 +47,12 @@ from literate_ai.adapters.javascript_syntax_driver import (
     standalone_syntax_source,
 )
 from literate_ai.adapters.lifecycle.cpp_acceptance import cpp_compile_driver_source
-from literate_ai.adapters.lifecycle.standard_bazel import (
-    StandardBazelLifecyclePorts,
-    StandardBazelTarget,
-)
-from literate_ai.adapters.lifecycle.standard_cargo import (
-    StandardCargoLifecyclePorts,
-    StandardCargoTarget,
-    _retain_rust_harness_compilers,
-    _RustHarnessCompilerObservations,
-)
 from literate_ai.adapters.lifecycle.standard_local import (
     LocalComponentToolBinding,
     LocalSourceTreeRegistry,
     LocalStandardLifecyclePorts,
     required_command_toolchains,
 )
-from literate_ai.adapters.lifecycle.standard_mix import (
-    StandardMixLifecyclePorts,
-    StandardMixTarget,
-)
-from literate_ai.adapters.lifecycle.standard_npm import StandardNpmTarget
-from literate_ai.adapters.lifecycle.standard_python import StandardPythonTarget
 from literate_ai.adapters.lifecycle.standard_runtime import (
     STANDARD_ELIXIR_RUNTIME_DRIVER as _STANDARD_ELIXIR_RUNTIME_DRIVER,
 )
@@ -122,7 +89,6 @@ from literate_ai.adapters.multi_entrypoint_build import (
     standalone_driver_source,
 )
 from literate_ai.adapters.native_cpp_build import compiler_driver_source
-from literate_ai.adapters.node_sdk_tools import discover_typescript_toolchain
 from literate_ai.adapters.registered_generation import register_source_generator
 from literate_ai.adapters.shared_cache_config import BoundSharedCache
 from literate_ai.adapters.source_generation import (
@@ -229,6 +195,81 @@ from literate_ai.publication.standard_project import (
 )
 from literate_ai.security import SecurityProfile
 from literate_ai.storage import FileSystemCAS
+
+if TYPE_CHECKING:
+    from literate_ai.adapters import standard_project as _flavor_types
+    from literate_ai.adapters.lifecycle.standard_bazel import (
+        StandardBazelTarget as StandardBazelTarget,
+    )
+    from literate_ai.adapters.lifecycle.standard_cargo import (
+        StandardCargoTarget as StandardCargoTarget,
+    )
+    from literate_ai.adapters.lifecycle.standard_cargo import (
+        _RustHarnessCompilerObservations as _RustHarnessCompilerObservations,
+    )
+    from literate_ai.adapters.lifecycle.standard_mix import (
+        StandardMixTarget as StandardMixTarget,
+    )
+    from literate_ai.adapters.lifecycle.standard_npm import (
+        StandardNpmTarget as StandardNpmTarget,
+    )
+    from literate_ai.adapters.lifecycle.standard_python import (
+        StandardPythonTarget as StandardPythonTarget,
+    )
+else:
+    # Resolve annotations through this module's lazy exports at introspection time.
+    _flavor_types = sys.modules[__name__]
+
+_LAZY_FLAVOR_EXPORTS = frozenset(
+    {
+        "DEFAULT_ZIG_MINIMUM_VERSION",
+        "ElixirToolchain",
+        "HexToolchain",
+        "RustToolchain",
+        "StandardBazelLifecyclePorts",
+        "StandardBazelTarget",
+        "StandardCargoLifecyclePorts",
+        "StandardCargoTarget",
+        "StandardMixLifecyclePorts",
+        "StandardMixTarget",
+        "StandardNpmTarget",
+        "StandardPythonTarget",
+        "_RustHarnessCompilerObservations",
+        "_retain_rust_harness_compilers",
+        "bazel_resolver_identity",
+        "bazel_sdk_build_options",
+        "discover_bazel_toolchain",
+        "discover_cargo_toolchain",
+        "discover_cmake_toolchain",
+        "discover_cpp_toolchain",
+        "discover_elixir_toolchain",
+        "discover_go_toolchain",
+        "discover_hex_toolchain",
+        "discover_make_toolchain",
+        "discover_mix_toolchain",
+        "discover_node_toolchain",
+        "discover_npm_toolchain",
+        "discover_python_toolchain",
+        "discover_rust_toolchain",
+        "discover_typescript_toolchain",
+        "discover_zig_toolchain",
+    }
+)
+
+
+def _flavor(name: str) -> Any:
+    override = globals().get(name)
+    if override is not None:
+        return override
+    return load_flavor_symbol(name)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_FLAVOR_EXPORTS:
+        value = load_flavor_symbol(name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,22 +381,22 @@ class ProjectedStandardToolchainClosure:
     contracts: tuple[ComponentCommandContract, ...]
     tool_bindings: tuple[LocalComponentToolBinding, ...]
     toolchain_authorities: tuple[LocalObservedToolchainAuthority, ...]
-    bazel_targets: tuple[StandardBazelTarget, ...]
-    cargo_targets: tuple[StandardCargoTarget, ...]
-    npm_targets: tuple[StandardNpmTarget, ...]
+    bazel_targets: tuple[_flavor_types.StandardBazelTarget, ...]
+    cargo_targets: tuple[_flavor_types.StandardCargoTarget, ...]
+    npm_targets: tuple[_flavor_types.StandardNpmTarget, ...]
     provider_environment: Mapping[str, tuple[str, str]]
     dependency_observation: HostDependencyObservation
-    python_targets: tuple[StandardPythonTarget, ...] = ()
+    python_targets: tuple[_flavor_types.StandardPythonTarget, ...] = ()
     command_phases: tuple[ComponentCommandPhase, ...] = tuple(ComponentCommandPhase)
     dependency_guard: Callable[[], None] | None = field(
         default=None, repr=False, compare=False
     )
-    mix_targets: tuple[StandardMixTarget, ...] = ()
+    mix_targets: tuple[_flavor_types.StandardMixTarget, ...] = ()
     # Original live measurements only: not a field of the serialized record or
     # an additional v1 command permission. Rust v2 needs the compiler observation
     # that already participates in this closure's current authority guards.
-    rust_harness_compilers: _RustHarnessCompilerObservations | None = field(
-        default=None, repr=False, compare=False
+    rust_harness_compilers: _flavor_types._RustHarnessCompilerObservations | None = (
+        field(default=None, repr=False, compare=False)
     )
     # Derived naming context, not a new serialized field or permission.
     execution_plan: ComponentExecutionPlan | None = field(
@@ -371,9 +412,8 @@ class ProjectedStandardToolchainClosure:
         ):
             raise ValueError("Standard runtime execution plan changed after projection")
         if self.rust_harness_compilers is not None:
-            if (
-                type(self.rust_harness_compilers)
-                is not _RustHarnessCompilerObservations
+            if not is_loaded_flavor_exact_type(
+                self.rust_harness_compilers, "_RustHarnessCompilerObservations"
             ):
                 raise TypeError("original Rust compiler observations required")
             self.rust_harness_compilers.require_targets(self.cargo_targets)
@@ -1258,7 +1298,7 @@ def _discover_toolchain(
     required = None if constraint is None else constraint.required_version
     if name == "elixir":
         try:
-            return discover_elixir_toolchain(
+            return _flavor("discover_elixir_toolchain")(
                 environment,
                 pinned_command=command,
                 minimum_version=minimum or (1, 18),
@@ -1276,14 +1316,14 @@ def _discover_toolchain(
                 f"standard_command.elixir_toolchain_{code}", f"{exc}; {remediation}"
             ) from exc
     if name == "python":
-        return discover_python_toolchain(
+        return _flavor("discover_python_toolchain")(
             environment,
             pinned_command=command,
             minimum_version=minimum or (3, 11),
             required_version=required,
         )
     if name == "node":
-        return discover_node_toolchain(
+        return _flavor("discover_node_toolchain")(
             environment,
             pinned_command=command,
             minimum_version=minimum or (20,),
@@ -1293,21 +1333,21 @@ def _discover_toolchain(
         configured = dict(environment)
         if command is not None:
             configured["RUSTC"] = " ".join(command)
-        return discover_rust_toolchain(configured)
+        return _flavor("discover_rust_toolchain")(configured)
     if name == "go":
         configured = dict(environment)
         if command is not None:
             configured["GOTOOLCHAIN_CMD"] = " ".join(command)
-        return discover_go_toolchain(configured)
+        return _flavor("discover_go_toolchain")(configured)
     if name == "cpp":
         configured = dict(environment)
         if command is not None:
             configured["CXX"] = " ".join(command)
-        return discover_cpp_toolchain(configured)
+        return _flavor("discover_cpp_toolchain")(configured)
     if name == "nvcc":
         configured = dict(environment)
         configured["CXX"] = " ".join(command or ("nvcc",))
-        toolchain = discover_cpp_toolchain(configured)
+        toolchain = _flavor("discover_cpp_toolchain")(configured)
         compiler = Path(toolchain.command[0])
         cuda_root = compiler.parent.parent
         library_root = cuda_root / ("lib" if (cuda_root / "lib").is_dir() else "lib64")
@@ -1343,7 +1383,7 @@ def _discover_toolchain(
             else ("xcrun swiftc" if sys.platform == "darwin" else "swiftc")
         )
         try:
-            return discover_cpp_toolchain(configured)
+            return _flavor("discover_cpp_toolchain")(configured)
         except Exception as exc:
             if constraint is not None and constraint.remediation is not None:
                 mitigation = constraint.remediation
@@ -1370,23 +1410,23 @@ def _discover_toolchain(
                 f"selected Swift realization is unavailable: {mitigation}",
             ) from exc
     if name == "bazel":
-        return discover_bazel_toolchain(environment, pinned_command=command)
+        return _flavor("discover_bazel_toolchain")(environment, pinned_command=command)
     if name == "make":
-        return discover_make_toolchain(
+        return _flavor("discover_make_toolchain")(
             environment,
             pinned_command=command,
             minimum_version=minimum or (3, 81),
             required_version=required,
         )
     if name == "cargo":
-        return discover_cargo_toolchain(
+        return _flavor("discover_cargo_toolchain")(
             environment,
             pinned_command=command,
             minimum_version=minimum or (1, 70),
             required_version=required,
         )
     if name == "cmake":
-        return discover_cmake_toolchain(
+        return _flavor("discover_cmake_toolchain")(
             environment,
             pinned_command=command,
             minimum_version=minimum or (3, 20),
@@ -1394,10 +1434,10 @@ def _discover_toolchain(
         )
     if name in {"zig", "zig-cc"}:
         try:
-            return discover_zig_toolchain(
+            return _flavor("discover_zig_toolchain")(
                 environment,
                 pinned_command=command,
-                minimum_version=minimum or DEFAULT_ZIG_MINIMUM_VERSION,
+                minimum_version=minimum or _flavor("DEFAULT_ZIG_MINIMUM_VERSION"),
                 required_version=required,
                 default_command=("zig", "cc") if name == "zig-cc" else ("zig",),
             )
@@ -1677,7 +1717,7 @@ def _command_contract(
                 "node_toolchain_identity": compiler.identity,
             }
         )
-        target = StandardNpmTarget(
+        target = _flavor("StandardNpmTarget")(
             plan.component_revision,
             npm_flavor_revision_identity,
             npm_profile.identity,
@@ -1787,7 +1827,7 @@ def _command_contract(
         build_system_tool = tools[build_system.toolchain]
         build_command_tool = build_system_tool
         try:
-            resolver = bazel_resolver_identity(build_system_tool)
+            resolver = _flavor("bazel_resolver_identity")(build_system_tool)
         except (AttributeError, TypeError):
             resolver = canonical_identity(
                 {
@@ -1806,7 +1846,7 @@ def _command_contract(
         ):
             output += platform.executable_suffix
         elixir_options = ()
-        if isinstance(compiler, ElixirToolchain):
+        if is_loaded_flavor_instance(compiler, "ElixirToolchain"):
             language_command = compiler.launcher_command or compiler.command
             if len(language_command) != 1:
                 raise StandardCommandProjectionError(
@@ -1821,14 +1861,16 @@ def _command_contract(
                 f"--action_env=LITAI_LANGUAGE_TOOL={language_command[0]}",
                 f"--action_env=PATH={runtime_path}",
             )
-        target = StandardBazelTarget(
+        target = _flavor("StandardBazelTarget")(
             plan.component_revision,
             resolver,
             ContentIdentity.parse_uri(build_system_tool.identity),
             build_system.target_label,
             output,
             build_options=(
-                *bazel_sdk_build_options(getattr(compiler, "environment", ())),
+                *_flavor("bazel_sdk_build_options")(
+                    getattr(compiler, "environment", ())
+                ),
                 *elixir_options,
             ),
             cpp_layout=native_layout,
@@ -1849,7 +1891,7 @@ def _command_contract(
         build_command_tool = tools["python"]
         language_command = (
             compiler.launcher_command or compiler.command
-            if isinstance(compiler, ElixirToolchain)
+            if is_loaded_flavor_instance(compiler, "ElixirToolchain")
             else compiler.command
         )
         if len(language_command) != 1:
@@ -1928,8 +1970,8 @@ def _command_contract(
             )
         build_system_tool = tools[build_system.toolchain]
         if (
-            not isinstance(build_system_tool, HexToolchain)
-            or not isinstance(compiler, ElixirToolchain)
+            not is_loaded_flavor_instance(build_system_tool, "HexToolchain")
+            or not is_loaded_flavor_instance(compiler, "ElixirToolchain")
             or build_system_tool.mix.elixir != compiler
         ):
             raise StandardCommandProjectionError(
@@ -1944,7 +1986,9 @@ def _command_contract(
                 "hex_toolchain_identity": build_system_tool.identity,
             }
         )
-        target = StandardMixTarget(plan.component_revision, resolver, build_system_tool)
+        target = _flavor("StandardMixTarget")(
+            plan.component_revision, resolver, build_system_tool
+        )
         build_argv = (
             "{tool}",
             "compile",
@@ -1972,7 +2016,7 @@ def _command_contract(
                 "toolchain_identity": build_system_tool.identity,
             }
         )
-        target = StandardCargoTarget(
+        target = _flavor("StandardCargoTarget")(
             plan.component_revision,
             resolver,
             ContentIdentity.parse_uri(build_system_tool.identity),
@@ -2015,7 +2059,7 @@ def _command_contract(
                 "python_toolchain_identity": compiler.identity,
             }
         )
-        target = StandardPythonTarget(
+        target = _flavor("StandardPythonTarget")(
             plan.component_revision,
             python_flavor_revision_identity,
             python_profile.identity,
@@ -2681,14 +2725,14 @@ def project_locked_standard_toolchain_closure(
     if "hex" in required_tool_names:
         elixir = tools.get("elixir")
         plugin = configured.get("LITAI_HEX_EBIN")
-        if not isinstance(elixir, ElixirToolchain) or not plugin:
+        if not is_loaded_flavor_instance(elixir, "ElixirToolchain") or not plugin:
             raise StandardCommandProjectionError(
                 "standard_command.mix_hex_missing",
                 "Mix requires selected Elixir and explicitly staged LITAI_HEX_EBIN",
             )
         try:
-            hex_tool = discover_hex_toolchain(
-                discover_mix_toolchain(elixir, configured),
+            hex_tool = _flavor("discover_hex_toolchain")(
+                _flavor("discover_mix_toolchain")(elixir, configured),
                 ebin=Path(plugin),
                 environment=configured,
             )
@@ -2750,7 +2794,7 @@ def project_locked_standard_toolchain_closure(
         npm_constraint_identity = npm_constraint.identity.uri
 
         def _discover_selected_npm(node, environment):
-            return discover_npm_toolchain(
+            return _flavor("discover_npm_toolchain")(
                 node,
                 environment,
                 version_constraint=npm_version_constraint,
@@ -2788,7 +2832,7 @@ def project_locked_standard_toolchain_closure(
             else (6, 0)
         )
         try:
-            tools["typescript"] = discover_typescript_toolchain(
+            tools["typescript"] = _flavor("discover_typescript_toolchain")(
                 node_toolchain,
                 configured,
                 minimum_version=ts_min,
@@ -2855,15 +2899,15 @@ def project_locked_standard_toolchain_closure(
             profiles[2], StandardMixCommandProfile
         ):
             single_file_revisions.add(plan.component_revision.uri)
-        if isinstance(target, StandardBazelTarget):
+        if is_loaded_flavor_instance(target, "StandardBazelTarget"):
             bazel_targets.append(target)
-        elif isinstance(target, StandardCargoTarget):
+        elif is_loaded_flavor_instance(target, "StandardCargoTarget"):
             cargo_targets.append(target)
-        elif isinstance(target, StandardMixTarget):
+        elif is_loaded_flavor_instance(target, "StandardMixTarget"):
             mix_targets.append(target)
-        elif isinstance(target, StandardNpmTarget):
+        elif is_loaded_flavor_instance(target, "StandardNpmTarget"):
             npm_targets.append(target)
-        elif isinstance(target, StandardPythonTarget):
+        elif is_loaded_flavor_instance(target, "StandardPythonTarget"):
             python_targets.append(target)
     bindings_by_identity = {}
     scoped_identities = required_command_toolchains(
@@ -2916,7 +2960,10 @@ def project_locked_standard_toolchain_closure(
             for tool in tools.values()
             for command in (
                 tool.native_dependency_commands
-                if isinstance(tool, (ElixirToolchain, HexToolchain))
+                if (
+                    is_loaded_flavor_instance(tool, "ElixirToolchain")
+                    or is_loaded_flavor_instance(tool, "HexToolchain")
+                )
                 else (tool.command,)
             )
         )
@@ -2931,7 +2978,7 @@ def project_locked_standard_toolchain_closure(
             )
         bound_files = {}
         for tool in tools.values():
-            if isinstance(tool, ElixirToolchain):
+            if is_loaded_flavor_instance(tool, "ElixirToolchain"):
                 for path, identity in tool.file_bindings:
                     digest = identity.removeprefix("sha256:")
                     ref = f"urn:literate-ai:beam-toolchain-file:{digest}"
@@ -2996,12 +3043,13 @@ def project_locked_standard_toolchain_closure(
     original_compilers = {
         tool.identity: tool
         for tool in tools.values()
-        if type(tool) is RustToolchain and tool.identity in compiler_identities
+        if is_loaded_flavor_exact_type(tool, "RustToolchain")
+        and tool.identity in compiler_identities
     }
     return replace(
         closure,
         rust_harness_compilers=(
-            _retain_rust_harness_compilers(
+            _flavor("_retain_rust_harness_compilers")(
                 tuple(original_compilers[key] for key in sorted(original_compilers))
             )
             if original_compilers and set(original_compilers) == compiler_identities
@@ -3045,11 +3093,11 @@ def project_standard_toolchain_closure(
     tool_bindings: tuple[LocalComponentToolBinding, ...],
     dependency_observation: HostDependencyObservation,
     observer_identity: ContentIdentity,
-    bazel_targets: tuple[StandardBazelTarget, ...] = (),
-    cargo_targets: tuple[StandardCargoTarget, ...] = (),
-    mix_targets: tuple[StandardMixTarget, ...] = (),
-    npm_targets: tuple[StandardNpmTarget, ...] = (),
-    python_targets: tuple[StandardPythonTarget, ...] = (),
+    bazel_targets: tuple[_flavor_types.StandardBazelTarget, ...] = (),
+    cargo_targets: tuple[_flavor_types.StandardCargoTarget, ...] = (),
+    mix_targets: tuple[_flavor_types.StandardMixTarget, ...] = (),
+    npm_targets: tuple[_flavor_types.StandardNpmTarget, ...] = (),
+    python_targets: tuple[_flavor_types.StandardPythonTarget, ...] = (),
     provider_environment: Mapping[str, tuple[str, str]] | None = None,
     toolchain_authorities: tuple[LocalObservedToolchainAuthority, ...] = (),
     command_phases: tuple[ComponentCommandPhase, ...] = tuple(ComponentCommandPhase),
@@ -3070,15 +3118,28 @@ def project_standard_toolchain_closure(
         raise TypeError("contracts must contain ComponentCommandContract values")
     if any(not isinstance(item, LocalComponentToolBinding) for item in tool_bindings):
         raise TypeError("tool_bindings must contain LocalComponentToolBinding values")
-    if any(not isinstance(item, StandardBazelTarget) for item in bazel_targets):
+    if any(
+        not is_loaded_flavor_instance(item, "StandardBazelTarget")
+        for item in bazel_targets
+    ):
         raise TypeError("bazel_targets must contain StandardBazelTarget values")
-    if any(not isinstance(item, StandardCargoTarget) for item in cargo_targets):
+    if any(
+        not is_loaded_flavor_instance(item, "StandardCargoTarget")
+        for item in cargo_targets
+    ):
         raise TypeError("cargo_targets must contain StandardCargoTarget values")
-    if any(not isinstance(item, StandardMixTarget) for item in mix_targets):
+    if any(
+        not is_loaded_flavor_instance(item, "StandardMixTarget") for item in mix_targets
+    ):
         raise TypeError("mix_targets must contain StandardMixTarget values")
-    if any(not isinstance(item, StandardNpmTarget) for item in npm_targets):
+    if any(
+        not is_loaded_flavor_instance(item, "StandardNpmTarget") for item in npm_targets
+    ):
         raise TypeError("npm_targets must contain StandardNpmTarget values")
-    if any(not isinstance(item, StandardPythonTarget) for item in python_targets):
+    if any(
+        not is_loaded_flavor_instance(item, "StandardPythonTarget")
+        for item in python_targets
+    ):
         raise TypeError("python_targets must contain StandardPythonTarget values")
     if any(
         not isinstance(item, LocalObservedToolchainAuthority)
@@ -3128,7 +3189,7 @@ def project_standard_toolchain_closure(
             or contract.tool_binding(ComponentCommandPhase.BUILD).toolchain_identity
             != target.build_system_toolchain_identity
             or (
-                isinstance(target, StandardNpmTarget)
+                is_loaded_flavor_instance(target, "StandardNpmTarget")
                 and (
                     contract.language_compiler_identity
                     != target.node_toolchain_identity
@@ -3137,7 +3198,7 @@ def project_standard_toolchain_closure(
                 )
             )
             or (
-                isinstance(target, StandardPythonTarget)
+                is_loaded_flavor_instance(target, "StandardPythonTarget")
                 and (
                     contract.language_compiler_identity
                     != target.python_toolchain_identity
@@ -3826,7 +3887,7 @@ def assemble_standard_lifecycle_ports(
         "clock": clock,
     }
     if toolchain_closure.bazel_targets:
-        ports = StandardBazelLifecyclePorts(
+        ports = _flavor("StandardBazelLifecyclePorts")(
             **port_arguments,
             bazel_targets=toolchain_closure.bazel_targets,
             bazel_cache_arguments=bazel_cache_arguments,
@@ -3835,7 +3896,7 @@ def assemble_standard_lifecycle_ports(
     elif toolchain_closure.mix_targets:
         from literate_ai.security import AuthorizationRevocationSet
 
-        ports = StandardMixLifecyclePorts(
+        ports = _flavor("StandardMixLifecyclePorts")(
             **port_arguments,
             mix_targets=toolchain_closure.mix_targets,
             cargo_targets=toolchain_closure.cargo_targets,
@@ -3844,7 +3905,7 @@ def assemble_standard_lifecycle_ports(
             shared_cache=shared_cache,
         )
     elif toolchain_closure.cargo_targets:
-        ports = StandardCargoLifecyclePorts(
+        ports = _flavor("StandardCargoLifecyclePorts")(
             **port_arguments,
             cargo_targets=toolchain_closure.cargo_targets,
             rust_harness_compilers=toolchain_closure.rust_harness_compilers,

@@ -291,7 +291,11 @@ class ReleaseInventoryTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "inventory.platform_uncovered")
 
     def test_conditions_are_evaluated_exactly_or_refused(self):
-        context = {"matrix.task": "conformance", "matrix.gates": "tests"}
+        context = {
+            "matrix.task": "conformance",
+            "matrix.gates": "tests",
+            "needs.profile.outputs.full_qualification": "true",
+        }
         self.assertTrue(evaluate_condition("matrix.task == 'conformance'", context))
         self.assertFalse(
             evaluate_condition(
@@ -306,10 +310,55 @@ class ReleaseInventoryTests(unittest.TestCase):
         self.assertFalse(
             evaluate_condition("matrix.task == 'conformance' && (failure())", context)
         )
+        self.assertTrue(
+            evaluate_condition(
+                "always() && (matrix.task == 'conformance' || matrix.task == 'labs')",
+                context,
+            )
+        )
+        self.assertTrue(
+            evaluate_condition(
+                "${{ !cancelled() && !(matrix.task == 'labs') }}", context
+            )
+        )
+        self.assertFalse(
+            evaluate_condition(
+                "success() && matrix.task == 'conformance' "
+                "&& github.event_name == 'push' "
+                "&& github.ref == 'refs/heads/main' "
+                "&& needs.profile.outputs.full_qualification != 'true' "
+                "&& hashFiles('_build/cache/test-pins/pins.json') != ''",
+                context,
+            )
+        )
+        self.assertFalse(
+            evaluate_condition(
+                "hashFiles('_build/cache/test-pins/pins.json') != '' "
+                "&& matrix.task == 'labs'",
+                context,
+            )
+        )
+        self.assertTrue(
+            evaluate_condition(
+                "matrix.task == 'conformance' || hashFiles('a', 'b') != ''",
+                context,
+            )
+        )
         for expression in (
             "contains(matrix.task, 'x')",
+            "matrix.task == 'labs' && contains(matrix.task, 'x')",
             "steps.x.outputs.y == 'true'",
+            "!steps.x.outputs.y",
+            "matrix.task == 'conformance' "
+            "&& hashFiles('_build/cache/test-pins/pins.json') != ''",
+            "hashFiles('_build/cache/test-pins/pins.json') != ''",
+            "hashFiles()",
+            "hashFiles('a',)",
+            "always('x')",
             "matrix.task === 'x'",
+            "",
+            "matrix.task ==",
+            "(matrix.task == 'conformance'",
         ):
             with self.subTest(expression=expression):
                 with self.assertRaises(ReceiptEvidenceInventoryError):

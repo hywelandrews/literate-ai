@@ -39,6 +39,7 @@ EVIDENCE_TYPES = frozenset(
 # Reviewed setup actions; any other ``uses:`` is unbound, never omitted.
 _SUPPORT_ACTIONS = frozenset(
     {
+        "actions/cache",
         "actions/checkout",
         "actions/setup-go",
         "actions/setup-node",
@@ -154,9 +155,16 @@ class ReleaseInventory:
 # --- a minimal evaluator for the exact condition forms the workflow uses ---
 
 _TOKEN = re.compile(
-    r"\s*(\(|\)|&&|\|\||==|!=|'[^']*'|[A-Za-z_][A-Za-z0-9_.-]*\(\)|"
-    r"[A-Za-z_][A-Za-z0-9_.-]*|-?\d+)"
+    r"\s*(\(|\)|,|&&|\|\||==|!=|!|'(?:''|[^'])*'|[A-Za-z_][A-Za-z0-9_.-]*|-?\d+)"
 )
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*\Z")
+_STATUS_FUNCTIONS = {
+    "always": True,
+    "success": True,
+    "failure": False,
+    "cancelled": False,
+}
+_RUNTIME_FUNCTIONS = frozenset({"hashFiles"})
 
 
 def _tokens(expression: str) -> list[str]:
@@ -177,10 +185,11 @@ def _tokens(expression: str) -> list[str]:
 
 
 def evaluate_condition(expression: object, context: Mapping[str, object]) -> bool:
-    """Evaluate ``==``, ``!=``, ``&&``, ``||``, parentheses, literals and names.
+    """Evaluate ``==``, ``!=``, ``!``, ``&&``, ``||``, parentheses, literals and names.
 
-    ``always()`` is true; ``failure()``/``cancelled()`` are false for a successful
-    release run. Any other function or a missing name refuses rather than guesses.
+    ``always()``/``success()`` are true and ``failure()``/``cancelled()`` are false
+    for a successful release run. ``hashFiles(...)`` is a run-time value (three-valued
+    unknown). Any other function or a needed unknown value refuses rather than guesses.
     """
 
     if expression is None:
@@ -188,55 +197,108 @@ def evaluate_condition(expression: object, context: Mapping[str, object]) -> boo
     if isinstance(expression, bool):
         return expression
     tokens = _tokens(str(expression))
+    if not tokens:
+        _error("inventory.condition_unsupported", "empty condition")
     position = 0
 
-    def value(token: str) -> object:
-        if token.startswith("'"):
-            return token[1:-1]
-        if re.fullmatch(r"-?\d+", token):
-            return int(token)
-        if token in ("true", "false"):
-            return token == "true"
-        if token.endswith("()"):
-            name = token[:-2]
-            if name in ("always", "success"):
-                return True
-            if name in ("failure", "cancelled"):
-                return False
-            _error("inventory.condition_unsupported", f"function {name}")
-        # Unknown names are three-valued: they decide nothing unless needed.
-        return context.get(token, _UNKNOWN)
+    def call(name: str) -> object:
+        nonlocal position
+        # Consume the opening "(" after the function name.
+        position += 1
+        args: list[object] = []
+        if position < len(tokens) and tokens[position] != ")":
+            args.append(disjunction())
+            while position < len(tokens) and tokens[position] == ",":
+                position += 1
+                args.append(disjunction())
+        if position >= len(tokens) or tokens[position] != ")":
+            _error("inventory.condition_unsupported", "unbalanced condition")
+        position += 1
+        if name in _STATUS_FUNCTIONS:
+            if args:
+                _error(
+                    "inventory.condition_unsupported",
+                    f"function {name} takes no arguments",
+                )
+            return _STATUS_FUNCTIONS[name]
+        if name in _RUNTIME_FUNCTIONS:
+            if not args:
+                _error(
+                    "inventory.condition_unsupported",
+                    f"function {name} requires arguments",
+                )
+            return _UNKNOWN
+        _error("inventory.condition_unsupported", f"function {name}")
+        return _UNKNOWN
 
     def primary() -> object:
         nonlocal position
+        if position >= len(tokens):
+            _error("inventory.condition_unsupported", "unexpected end of condition")
         token = tokens[position]
         position += 1
         if token == "(":
             result = disjunction()
-            if tokens[position] != ")":
+            if position >= len(tokens) or tokens[position] != ")":
                 _error("inventory.condition_unsupported", "unbalanced condition")
             position += 1
             return result
-        left = value(token)
+        if token.startswith("'"):
+            return token[1:-1].replace("''", "'")
+        if re.fullmatch(r"-?\d+", token):
+            return int(token)
+        if token in ("true", "false"):
+            if position < len(tokens) and tokens[position] == "(":
+                _error("inventory.condition_unsupported", f"function {token}")
+            return token == "true"
+        if _IDENTIFIER.fullmatch(token):
+            if position < len(tokens) and tokens[position] == "(":
+                return call(token)
+            # Unknown names are three-valued: they decide nothing unless needed.
+            return context.get(token, _UNKNOWN)
+        _error("inventory.condition_unsupported", f"unexpected token: {token}")
+        return _UNKNOWN
+
+    def unary() -> object:
+        nonlocal position
+        if position < len(tokens) and tokens[position] == "!":
+            position += 1
+            operand = unary()
+            if operand is _UNKNOWN:
+                return _UNKNOWN
+            return not bool(operand)
+        return primary()
+
+    def comparison() -> object:
+        nonlocal position
+        left = unary()
         if position < len(tokens) and tokens[position] in ("==", "!="):
             operator = tokens[position]
-            right = value(tokens[position + 1])
-            position += 2
+            position += 1
+            right = unary()
             if left is _UNKNOWN or right is _UNKNOWN:
                 return _UNKNOWN
-            if isinstance(left, int) and isinstance(right, str):
+            if (
+                isinstance(left, int)
+                and not isinstance(left, bool)
+                and isinstance(right, str)
+            ):
                 right = int(right) if right.lstrip("-").isdigit() else right
-            if isinstance(right, int) and isinstance(left, str):
+            if (
+                isinstance(right, int)
+                and not isinstance(right, bool)
+                and isinstance(left, str)
+            ):
                 left = int(left) if left.lstrip("-").isdigit() else left
             return (left == right) if operator == "==" else (left != right)
         return left
 
     def conjunction() -> object:
         nonlocal position
-        result = primary()
+        result = comparison()
         while position < len(tokens) and tokens[position] == "&&":
             position += 1
-            right = primary()
+            right = comparison()
             if result is False or right is False:
                 result = False
             elif result is _UNKNOWN or right is _UNKNOWN:
@@ -279,7 +341,9 @@ def _platform(row: Mapping[str, object]) -> str:
     return ""
 
 
-def _context(row: Mapping[str, object], platform: str) -> dict[str, object]:
+def _context(
+    row: Mapping[str, object], platform: str, *, full_qualification: bool = True
+) -> dict[str, object]:
     context: dict[str, object] = {
         f"matrix.{key}": value for key, value in row.items() if key != "steps"
     }
@@ -291,8 +355,12 @@ def _context(row: Mapping[str, object], platform: str) -> dict[str, object]:
     # The inventory describes a signing run, which is the run where receipt
     # evidence is enabled; the variable is unset (and these steps skipped) today.
     context["vars.LITAI_RECEIPT_EVIDENCE"] = "enabled"
-    context["needs.profile.outputs.full_qualification"] = "true"
-    context["needs.profile.outputs.wheel_smoke_profile"] = "full"
+    context["needs.profile.outputs.full_qualification"] = (
+        "true" if full_qualification else "false"
+    )
+    context["needs.profile.outputs.wheel_smoke_profile"] = (
+        "full" if full_qualification else "pr-core"
+    )
     return context
 
 
@@ -461,7 +529,7 @@ def derive_release_inventory(
         platform = _platform(row)
         if platform not in cells:
             continue
-        context = _context(row, platform)
+        context = _context(row, platform, full_qualification=full_qualification)
         job_name = _job_name(job, row)
         for step in spec.get("steps", []):
             try:

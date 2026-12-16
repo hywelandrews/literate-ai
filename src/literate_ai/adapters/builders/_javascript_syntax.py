@@ -9,9 +9,10 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 
+from ._errors import BuildError
 from ._process import BoundedProcessResult, run_bounded_process
-from .python import BuildError
 
+JAVASCRIPT_SOURCE_SUFFIXES = frozenset({".cjs", ".js", ".mjs"})
 JavaScriptGrammar = Literal["commonjs", "module"]
 _CONTROLS: dict[JavaScriptGrammar, tuple[bytes, bytes]] = {
     "commonjs": (b"throw new Error('must not execute'); return;\n", b"export {};\n"),

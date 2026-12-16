@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from literate_ai._filesystem import UnsafeFilesystemPathError, require_safe_directory
+from literate_ai._lazy import load_symbol
 from literate_ai.contracts.repository_refresh import (
     RepositoryRefreshAuthority,
     RepositoryRefreshRequest,
@@ -426,7 +427,10 @@ def _observe(
         observe_metadata_parents,
         refresh_metadata_directory_targets,
     )
-    from .repository_refresh_reflogs import observe_refresh_reflogs
+
+    observe_refresh_reflogs = load_symbol(
+        "literate_ai.adapters.repository_refresh_reflogs", "observe_refresh_reflogs"
+    )
 
     reflogs = observe_refresh_reflogs(root, children, request, reservations)
     directories = observe_metadata_parents(

@@ -1,284 +1,904 @@
 """Application-layer generation lifecycle orchestration."""
 
-from .action_dag_planning import (
-    ActionDagPlanningError,
-    admit_lifecycle_action_workers,
-    lifecycle_action_id,
-    plan_lifecycle_action_dag,
-)
-from .action_dag_scheduler import (
-    ActionDagSchedulingError,
-    LifecycleActionDagScheduler,
-    LifecycleActionDispatcher,
-    LifecycleActionDispatchOutcome,
-    LifecycleActionDispatchRequest,
-    LifecycleActionDisposition,
-    LifecycleActionKind,
-    LifecycleActionNode,
-    LifecycleActionRecoveryCandidate,
-    LifecycleActionResult,
-    LifecycleActionScheduleResult,
-    LifecycleActionWorker,
-)
-from .artifact_graph import (
-    ArtifactAssemblyError,
-    assemble_source_tree,
-    create_artifact_build_graph,
-    create_composite_build_request,
-    create_package_plan,
-    create_resource_package_input,
-    plan_isolated_materialization,
-    realize_manifest,
-    validate_composite_build_request,
-)
-from .component_execution_planning import (
-    COMPONENT_EXECUTION_PLANNER_IDENTITY,
-    ComponentExecutionPlanningError,
-    authored_assets_from_lock,
-    plan_component_execution,
-)
-from .component_generation_context import (
-    ComponentGenerationContextError,
-    GenerationComplexityBudgetExceeded,
-    PreparedComponentGenerationRequest,
-    PromptSegmentInput,
-    prepare_component_generation_context,
-)
-from .component_generation_preparation import (
-    ComponentGenerationPreparationError,
-    ComponentGenerationWorkspaceDescriptor,
-    LockedNodeGenerationProjection,
-    PreparedComponentGenerationNode,
-    prepare_component_generation_nodes,
-)
-from .component_generation_scheduling import (
-    ComponentGenerationRunError,
-    ComponentGenerationRunner,
-    ComponentGenerationSchedulingError,
-    execute_component_generation_node,
-    schedule_component_generation,
-)
-from .component_invalidation import (
-    build_invalidation_table,
-    compute_invalidation_decision,
-)
-from .cutover import (
-    FinalCutoverManifest,
-    ObservationDecision,
-    ObservationDisposition,
-    RollbackRehearsal,
-    SeamCutover,
-)
-from .flavor_selection import FlavorSelectionError, apply_flavor_selectors
-from .generation_preparation import (
-    GenerationPreparation,
-    GenerationPreparationError,
-    GenerationPreparationRequest,
-    GenerationPreparationService,
-)
-from .host_component_lifecycle import (
-    HOST_COMPONENT_LIFECYCLE_PHASES,
-    HostComponentLifecycleCheckpoint,
-    HostComponentLifecycleError,
-    HostComponentLifecyclePhase,
-    HostComponentLifecycleResult,
-    HostComponentLifecycleSession,
-    ResumableGenerationLifecycle,
-)
-from .intent_refinement import IntentRefinementError, IntentRefinementService
-from .learning import (
-    DETERMINISTIC_LEARNING_CLASSIFIER_IDENTITY,
-    LearningClassificationError,
-    classify_learning_observation,
-    plan_learning_proposal,
-)
-from .locked_generation_authority import (
-    LockedGenerationAuthority,
-    LockedGenerationAuthorityError,
-    project_locked_generation_authority,
-)
-from .migration import (
-    LifecycleBridge,
-    LifecycleBridgeError,
-    LifecyclePort,
-    LifecyclePortResult,
-    LifecycleSeamExecution,
-)
-from .models import (
-    FULL_GENERATION_LIFECYCLE_STEPS,
-    ComponentSourceEvidenceReadiness,
-    GeneratedTestSuitePolicy,
-    GenerationContextBinding,
-    GenerationEvent,
-    GenerationExecutionPlan,
-    GenerationProvenance,
-    GenerationRequest,
-    GenerationRun,
-    GenerationStatus,
-    IndependentAcceptancePolicy,
-    LifecycleExecution,
-    ModelStage,
-    SourceEvidenceReadiness,
-    StageExecution,
-)
-from .orchestrator import GenerationFailure, GenerationOrchestrator
-from .packaging import (
-    LinkedArtifactClosure,
-    PackageAdapter,
-    PackageBlobReader,
-    PackagingError,
-    resolve_linked_artifact_closure,
-    verify_package_result,
-)
-from .pinned_test_dispatch import (
-    AdmissionEvent,
-    DispatchAction,
-    MemoryMarkerStore,
-    MemoryTestedTagStore,
-    Pin,
-    PinDispatchError,
-    PinDispatchService,
-    PinKind,
-    PinMarker,
-    ScheduledPin,
-    TestedTag,
-    bind_gates_to_pins,
-    pin_closure_identity,
-    pin_from_component_entry,
-    pin_from_documentation_authority,
-    pin_from_flavor_entry,
-    pin_from_framework_tcb,
-    pin_from_skill_entry,
-    pin_plan_identity,
-    pins_from_authority_inventory,
-    rekey_receipt_to_pin,
-    sbom_properties_for_tested_pin,
-    suite_fallback_pin,
-    tested_pin_from_sbom_properties,
-    tested_tag_for_pin,
-)
-from .planning import (
-    GENERATION_ROUTING_SCHEMA,
-    GENERATION_WORKFLOW_SCHEMA,
-    GenerationPlanningError,
-    compile_generation_execution_plan,
-)
-from .ports import BuildAuthorizer, ReadinessProvider
-from .project_updates import ProjectUpdatePlanner, ProjectUpdateService
-from .release_artifacts import (
-    ReleaseArtifactAssemblyError,
-    StandardReleaseDeclaration,
-    create_standard_artifact_build_graph,
-    create_standard_package_plan,
-    create_standard_release_artifact_set,
-    standard_release_evidence_identities,
-    standard_release_evidence_manifest_bytes,
-)
-from .repository_sources import (
-    RepositoryBuildApproval,
-    RepositoryBuildApprovalProvider,
-    RepositoryBuildPlanProvider,
-    RepositoryBuildVerification,
-    RepositoryCheckout,
-    RepositorySourceAcquirer,
-    RepositorySourceBuilder,
-    RepositorySourceCache,
-    RepositorySourceCapturer,
-    RepositorySourceIndexBinding,
-    RepositorySourceIndexer,
-    RepositorySourceLockResolver,
-    RepositorySourceResolution,
-    RepositorySourceResolutionError,
-    RepositorySourceResolver,
-)
-from .semantic_refinement import SemanticRefinementError, SemanticRefinementService
-from .source_cache_publication import (
-    SOURCE_CACHE_PUBLICATION_NOTE,
-    AcceptedSourceCachePublicationDestination,
-    AcceptedSourceCachePublicationSource,
-    SourceCachePublicationError,
-    SourceCachePublicationResult,
-    SourceCachePublicationService,
-)
-from .source_generation_scheduling import (
-    ComponentSourceGenerationExecution,
-    ComponentSourceGenerationRunError,
-    ComponentSourceGenerationRunner,
-    SourceGenerationSchedulingError,
-    execute_component_source_generation_node,
-    schedule_source_generation,
-    schedule_source_generation_executions,
-    source_generation_terminal_result,
-    validate_prepared_component_generation_node,
-)
-from .source_promotion import (
-    LockedSourcePromotionError,
-    SourcePromotionService,
-    qualify_locked_source_promotion,
-)
-from .specification_corpus import (
-    FormattedSpecificationArtifact,
-    FormattedSpecificationCorpus,
-    LoadedSpecificationCorpus,
-    SpecificationCorpusError,
-    SpecificationCorpusNode,
-    SpecificationCorpusProvider,
-    SpecificationCorpusReport,
-    SpecificationCorpusService,
-    SpecificationDocumentFormatter,
-)
-from .standard_lifecycle_membership import (
-    StandardLifecycleMembershipError,
-    assemble_standard_lifecycle_membership,
-    create_standard_aggregate_receipt,
-    validate_standard_aggregate_receipt,
-)
-from .standard_project_lifecycle import (
-    AcceptedSourceCachePublisher,
-    CompleteAcceptedSourceCachePublisher,
-    ComponentBuildIntentFactory,
-    ComponentBuildPlanFinalizer,
-    IndependentProjectAcceptor,
-    PackagedProjectExecutor,
-    ProjectArtifactAssembler,
-    ProjectPackageCreator,
-    RootIntegrationTester,
-    StandardAcceptedSourcePublication,
-    StandardBuildAuthorization,
-    StandardBuildOutput,
-    StandardComponentBuildIntent,
-    StandardComponentBuildPlan,
-    StandardNodeAcceptedCandidate,
-    StandardNodeLifecycleResult,
-    StandardProjectBuildPlan,
-    StandardProjectLifecycleError,
-    StandardProjectLifecycleResult,
-    StandardProjectLifecycleService,
-    StandardSourceCacheMembership,
-    rebind_standard_source_admission_generation,
-    rebind_standard_source_cache_generation,
-    rebind_standard_source_checkpoint_generation,
-)
-from .standard_project_services import (
-    PreparedExecutableProject,
-    StandardProjectApplicationService,
-    StandardProjectApplicationServiceError,
-    StandardProjectLifecyclePorts,
-    assemble_standard_project_application_service,
-)
-from .standard_source_admission import (
-    StandardGeneratedSourceVerifier,
-    StandardSourceAdmissionError,
-    StandardSourceAdmissionPublisher,
-    StandardSourceAdmissionRequest,
-    StandardSourceAdmissionService,
-    StandardSourceVerification,
-    require_source_admission_for_worker,
-)
-from .standard_test_receipts import (
-    StandardTestReceiptProjectionError,
-    project_standard_project_test_receipt,
-)
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .action_dag_planning import (
+        ActionDagPlanningError,
+        admit_lifecycle_action_workers,
+        lifecycle_action_id,
+        plan_lifecycle_action_dag,
+    )
+    from .action_dag_scheduler import (
+        ActionDagSchedulingError,
+        LifecycleActionDagScheduler,
+        LifecycleActionDispatcher,
+        LifecycleActionDispatchOutcome,
+        LifecycleActionDispatchRequest,
+        LifecycleActionDisposition,
+        LifecycleActionKind,
+        LifecycleActionNode,
+        LifecycleActionRecoveryCandidate,
+        LifecycleActionResult,
+        LifecycleActionScheduleResult,
+        LifecycleActionWorker,
+    )
+    from .artifact_graph import (
+        ArtifactAssemblyError,
+        assemble_source_tree,
+        create_artifact_build_graph,
+        create_composite_build_request,
+        create_package_plan,
+        create_resource_package_input,
+        plan_isolated_materialization,
+        realize_manifest,
+        validate_composite_build_request,
+    )
+    from .component_execution_planning import (
+        COMPONENT_EXECUTION_PLANNER_IDENTITY,
+        ComponentExecutionPlanningError,
+        authored_assets_from_lock,
+        plan_component_execution,
+    )
+    from .component_generation_context import (
+        ComponentGenerationContextError,
+        GenerationComplexityBudgetExceeded,
+        PreparedComponentGenerationRequest,
+        PromptSegmentInput,
+        prepare_component_generation_context,
+    )
+    from .component_generation_preparation import (
+        ComponentGenerationPreparationError,
+        ComponentGenerationWorkspaceDescriptor,
+        LockedNodeGenerationProjection,
+        PreparedComponentGenerationNode,
+        prepare_component_generation_nodes,
+    )
+    from .component_generation_scheduling import (
+        ComponentGenerationRunError,
+        ComponentGenerationRunner,
+        ComponentGenerationSchedulingError,
+        execute_component_generation_node,
+        schedule_component_generation,
+    )
+    from .component_invalidation import (
+        build_invalidation_table,
+        compute_invalidation_decision,
+    )
+    from .cutover import (
+        FinalCutoverManifest,
+        ObservationDecision,
+        ObservationDisposition,
+        RollbackRehearsal,
+        SeamCutover,
+    )
+    from .flavor_selection import (
+        FlavorSelectionError,
+        apply_flavor_selectors,
+    )
+    from .generation_preparation import (
+        GenerationPreparation,
+        GenerationPreparationError,
+        GenerationPreparationRequest,
+        GenerationPreparationService,
+    )
+    from .host_component_lifecycle import (
+        HOST_COMPONENT_LIFECYCLE_PHASES,
+        HostComponentLifecycleCheckpoint,
+        HostComponentLifecycleError,
+        HostComponentLifecyclePhase,
+        HostComponentLifecycleResult,
+        HostComponentLifecycleSession,
+        ResumableGenerationLifecycle,
+    )
+    from .intent_refinement import (
+        IntentRefinementError,
+        IntentRefinementService,
+    )
+    from .learning import (
+        DETERMINISTIC_LEARNING_CLASSIFIER_IDENTITY,
+        LearningClassificationError,
+        classify_learning_observation,
+        plan_learning_proposal,
+    )
+    from .locked_generation_authority import (
+        LockedGenerationAuthority,
+        LockedGenerationAuthorityError,
+        project_locked_generation_authority,
+    )
+    from .migration import (
+        LifecycleBridge,
+        LifecycleBridgeError,
+        LifecyclePort,
+        LifecyclePortResult,
+        LifecycleSeamExecution,
+    )
+    from .models import (
+        FULL_GENERATION_LIFECYCLE_STEPS,
+        ComponentSourceEvidenceReadiness,
+        GeneratedTestSuitePolicy,
+        GenerationContextBinding,
+        GenerationEvent,
+        GenerationExecutionPlan,
+        GenerationProvenance,
+        GenerationRequest,
+        GenerationRun,
+        GenerationStatus,
+        IndependentAcceptancePolicy,
+        LifecycleExecution,
+        ModelStage,
+        SourceEvidenceReadiness,
+        StageExecution,
+    )
+    from .orchestrator import (
+        GenerationFailure,
+        GenerationOrchestrator,
+    )
+    from .packaging import (
+        LinkedArtifactClosure,
+        PackageAdapter,
+        PackageBlobReader,
+        PackagingError,
+        resolve_linked_artifact_closure,
+        verify_package_result,
+    )
+    from .pinned_test_dispatch import (
+        AdmissionEvent,
+        DispatchAction,
+        MemoryMarkerStore,
+        MemoryTestedTagStore,
+        Pin,
+        PinDispatchError,
+        PinDispatchService,
+        PinKind,
+        PinMarker,
+        ScheduledPin,
+        TestedTag,
+        bind_gates_to_pins,
+        pin_closure_identity,
+        pin_from_component_entry,
+        pin_from_documentation_authority,
+        pin_from_flavor_entry,
+        pin_from_framework_tcb,
+        pin_from_skill_entry,
+        pin_plan_identity,
+        pins_from_authority_inventory,
+        rekey_receipt_to_pin,
+        sbom_properties_for_tested_pin,
+        suite_fallback_pin,
+        tested_pin_from_sbom_properties,
+        tested_tag_for_pin,
+    )
+    from .planning import (
+        GENERATION_ROUTING_SCHEMA,
+        GENERATION_WORKFLOW_SCHEMA,
+        GenerationPlanningError,
+        compile_generation_execution_plan,
+    )
+    from .ports import (
+        BuildAuthorizer,
+        ReadinessProvider,
+    )
+    from .project_updates import (
+        ProjectUpdatePlanner,
+        ProjectUpdateService,
+    )
+    from .release_artifacts import (
+        ReleaseArtifactAssemblyError,
+        StandardReleaseDeclaration,
+        create_standard_artifact_build_graph,
+        create_standard_package_plan,
+        create_standard_release_artifact_set,
+        standard_release_evidence_identities,
+        standard_release_evidence_manifest_bytes,
+    )
+    from .repository_sources import (
+        RepositoryBuildApproval,
+        RepositoryBuildApprovalProvider,
+        RepositoryBuildPlanProvider,
+        RepositoryBuildVerification,
+        RepositoryCheckout,
+        RepositorySourceAcquirer,
+        RepositorySourceBuilder,
+        RepositorySourceCache,
+        RepositorySourceCapturer,
+        RepositorySourceIndexBinding,
+        RepositorySourceIndexer,
+        RepositorySourceLockResolver,
+        RepositorySourceResolution,
+        RepositorySourceResolutionError,
+        RepositorySourceResolver,
+    )
+    from .semantic_refinement import (
+        SemanticRefinementError,
+        SemanticRefinementService,
+    )
+    from .source_cache_publication import (
+        SOURCE_CACHE_PUBLICATION_NOTE,
+        AcceptedSourceCachePublicationDestination,
+        AcceptedSourceCachePublicationSource,
+        SourceCachePublicationError,
+        SourceCachePublicationResult,
+        SourceCachePublicationService,
+    )
+    from .source_generation_scheduling import (
+        ComponentSourceGenerationExecution,
+        ComponentSourceGenerationRunError,
+        ComponentSourceGenerationRunner,
+        SourceGenerationSchedulingError,
+        execute_component_source_generation_node,
+        schedule_source_generation,
+        schedule_source_generation_executions,
+        source_generation_terminal_result,
+        validate_prepared_component_generation_node,
+    )
+    from .source_promotion import (
+        LockedSourcePromotionError,
+        SourcePromotionService,
+        qualify_locked_source_promotion,
+    )
+    from .specification_corpus import (
+        FormattedSpecificationArtifact,
+        FormattedSpecificationCorpus,
+        LoadedSpecificationCorpus,
+        SpecificationCorpusError,
+        SpecificationCorpusNode,
+        SpecificationCorpusProvider,
+        SpecificationCorpusReport,
+        SpecificationCorpusService,
+        SpecificationDocumentFormatter,
+    )
+    from .standard_lifecycle_membership import (
+        StandardLifecycleMembershipError,
+        assemble_standard_lifecycle_membership,
+        create_standard_aggregate_receipt,
+        validate_standard_aggregate_receipt,
+    )
+    from .standard_project_lifecycle import (
+        AcceptedSourceCachePublisher,
+        CompleteAcceptedSourceCachePublisher,
+        ComponentBuildIntentFactory,
+        ComponentBuildPlanFinalizer,
+        IndependentProjectAcceptor,
+        PackagedProjectExecutor,
+        ProjectArtifactAssembler,
+        ProjectPackageCreator,
+        RootIntegrationTester,
+        StandardAcceptedSourcePublication,
+        StandardBuildAuthorization,
+        StandardBuildOutput,
+        StandardComponentBuildIntent,
+        StandardComponentBuildPlan,
+        StandardNodeAcceptedCandidate,
+        StandardNodeLifecycleResult,
+        StandardProjectBuildPlan,
+        StandardProjectLifecycleError,
+        StandardProjectLifecycleResult,
+        StandardProjectLifecycleService,
+        StandardSourceCacheMembership,
+        rebind_standard_source_admission_generation,
+        rebind_standard_source_cache_generation,
+        rebind_standard_source_checkpoint_generation,
+    )
+    from .standard_project_services import (
+        PreparedExecutableProject,
+        StandardProjectApplicationService,
+        StandardProjectApplicationServiceError,
+        StandardProjectLifecyclePorts,
+        assemble_standard_project_application_service,
+    )
+    from .standard_source_admission import (
+        StandardGeneratedSourceVerifier,
+        StandardSourceAdmissionError,
+        StandardSourceAdmissionPublisher,
+        StandardSourceAdmissionRequest,
+        StandardSourceAdmissionService,
+        StandardSourceVerification,
+        require_source_admission_for_worker,
+    )
+    from .standard_test_receipts import (
+        StandardTestReceiptProjectionError,
+        project_standard_project_test_receipt,
+    )
+
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "AcceptedSourceCachePublicationDestination": (
+        ".source_cache_publication",
+        "AcceptedSourceCachePublicationDestination",
+    ),
+    "AcceptedSourceCachePublicationSource": (
+        ".source_cache_publication",
+        "AcceptedSourceCachePublicationSource",
+    ),
+    "AcceptedSourceCachePublisher": (
+        ".standard_project_lifecycle",
+        "AcceptedSourceCachePublisher",
+    ),
+    "ActionDagPlanningError": (".action_dag_planning", "ActionDagPlanningError"),
+    "ActionDagSchedulingError": (".action_dag_scheduler", "ActionDagSchedulingError"),
+    "AdmissionEvent": (".pinned_test_dispatch", "AdmissionEvent"),
+    "ArtifactAssemblyError": (".artifact_graph", "ArtifactAssemblyError"),
+    "BuildAuthorizer": (".ports", "BuildAuthorizer"),
+    "COMPONENT_EXECUTION_PLANNER_IDENTITY": (
+        ".component_execution_planning",
+        "COMPONENT_EXECUTION_PLANNER_IDENTITY",
+    ),
+    "CompleteAcceptedSourceCachePublisher": (
+        ".standard_project_lifecycle",
+        "CompleteAcceptedSourceCachePublisher",
+    ),
+    "ComponentBuildIntentFactory": (
+        ".standard_project_lifecycle",
+        "ComponentBuildIntentFactory",
+    ),
+    "ComponentBuildPlanFinalizer": (
+        ".standard_project_lifecycle",
+        "ComponentBuildPlanFinalizer",
+    ),
+    "ComponentExecutionPlanningError": (
+        ".component_execution_planning",
+        "ComponentExecutionPlanningError",
+    ),
+    "ComponentGenerationContextError": (
+        ".component_generation_context",
+        "ComponentGenerationContextError",
+    ),
+    "ComponentGenerationPreparationError": (
+        ".component_generation_preparation",
+        "ComponentGenerationPreparationError",
+    ),
+    "ComponentGenerationRunError": (
+        ".component_generation_scheduling",
+        "ComponentGenerationRunError",
+    ),
+    "ComponentGenerationRunner": (
+        ".component_generation_scheduling",
+        "ComponentGenerationRunner",
+    ),
+    "ComponentGenerationSchedulingError": (
+        ".component_generation_scheduling",
+        "ComponentGenerationSchedulingError",
+    ),
+    "ComponentGenerationWorkspaceDescriptor": (
+        ".component_generation_preparation",
+        "ComponentGenerationWorkspaceDescriptor",
+    ),
+    "ComponentSourceEvidenceReadiness": (".models", "ComponentSourceEvidenceReadiness"),
+    "ComponentSourceGenerationExecution": (
+        ".source_generation_scheduling",
+        "ComponentSourceGenerationExecution",
+    ),
+    "ComponentSourceGenerationRunError": (
+        ".source_generation_scheduling",
+        "ComponentSourceGenerationRunError",
+    ),
+    "ComponentSourceGenerationRunner": (
+        ".source_generation_scheduling",
+        "ComponentSourceGenerationRunner",
+    ),
+    "DETERMINISTIC_LEARNING_CLASSIFIER_IDENTITY": (
+        ".learning",
+        "DETERMINISTIC_LEARNING_CLASSIFIER_IDENTITY",
+    ),
+    "DispatchAction": (".pinned_test_dispatch", "DispatchAction"),
+    "FULL_GENERATION_LIFECYCLE_STEPS": (".models", "FULL_GENERATION_LIFECYCLE_STEPS"),
+    "FinalCutoverManifest": (".cutover", "FinalCutoverManifest"),
+    "FlavorSelectionError": (".flavor_selection", "FlavorSelectionError"),
+    "FormattedSpecificationArtifact": (
+        ".specification_corpus",
+        "FormattedSpecificationArtifact",
+    ),
+    "FormattedSpecificationCorpus": (
+        ".specification_corpus",
+        "FormattedSpecificationCorpus",
+    ),
+    "GENERATION_ROUTING_SCHEMA": (".planning", "GENERATION_ROUTING_SCHEMA"),
+    "GENERATION_WORKFLOW_SCHEMA": (".planning", "GENERATION_WORKFLOW_SCHEMA"),
+    "GeneratedTestSuitePolicy": (".models", "GeneratedTestSuitePolicy"),
+    "GenerationComplexityBudgetExceeded": (
+        ".component_generation_context",
+        "GenerationComplexityBudgetExceeded",
+    ),
+    "GenerationContextBinding": (".models", "GenerationContextBinding"),
+    "GenerationEvent": (".models", "GenerationEvent"),
+    "GenerationExecutionPlan": (".models", "GenerationExecutionPlan"),
+    "GenerationFailure": (".orchestrator", "GenerationFailure"),
+    "GenerationOrchestrator": (".orchestrator", "GenerationOrchestrator"),
+    "GenerationPlanningError": (".planning", "GenerationPlanningError"),
+    "GenerationPreparation": (".generation_preparation", "GenerationPreparation"),
+    "GenerationPreparationError": (
+        ".generation_preparation",
+        "GenerationPreparationError",
+    ),
+    "GenerationPreparationRequest": (
+        ".generation_preparation",
+        "GenerationPreparationRequest",
+    ),
+    "GenerationPreparationService": (
+        ".generation_preparation",
+        "GenerationPreparationService",
+    ),
+    "GenerationProvenance": (".models", "GenerationProvenance"),
+    "GenerationRequest": (".models", "GenerationRequest"),
+    "GenerationRun": (".models", "GenerationRun"),
+    "GenerationStatus": (".models", "GenerationStatus"),
+    "HOST_COMPONENT_LIFECYCLE_PHASES": (
+        ".host_component_lifecycle",
+        "HOST_COMPONENT_LIFECYCLE_PHASES",
+    ),
+    "HostComponentLifecycleCheckpoint": (
+        ".host_component_lifecycle",
+        "HostComponentLifecycleCheckpoint",
+    ),
+    "HostComponentLifecycleError": (
+        ".host_component_lifecycle",
+        "HostComponentLifecycleError",
+    ),
+    "HostComponentLifecyclePhase": (
+        ".host_component_lifecycle",
+        "HostComponentLifecyclePhase",
+    ),
+    "HostComponentLifecycleResult": (
+        ".host_component_lifecycle",
+        "HostComponentLifecycleResult",
+    ),
+    "HostComponentLifecycleSession": (
+        ".host_component_lifecycle",
+        "HostComponentLifecycleSession",
+    ),
+    "IndependentAcceptancePolicy": (".models", "IndependentAcceptancePolicy"),
+    "IndependentProjectAcceptor": (
+        ".standard_project_lifecycle",
+        "IndependentProjectAcceptor",
+    ),
+    "IntentRefinementError": (".intent_refinement", "IntentRefinementError"),
+    "IntentRefinementService": (".intent_refinement", "IntentRefinementService"),
+    "LearningClassificationError": (".learning", "LearningClassificationError"),
+    "LifecycleActionDagScheduler": (
+        ".action_dag_scheduler",
+        "LifecycleActionDagScheduler",
+    ),
+    "LifecycleActionDispatchOutcome": (
+        ".action_dag_scheduler",
+        "LifecycleActionDispatchOutcome",
+    ),
+    "LifecycleActionDispatchRequest": (
+        ".action_dag_scheduler",
+        "LifecycleActionDispatchRequest",
+    ),
+    "LifecycleActionDispatcher": (".action_dag_scheduler", "LifecycleActionDispatcher"),
+    "LifecycleActionDisposition": (
+        ".action_dag_scheduler",
+        "LifecycleActionDisposition",
+    ),
+    "LifecycleActionKind": (".action_dag_scheduler", "LifecycleActionKind"),
+    "LifecycleActionNode": (".action_dag_scheduler", "LifecycleActionNode"),
+    "LifecycleActionRecoveryCandidate": (
+        ".action_dag_scheduler",
+        "LifecycleActionRecoveryCandidate",
+    ),
+    "LifecycleActionResult": (".action_dag_scheduler", "LifecycleActionResult"),
+    "LifecycleActionScheduleResult": (
+        ".action_dag_scheduler",
+        "LifecycleActionScheduleResult",
+    ),
+    "LifecycleActionWorker": (".action_dag_scheduler", "LifecycleActionWorker"),
+    "LifecycleBridge": (".migration", "LifecycleBridge"),
+    "LifecycleBridgeError": (".migration", "LifecycleBridgeError"),
+    "LifecycleExecution": (".models", "LifecycleExecution"),
+    "LifecyclePort": (".migration", "LifecyclePort"),
+    "LifecyclePortResult": (".migration", "LifecyclePortResult"),
+    "LifecycleSeamExecution": (".migration", "LifecycleSeamExecution"),
+    "LinkedArtifactClosure": (".packaging", "LinkedArtifactClosure"),
+    "LoadedSpecificationCorpus": (".specification_corpus", "LoadedSpecificationCorpus"),
+    "LockedGenerationAuthority": (
+        ".locked_generation_authority",
+        "LockedGenerationAuthority",
+    ),
+    "LockedGenerationAuthorityError": (
+        ".locked_generation_authority",
+        "LockedGenerationAuthorityError",
+    ),
+    "LockedNodeGenerationProjection": (
+        ".component_generation_preparation",
+        "LockedNodeGenerationProjection",
+    ),
+    "LockedSourcePromotionError": (".source_promotion", "LockedSourcePromotionError"),
+    "MemoryMarkerStore": (".pinned_test_dispatch", "MemoryMarkerStore"),
+    "MemoryTestedTagStore": (".pinned_test_dispatch", "MemoryTestedTagStore"),
+    "ModelStage": (".models", "ModelStage"),
+    "ObservationDecision": (".cutover", "ObservationDecision"),
+    "ObservationDisposition": (".cutover", "ObservationDisposition"),
+    "PackageAdapter": (".packaging", "PackageAdapter"),
+    "PackageBlobReader": (".packaging", "PackageBlobReader"),
+    "PackagedProjectExecutor": (
+        ".standard_project_lifecycle",
+        "PackagedProjectExecutor",
+    ),
+    "PackagingError": (".packaging", "PackagingError"),
+    "Pin": (".pinned_test_dispatch", "Pin"),
+    "PinDispatchError": (".pinned_test_dispatch", "PinDispatchError"),
+    "PinDispatchService": (".pinned_test_dispatch", "PinDispatchService"),
+    "PinKind": (".pinned_test_dispatch", "PinKind"),
+    "PinMarker": (".pinned_test_dispatch", "PinMarker"),
+    "PreparedComponentGenerationNode": (
+        ".component_generation_preparation",
+        "PreparedComponentGenerationNode",
+    ),
+    "PreparedComponentGenerationRequest": (
+        ".component_generation_context",
+        "PreparedComponentGenerationRequest",
+    ),
+    "PreparedExecutableProject": (
+        ".standard_project_services",
+        "PreparedExecutableProject",
+    ),
+    "ProjectArtifactAssembler": (
+        ".standard_project_lifecycle",
+        "ProjectArtifactAssembler",
+    ),
+    "ProjectPackageCreator": (".standard_project_lifecycle", "ProjectPackageCreator"),
+    "ProjectUpdatePlanner": (".project_updates", "ProjectUpdatePlanner"),
+    "ProjectUpdateService": (".project_updates", "ProjectUpdateService"),
+    "PromptSegmentInput": (".component_generation_context", "PromptSegmentInput"),
+    "ReadinessProvider": (".ports", "ReadinessProvider"),
+    "ReleaseArtifactAssemblyError": (
+        ".release_artifacts",
+        "ReleaseArtifactAssemblyError",
+    ),
+    "RepositoryBuildApproval": (".repository_sources", "RepositoryBuildApproval"),
+    "RepositoryBuildApprovalProvider": (
+        ".repository_sources",
+        "RepositoryBuildApprovalProvider",
+    ),
+    "RepositoryBuildPlanProvider": (
+        ".repository_sources",
+        "RepositoryBuildPlanProvider",
+    ),
+    "RepositoryBuildVerification": (
+        ".repository_sources",
+        "RepositoryBuildVerification",
+    ),
+    "RepositoryCheckout": (".repository_sources", "RepositoryCheckout"),
+    "RepositorySourceAcquirer": (".repository_sources", "RepositorySourceAcquirer"),
+    "RepositorySourceBuilder": (".repository_sources", "RepositorySourceBuilder"),
+    "RepositorySourceCache": (".repository_sources", "RepositorySourceCache"),
+    "RepositorySourceCapturer": (".repository_sources", "RepositorySourceCapturer"),
+    "RepositorySourceIndexBinding": (
+        ".repository_sources",
+        "RepositorySourceIndexBinding",
+    ),
+    "RepositorySourceIndexer": (".repository_sources", "RepositorySourceIndexer"),
+    "RepositorySourceLockResolver": (
+        ".repository_sources",
+        "RepositorySourceLockResolver",
+    ),
+    "RepositorySourceResolution": (".repository_sources", "RepositorySourceResolution"),
+    "RepositorySourceResolutionError": (
+        ".repository_sources",
+        "RepositorySourceResolutionError",
+    ),
+    "RepositorySourceResolver": (".repository_sources", "RepositorySourceResolver"),
+    "ResumableGenerationLifecycle": (
+        ".host_component_lifecycle",
+        "ResumableGenerationLifecycle",
+    ),
+    "RollbackRehearsal": (".cutover", "RollbackRehearsal"),
+    "RootIntegrationTester": (".standard_project_lifecycle", "RootIntegrationTester"),
+    "SOURCE_CACHE_PUBLICATION_NOTE": (
+        ".source_cache_publication",
+        "SOURCE_CACHE_PUBLICATION_NOTE",
+    ),
+    "ScheduledPin": (".pinned_test_dispatch", "ScheduledPin"),
+    "SeamCutover": (".cutover", "SeamCutover"),
+    "SemanticRefinementError": (".semantic_refinement", "SemanticRefinementError"),
+    "SemanticRefinementService": (".semantic_refinement", "SemanticRefinementService"),
+    "SourceCachePublicationError": (
+        ".source_cache_publication",
+        "SourceCachePublicationError",
+    ),
+    "SourceCachePublicationResult": (
+        ".source_cache_publication",
+        "SourceCachePublicationResult",
+    ),
+    "SourceCachePublicationService": (
+        ".source_cache_publication",
+        "SourceCachePublicationService",
+    ),
+    "SourceEvidenceReadiness": (".models", "SourceEvidenceReadiness"),
+    "SourceGenerationSchedulingError": (
+        ".source_generation_scheduling",
+        "SourceGenerationSchedulingError",
+    ),
+    "SourcePromotionService": (".source_promotion", "SourcePromotionService"),
+    "SpecificationCorpusError": (".specification_corpus", "SpecificationCorpusError"),
+    "SpecificationCorpusNode": (".specification_corpus", "SpecificationCorpusNode"),
+    "SpecificationCorpusProvider": (
+        ".specification_corpus",
+        "SpecificationCorpusProvider",
+    ),
+    "SpecificationCorpusReport": (".specification_corpus", "SpecificationCorpusReport"),
+    "SpecificationCorpusService": (
+        ".specification_corpus",
+        "SpecificationCorpusService",
+    ),
+    "SpecificationDocumentFormatter": (
+        ".specification_corpus",
+        "SpecificationDocumentFormatter",
+    ),
+    "StageExecution": (".models", "StageExecution"),
+    "StandardAcceptedSourcePublication": (
+        ".standard_project_lifecycle",
+        "StandardAcceptedSourcePublication",
+    ),
+    "StandardBuildAuthorization": (
+        ".standard_project_lifecycle",
+        "StandardBuildAuthorization",
+    ),
+    "StandardBuildOutput": (".standard_project_lifecycle", "StandardBuildOutput"),
+    "StandardComponentBuildIntent": (
+        ".standard_project_lifecycle",
+        "StandardComponentBuildIntent",
+    ),
+    "StandardComponentBuildPlan": (
+        ".standard_project_lifecycle",
+        "StandardComponentBuildPlan",
+    ),
+    "StandardGeneratedSourceVerifier": (
+        ".standard_source_admission",
+        "StandardGeneratedSourceVerifier",
+    ),
+    "StandardLifecycleMembershipError": (
+        ".standard_lifecycle_membership",
+        "StandardLifecycleMembershipError",
+    ),
+    "StandardNodeAcceptedCandidate": (
+        ".standard_project_lifecycle",
+        "StandardNodeAcceptedCandidate",
+    ),
+    "StandardNodeLifecycleResult": (
+        ".standard_project_lifecycle",
+        "StandardNodeLifecycleResult",
+    ),
+    "StandardProjectApplicationService": (
+        ".standard_project_services",
+        "StandardProjectApplicationService",
+    ),
+    "StandardProjectApplicationServiceError": (
+        ".standard_project_services",
+        "StandardProjectApplicationServiceError",
+    ),
+    "StandardProjectBuildPlan": (
+        ".standard_project_lifecycle",
+        "StandardProjectBuildPlan",
+    ),
+    "StandardProjectLifecycleError": (
+        ".standard_project_lifecycle",
+        "StandardProjectLifecycleError",
+    ),
+    "StandardProjectLifecyclePorts": (
+        ".standard_project_services",
+        "StandardProjectLifecyclePorts",
+    ),
+    "StandardProjectLifecycleResult": (
+        ".standard_project_lifecycle",
+        "StandardProjectLifecycleResult",
+    ),
+    "StandardProjectLifecycleService": (
+        ".standard_project_lifecycle",
+        "StandardProjectLifecycleService",
+    ),
+    "StandardReleaseDeclaration": (".release_artifacts", "StandardReleaseDeclaration"),
+    "StandardSourceAdmissionError": (
+        ".standard_source_admission",
+        "StandardSourceAdmissionError",
+    ),
+    "StandardSourceAdmissionPublisher": (
+        ".standard_source_admission",
+        "StandardSourceAdmissionPublisher",
+    ),
+    "StandardSourceAdmissionRequest": (
+        ".standard_source_admission",
+        "StandardSourceAdmissionRequest",
+    ),
+    "StandardSourceAdmissionService": (
+        ".standard_source_admission",
+        "StandardSourceAdmissionService",
+    ),
+    "StandardSourceCacheMembership": (
+        ".standard_project_lifecycle",
+        "StandardSourceCacheMembership",
+    ),
+    "StandardSourceVerification": (
+        ".standard_source_admission",
+        "StandardSourceVerification",
+    ),
+    "StandardTestReceiptProjectionError": (
+        ".standard_test_receipts",
+        "StandardTestReceiptProjectionError",
+    ),
+    "TestedTag": (".pinned_test_dispatch", "TestedTag"),
+    "admit_lifecycle_action_workers": (
+        ".action_dag_planning",
+        "admit_lifecycle_action_workers",
+    ),
+    "apply_flavor_selectors": (".flavor_selection", "apply_flavor_selectors"),
+    "assemble_source_tree": (".artifact_graph", "assemble_source_tree"),
+    "assemble_standard_lifecycle_membership": (
+        ".standard_lifecycle_membership",
+        "assemble_standard_lifecycle_membership",
+    ),
+    "assemble_standard_project_application_service": (
+        ".standard_project_services",
+        "assemble_standard_project_application_service",
+    ),
+    "authored_assets_from_lock": (
+        ".component_execution_planning",
+        "authored_assets_from_lock",
+    ),
+    "bind_gates_to_pins": (".pinned_test_dispatch", "bind_gates_to_pins"),
+    "build_invalidation_table": (".component_invalidation", "build_invalidation_table"),
+    "classify_learning_observation": (".learning", "classify_learning_observation"),
+    "compile_generation_execution_plan": (
+        ".planning",
+        "compile_generation_execution_plan",
+    ),
+    "compute_invalidation_decision": (
+        ".component_invalidation",
+        "compute_invalidation_decision",
+    ),
+    "create_artifact_build_graph": (".artifact_graph", "create_artifact_build_graph"),
+    "create_composite_build_request": (
+        ".artifact_graph",
+        "create_composite_build_request",
+    ),
+    "create_package_plan": (".artifact_graph", "create_package_plan"),
+    "create_resource_package_input": (
+        ".artifact_graph",
+        "create_resource_package_input",
+    ),
+    "create_standard_aggregate_receipt": (
+        ".standard_lifecycle_membership",
+        "create_standard_aggregate_receipt",
+    ),
+    "create_standard_artifact_build_graph": (
+        ".release_artifacts",
+        "create_standard_artifact_build_graph",
+    ),
+    "create_standard_package_plan": (
+        ".release_artifacts",
+        "create_standard_package_plan",
+    ),
+    "create_standard_release_artifact_set": (
+        ".release_artifacts",
+        "create_standard_release_artifact_set",
+    ),
+    "execute_component_generation_node": (
+        ".component_generation_scheduling",
+        "execute_component_generation_node",
+    ),
+    "execute_component_source_generation_node": (
+        ".source_generation_scheduling",
+        "execute_component_source_generation_node",
+    ),
+    "lifecycle_action_id": (".action_dag_planning", "lifecycle_action_id"),
+    "pin_closure_identity": (".pinned_test_dispatch", "pin_closure_identity"),
+    "pin_from_component_entry": (".pinned_test_dispatch", "pin_from_component_entry"),
+    "pin_from_documentation_authority": (
+        ".pinned_test_dispatch",
+        "pin_from_documentation_authority",
+    ),
+    "pin_from_flavor_entry": (".pinned_test_dispatch", "pin_from_flavor_entry"),
+    "pin_from_framework_tcb": (".pinned_test_dispatch", "pin_from_framework_tcb"),
+    "pin_from_skill_entry": (".pinned_test_dispatch", "pin_from_skill_entry"),
+    "pin_plan_identity": (".pinned_test_dispatch", "pin_plan_identity"),
+    "pins_from_authority_inventory": (
+        ".pinned_test_dispatch",
+        "pins_from_authority_inventory",
+    ),
+    "plan_component_execution": (
+        ".component_execution_planning",
+        "plan_component_execution",
+    ),
+    "plan_isolated_materialization": (
+        ".artifact_graph",
+        "plan_isolated_materialization",
+    ),
+    "plan_learning_proposal": (".learning", "plan_learning_proposal"),
+    "plan_lifecycle_action_dag": (".action_dag_planning", "plan_lifecycle_action_dag"),
+    "prepare_component_generation_context": (
+        ".component_generation_context",
+        "prepare_component_generation_context",
+    ),
+    "prepare_component_generation_nodes": (
+        ".component_generation_preparation",
+        "prepare_component_generation_nodes",
+    ),
+    "project_locked_generation_authority": (
+        ".locked_generation_authority",
+        "project_locked_generation_authority",
+    ),
+    "project_standard_project_test_receipt": (
+        ".standard_test_receipts",
+        "project_standard_project_test_receipt",
+    ),
+    "qualify_locked_source_promotion": (
+        ".source_promotion",
+        "qualify_locked_source_promotion",
+    ),
+    "realize_manifest": (".artifact_graph", "realize_manifest"),
+    "rebind_standard_source_admission_generation": (
+        ".standard_project_lifecycle",
+        "rebind_standard_source_admission_generation",
+    ),
+    "rebind_standard_source_cache_generation": (
+        ".standard_project_lifecycle",
+        "rebind_standard_source_cache_generation",
+    ),
+    "rebind_standard_source_checkpoint_generation": (
+        ".standard_project_lifecycle",
+        "rebind_standard_source_checkpoint_generation",
+    ),
+    "rekey_receipt_to_pin": (".pinned_test_dispatch", "rekey_receipt_to_pin"),
+    "require_source_admission_for_worker": (
+        ".standard_source_admission",
+        "require_source_admission_for_worker",
+    ),
+    "resolve_linked_artifact_closure": (
+        ".packaging",
+        "resolve_linked_artifact_closure",
+    ),
+    "sbom_properties_for_tested_pin": (
+        ".pinned_test_dispatch",
+        "sbom_properties_for_tested_pin",
+    ),
+    "schedule_component_generation": (
+        ".component_generation_scheduling",
+        "schedule_component_generation",
+    ),
+    "schedule_source_generation": (
+        ".source_generation_scheduling",
+        "schedule_source_generation",
+    ),
+    "schedule_source_generation_executions": (
+        ".source_generation_scheduling",
+        "schedule_source_generation_executions",
+    ),
+    "source_generation_terminal_result": (
+        ".source_generation_scheduling",
+        "source_generation_terminal_result",
+    ),
+    "standard_release_evidence_identities": (
+        ".release_artifacts",
+        "standard_release_evidence_identities",
+    ),
+    "standard_release_evidence_manifest_bytes": (
+        ".release_artifacts",
+        "standard_release_evidence_manifest_bytes",
+    ),
+    "suite_fallback_pin": (".pinned_test_dispatch", "suite_fallback_pin"),
+    "tested_pin_from_sbom_properties": (
+        ".pinned_test_dispatch",
+        "tested_pin_from_sbom_properties",
+    ),
+    "tested_tag_for_pin": (".pinned_test_dispatch", "tested_tag_for_pin"),
+    "validate_composite_build_request": (
+        ".artifact_graph",
+        "validate_composite_build_request",
+    ),
+    "validate_prepared_component_generation_node": (
+        ".source_generation_scheduling",
+        "validate_prepared_component_generation_node",
+    ),
+    "validate_standard_aggregate_receipt": (
+        ".standard_lifecycle_membership",
+        "validate_standard_aggregate_receipt",
+    ),
+    "verify_package_result": (".packaging", "verify_package_result"),
+}
 
 __all__ = [
     "ActionDagPlanningError",
@@ -509,3 +1129,18 @@ __all__ = [
     "resolve_linked_artifact_closure",
     "verify_package_result",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr_name = target
+    module = importlib.import_module(module_name, __name__)
+    value = getattr(module, attr_name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

@@ -12,7 +12,12 @@ import tempfile
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
+from literate_ai.adapters._flavor_registry import (
+    is_loaded_flavor_exact_type,
+    load_flavor_symbol,
+)
 from literate_ai.adapters.action_build_limits import (
     MAX_BUILD_ARCHIVE_BYTES,
     MAX_BUILD_ARCHIVE_FILES,
@@ -21,7 +26,6 @@ from literate_ai.adapters.action_build_result import _capture_files
 from literate_ai.adapters.component_acceptance import ComponentAcceptanceError
 from literate_ai.adapters.directory_artifacts import encode_directory_export
 from literate_ai.adapters.generation_preparation import PreparedLockedGeneration
-from literate_ai.adapters.lifecycle.standard_cargo import StandardCargoLifecyclePorts
 from literate_ai.adapters.lifecycle.standard_local import (
     LocalComponentToolBinding,
     _child_process_environment,
@@ -30,10 +34,11 @@ from literate_ai.adapters.rust_library_acceptance import (
     RustLibraryAcceptance,
     capture_loaded_rust_library_verifier_inputs,
 )
-from literate_ai.adapters.rust_library_harness_execution import (
-    _result_values_differ,
-    execute_rust_library_harness,
-)
+
+if TYPE_CHECKING:
+    from literate_ai.adapters.lifecycle.standard_cargo import (
+        StandardCargoLifecyclePorts,
+    )
 from literate_ai.contracts.component_locking import ComponentLock
 from literate_ai.contracts.executable_components import ComponentCommandPhase
 from literate_ai.contracts.identity import ContentIdentity, canonical_json_bytes
@@ -58,9 +63,10 @@ class _NativeCandidateVerifier:
 
     def __post_init__(self):
         prepared, ports = self.prepared, self.ports
-        if (
-            type(prepared) is not PreparedLockedGeneration
-            or type(ports) is not StandardCargoLifecyclePorts
+        if type(
+            prepared
+        ) is not PreparedLockedGeneration or not is_loaded_flavor_exact_type(
+            ports, "StandardCargoLifecyclePorts"
         ):
             raise TypeError(
                 "native candidate verification needs original prepared and Cargo owners"
@@ -208,6 +214,10 @@ class _NativeCandidateVerifier:
             )
         )
         try:
+            execute_rust_library_harness = load_flavor_symbol(
+                "execute_rust_library_harness"
+            )
+            _result_values_differ = load_flavor_symbol("_result_values_differ")
             try:
                 with execute_rust_library_harness(
                     oracle,
@@ -300,7 +310,7 @@ def _native_candidate_verifier(prepared, ports):
     """Opt in only the single local Rust-v2 root; never infer broader authority."""
     if (
         type(prepared) is not PreparedLockedGeneration
-        or type(ports) is not StandardCargoLifecyclePorts
+        or not is_loaded_flavor_exact_type(ports, "StandardCargoLifecyclePorts")
         or type(ports.independent_acceptance_oracle) is not RustLibraryAcceptance
         or prepared.native_sdk_inputs is not None
         or ports._command_phases != tuple(ComponentCommandPhase)

@@ -18,6 +18,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from literate_ai._lazy import load_symbol
 from literate_ai.contracts.identity import (
     ContentIdentity,
     canonical_identity,
@@ -491,7 +492,10 @@ class PreparedSourcePlacement:
             raise ValueError(
                 "Source placement already started; explicit recovery required"
             )
-        from .retained_layout_source_capacity import require_source_recovery_capacity
+        require_source_recovery_capacity = load_symbol(
+            "literate_ai.adapters.retained_layout_source_capacity",
+            "require_source_recovery_capacity",
+        )
 
         self.revalidate()
         require_source_recovery_capacity(self.stored)

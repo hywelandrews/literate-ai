@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
 from threading import Lock
 
+from literate_ai.adapters._flavor_registry import load_flavor_symbol
 from literate_ai.adapters.compiler_cache import validate_compiler_cache_observation
 from literate_ai.adapters.component_acceptance import LibraryAcceptance
 from literate_ai.contracts import ComponentLock
@@ -1537,7 +1538,7 @@ def verify_qualification_build_authorization(
         request_identity = ContentIdentity.parse_uri(grant.request_digest)
         request_document = reader.read_json(request_identity)
         request = BuildRequest.from_dict(request_document)
-        from literate_ai.adapters.qualification_mix import is_mix_request
+        is_mix_request = load_flavor_symbol("is_mix_request")
 
         rebar3_id = None
         if build is not None:
@@ -1808,10 +1809,10 @@ def verify_qualification_build(
 
         value = reader.read_json(process_id)
         if current_commands is not None:
-            from literate_ai.adapters.qualification_mix import (
-                MIX_BUILD_EVIDENCE_SCHEMAS,
-                mix_target_document,
+            MIX_BUILD_EVIDENCE_SCHEMAS = load_flavor_symbol(
+                "MIX_BUILD_EVIDENCE_SCHEMAS"
             )
+            mix_target_document = load_flavor_symbol("mix_target_document")
 
             contract = current_commands.get(plan.component_revision)
             rebar3_id = (
@@ -1836,8 +1837,8 @@ def verify_qualification_build(
             artifact_tree()
             return
         if value.get("schema") == "literate-ai/local-cargo-build-observation@1":
-            from literate_ai.adapters.qualification_cargo import (
-                verify_qualification_cargo_build,
+            verify_qualification_cargo_build = load_flavor_symbol(
+                "verify_qualification_cargo_build"
             )
 
             cargo_files, cargo_manifest = artifact_tree(include_manifest=True)
@@ -1856,8 +1857,8 @@ def verify_qualification_build(
             "literate-ai/mix-build-evidence@1",
             "literate-ai/mix-build-evidence@2",
         }:
-            from literate_ai.adapters.qualification_mix import (
-                verify_qualification_mix_build,
+            verify_qualification_mix_build = load_flavor_symbol(
+                "verify_qualification_mix_build"
             )
 
             verify_qualification_mix_build(
@@ -2998,8 +2999,8 @@ def _verify_library_acceptance_observation(
     from literate_ai.adapters.rust_library_acceptance import RustLibraryAcceptance
 
     if type(oracle) is RustLibraryAcceptance:
-        from literate_ai.adapters.rust_library_harness_execution import (
-            verify_rust_harness_execution,
+        verify_rust_harness_execution = load_flavor_symbol(
+            "verify_rust_harness_execution"
         )
 
         if type(actual) is not dict or "native_sdk_execution_identity" in actual:

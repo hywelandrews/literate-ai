@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 from literate_ai._cache_lock import exclusive_cache_lock
 from literate_ai._filesystem import path_is_link_or_reparse, require_safe_directory
@@ -58,7 +59,9 @@ from .standard_local import (
     local_generated_source_tree_identity,
     local_tree_identity,
 )
-from .standard_npm import StandardNpmTarget
+
+if TYPE_CHECKING:
+    from .standard_npm import StandardNpmTarget
 from .standard_python import StandardPythonTarget
 
 _CARGO_EVIDENCE_MANIFEST = ".literate/cargo/evidence-manifest.json"

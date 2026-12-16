@@ -12,6 +12,7 @@ from collections import deque
 from contextlib import ExitStack
 from pathlib import Path, PurePosixPath
 
+from literate_ai.adapters._flavor_registry import load_flavor_symbol
 from literate_ai.application.root_acceptance_repair import (
     LiveNativeRootAcceptanceRejection,
     construct_live_root_acceptance_rejection,
@@ -318,10 +319,11 @@ class _StandardLocalLibraryAcceptanceMixin:
                     from literate_ai.adapters.rust_library_acceptance import (
                         capture_loaded_rust_library_verifier_inputs,
                     )
-                    from literate_ai.adapters.rust_library_harness_execution import (
-                        _result_values_differ,
-                        execute_rust_library_harness,
+
+                    execute_rust_library_harness = load_flavor_symbol(
+                        "execute_rust_library_harness"
                     )
+                    _result_values_differ = load_flavor_symbol("_result_values_differ")
 
                     class _RustRootAcceptanceRejectedError(ComponentAcceptanceError):
                         def __init__(

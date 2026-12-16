@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
-from literate_ai.adapters.builders import controlled_node_environment
+from literate_ai._lazy import load_symbol
 from literate_ai.application.standard_project_lifecycle import (
     StandardComponentBuildPlan,
 )
@@ -109,6 +109,9 @@ class _StandardLocalEnvironmentMixin:
             for name, value in environment.items()
             if name.casefold() not in {"pythonpath", "litai_compiler_cache_tool"}
         }
+        controlled_node_environment = load_symbol(
+            "literate_ai.adapters.builders.javascript", "controlled_node_environment"
+        )
         return controlled_node_environment(controlled)
 
     def _checked_runtime_execution_plan(self) -> ComponentExecutionPlan | None:

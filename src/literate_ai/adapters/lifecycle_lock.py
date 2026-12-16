@@ -49,6 +49,7 @@ from literate_ai._filesystem import (
     require_safe_directory,
     stat_is_link_or_reparse,
 )
+from literate_ai._lazy import load_symbol
 from literate_ai.projects import ProjectConfigurationStore
 
 # Reject a contended mutation quickly rather than blocking the caller for the
@@ -536,7 +537,10 @@ class _LifecycleRuntimeCustody:
         if self._primary_created is True:
             self.require_primary_creation(project_root)
             return
-        from .retained_layout_runtime_recovery import InitialRuntimeRecovery
+        InitialRuntimeRecovery = load_symbol(
+            "literate_ai.adapters.retained_layout_runtime_recovery",
+            "InitialRuntimeRecovery",
+        )
 
         recovery = self._initial_source_recovery
         if type(recovery) is not InitialRuntimeRecovery:

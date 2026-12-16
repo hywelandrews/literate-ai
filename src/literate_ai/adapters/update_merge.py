@@ -15,6 +15,7 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
+from literate_ai._lazy import load_symbol, load_symbols
 from literate_ai.contracts import ContentIdentity, ProjectUpdateClassification
 from literate_ai.projects import (
     ProjectConfigurationStore,
@@ -31,7 +32,9 @@ def digest(content: bytes) -> str:
 
 
 def safe_path(root: Path, relative: str) -> Path:
-    from .project_updates import ProjectUpdateError, _project_path
+    ProjectUpdateError, _project_path = load_symbols(
+        "literate_ai.adapters.project_updates", "ProjectUpdateError", "_project_path"
+    )
 
     parsed = PurePosixPath(relative)
     if (
@@ -50,7 +53,9 @@ def safe_path(root: Path, relative: str) -> Path:
 
 class UpdateBases:
     def __init__(self, root: Path):
-        from .project_updates import ProjectUpdateError
+        ProjectUpdateError = load_symbol(
+            "literate_ai.adapters.project_updates", "ProjectUpdateError"
+        )
 
         self.root = root
         context = ProjectConfigurationStore.context(root)
@@ -91,7 +96,9 @@ class UpdateBases:
     def _decode(
         self, content: bytes | None, *, maximum_entries: int | None = None
     ) -> None:
-        from .project_updates import ProjectUpdateError
+        ProjectUpdateError = load_symbol(
+            "literate_ai.adapters.project_updates", "ProjectUpdateError"
+        )
 
         root = self.root
         self.original = content
@@ -177,7 +184,9 @@ class UpdateBases:
             self.scopes[scope][path] = digest(content)
 
     def serialized(self) -> bytes:
-        from .project_updates import ProjectUpdateError
+        ProjectUpdateError = load_symbol(
+            "literate_ai.adapters.project_updates", "ProjectUpdateError"
+        )
 
         content = (
             json.dumps(
@@ -202,8 +211,12 @@ class UpdateBases:
         return content
 
     def write(self) -> None:
-        from .project_update_apply import _write_exact
-        from .project_updates import ProjectUpdateError
+        _write_exact = load_symbol(
+            "literate_ai.adapters.project_update_apply", "_write_exact"
+        )
+        ProjectUpdateError = load_symbol(
+            "literate_ai.adapters.project_updates", "ProjectUpdateError"
+        )
 
         path = safe_path(self.root, self.checkpoint)
         observed = path.read_bytes() if path.is_file() else None
@@ -220,7 +233,9 @@ class UpdateBases:
             _write_exact(path, content)
 
     def rollback(self) -> None:
-        from .project_update_apply import _write_exact
+        _write_exact = load_symbol(
+            "literate_ai.adapters.project_update_apply", "_write_exact"
+        )
 
         path = safe_path(self.root, self.checkpoint)
         if self.original is None:
@@ -255,7 +270,9 @@ def _run_git_merge_file(
     *,
     labels: tuple[str, str, str] | None = None,
 ) -> tuple[int, bytes] | None:
-    from .project_updates import ProjectUpdateError
+    ProjectUpdateError = load_symbol(
+        "literate_ai.adapters.project_updates", "ProjectUpdateError"
+    )
 
     for content in (base, ours, theirs):
         if len(content) > 16 * 1024 * 1024 or b"\0" in content:
@@ -389,7 +406,9 @@ def recover_bases(root, files, bases, reader=None, origin=None):
         sources = dict(bases.sources)
         context = ProjectConfigurationStore.context(root)
         if context.framework_path(CatalogImportsFile.PATH).is_file():
-            from .repository_updates import _required_imports
+            _required_imports = load_symbol(
+                "literate_ai.adapters.repository_updates", "_required_imports"
+            )
 
             for imported in _required_imports(root).imports:
                 for file in imported.files:
@@ -424,7 +443,9 @@ def recover_bases(root, files, bases, reader=None, origin=None):
 
 def resolution_content(item, ours, theirs, resolutions):
     """Revalidate a clean merge or one explicitly accepted review before writing."""
-    from .project_updates import ProjectUpdateError
+    ProjectUpdateError = load_symbol(
+        "literate_ai.adapters.project_updates", "ProjectUpdateError"
+    )
 
     if item.classification is ProjectUpdateClassification.MERGEABLE:
         if ours is None or theirs is None or item.base_text is None:
@@ -461,7 +482,9 @@ def resolution_content(item, ours, theirs, resolutions):
 
 
 def load_resolutions(path, files):
-    from .project_updates import ProjectUpdateError
+    ProjectUpdateError = load_symbol(
+        "literate_ai.adapters.project_updates", "ProjectUpdateError"
+    )
 
     if path is None:
         return {}

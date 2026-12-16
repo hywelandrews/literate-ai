@@ -10,6 +10,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from literate_ai._filesystem import require_safe_directory
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.retained_project_inputs import (
     _directory_access,
     _inventory,
@@ -288,7 +289,10 @@ def _capture_native_tree(
     # Only the separate HTML output owner can issue this finite observation.
     # Old SDK callers have no exclusion selection and preserve complete capture.
     if output_custody is not None:
-        from .html_tree_output_initialization import _html_tree_capture_exclusions
+        _html_tree_capture_exclusions = load_symbol(
+            "literate_ai.adapters.html_tree_output_initialization",
+            "_html_tree_capture_exclusions",
+        )
 
         excluded_roots, excluded_files, revalidate_output = (
             _html_tree_capture_exclusions(
@@ -323,7 +327,10 @@ def _capture_native_tree(
 
     verify_linked_excluded_file = None
     if output_custody is not None:
-        from .html_tree_recovery_source import _recovery_source_linked_exclusion_guard
+        _recovery_source_linked_exclusion_guard = load_symbol(
+            "literate_ai.adapters.html_tree_recovery_source",
+            "_recovery_source_linked_exclusion_guard",
+        )
 
         verify_linked_excluded_file = _recovery_source_linked_exclusion_guard(
             output_custody, root

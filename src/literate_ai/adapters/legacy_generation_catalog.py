@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.component_markdown import (
     ComponentMarkdownError,
     parse_component_markdown,
@@ -1380,8 +1381,9 @@ def _reject_duplicate_canonical_flavors(
 ) -> None:
     """Fail closed when two Flavor directories share one canonical coordinate."""
 
-    from literate_ai.adapters.project_initialization import (
-        canonical_flavor_catalog_collisions,
+    canonical_flavor_catalog_collisions = load_symbol(
+        "literate_ai.adapters.project_initialization",
+        "canonical_flavor_catalog_collisions",
     )
 
     collisions = canonical_flavor_catalog_collisions(

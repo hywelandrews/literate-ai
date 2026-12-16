@@ -1113,6 +1113,8 @@ def run_unittest_suite(
     workers: str | int = 1,
     worker_timeout: float = 3600,
     module_durations: Mapping[str, float] | None = None,
+    fresh: bool = False,
+    fresh_test_results: list[bool] | None = None,
 ) -> int:
     from literate_ai.parallel_unittests import ParallelSuite, available_workers
 
@@ -1149,8 +1151,9 @@ def run_unittest_suite(
     if not source_complete:
         receipts = MemoryTestedTagStore()
     service = PinDispatchService(markers=markers, receipts=receipts)
+    fresh = fresh or release_evidence
     scheduled = service.evaluate((bound,))[0]
-    if scheduled.action is DispatchAction.SKIP and not release_evidence:
+    if scheduled.action is DispatchAction.SKIP and not fresh:
         print(
             f"checkpoint: skip {len(test_keys)} Python test(s) (pin tested at "
             f"{bound.identity.uri})",
@@ -1158,16 +1161,14 @@ def run_unittest_suite(
         )
         return 0
     passed = (
-        []
-        if release_evidence
-        else [key for key in test_keys if key in scheduled.completed_steps]
+        [] if fresh else [key for key in test_keys if key in scheduled.completed_steps]
     )
     passed_set = set(passed)
     annotations = {
         key: annotation
         for key in test_keys
         if source_complete
-        and not release_evidence
+        and not fresh
         and (
             annotation := markers.matching_annotation(
                 bound.identity, key, context_identity, now=now
@@ -1370,6 +1371,11 @@ def run_unittest_suite(
             file=stream,
         )
         return 2
+    if fresh_test_results is not None:
+        fresh_test_results.extend(
+            key in outcomes and outcomes[key].status is TestOutcomeStatus.PASSED
+            for key in test_keys
+        )
     return 0
 
 
@@ -1544,13 +1550,18 @@ def _check_selected_test_origins(root: Path, module: str) -> None:
             )
 
 
-def _load_modules_suite(root: Path, modules: Sequence[str]) -> unittest.TestSuite:
+def _load_modules_suite(
+    root: Path, modules: Sequence[str], *, test_origins: list[str] | None = None
+) -> unittest.TestSuite:
     with _unittest_import_path(root):
         loader = unittest.TestLoader()
         suite = unittest.TestSuite()
         for module in modules:
             _check_selected_test_origins(root, module)
-            suite.addTests(loader.loadTestsFromName(module))
+            module_suite = loader.loadTestsFromName(module)
+            if test_origins is not None:
+                test_origins.extend([module] * module_suite.countTestCases())
+            suite.addTests(module_suite)
             _check_selected_test_origins(root, module)
         return suite
 
@@ -1576,6 +1587,9 @@ def discover_and_run_unittests(
     exclude_prefixes: Sequence[str] = (),
     shard: str | None = None,
     durations_path: Path | None = None,
+    pin_cache_path: Path | None = None,
+    no_pin_cache: bool = False,
+    pin_cache_write_only: bool = False,
 ) -> int:
     from literate_ai.parallel_unittests import load_module_durations
 
@@ -1583,6 +1597,23 @@ def discover_and_run_unittests(
     module_durations = (
         load_module_durations(durations_path) if durations_path is not None else None
     )
+    # Release qualification neither consumes nor updates the feedback cache,
+    # including when a developer's shell has a cache path configured.
+    disable_cache = (
+        no_pin_cache
+        or release_evidence
+        or os.environ.get("LITAI_TEST_NO_CACHE") == "1"
+        or os.environ.get("LITAI_RELEASE_GATE") == "1"
+    )
+    resolved_pin_cache: Path | None = None
+    if not disable_cache:
+        if pin_cache_path is not None:
+            resolved_pin_cache = Path(pin_cache_path)
+        elif os.environ.get("LITAI_TEST_PIN_CACHE"):
+            resolved_pin_cache = Path(os.environ["LITAI_TEST_PIN_CACHE"])
+
+    allow_pin_skip = resolved_pin_cache is not None and not pin_cache_write_only
+
     use_filtered_selection = any(
         (
             modules_file is not None,
@@ -1590,8 +1621,13 @@ def discover_and_run_unittests(
             bool(exclude_patterns),
             bool(exclude_prefixes),
             shard is not None,
+            resolved_pin_cache is not None,
         )
     )
+    executed_modules: tuple[str, ...] = ()
+    computed_pins: dict[str, str] = {}
+    test_origins: list[str] = []
+    fresh_test_results: list[bool] = []
     with _unittest_import_path(root):
         if use_filtered_selection:
             selected_modules = select_unittest_modules(
@@ -1612,14 +1648,58 @@ def discover_and_run_unittests(
                     file=stream,
                 )
                 return 0
-            suite = _load_modules_suite(root, selected_modules)
+            if resolved_pin_cache is not None and selected_modules:
+                from literate_ai.test_impact import (
+                    DependencyChainImpactAnalyzer,
+                    TestPinCache,
+                )
+
+                analyzer = DependencyChainImpactAnalyzer(root)
+                pins = analyzer.compute_pins_for_modules(selected_modules)
+                computed_pins = {mod: item.pin_digest for mod, item in pins.items()}
+                if allow_pin_skip:
+                    cache = TestPinCache.load(resolved_pin_cache)
+                    if cache.corrupt:
+                        print(
+                            "checkpoint: pin cache is corrupt; failing closed and "
+                            f"running all {len(selected_modules)} module(s)",
+                            file=stream,
+                        )
+                        modules_to_run = selected_modules
+                    else:
+                        hits = [
+                            mod
+                            for mod in selected_modules
+                            if cache.is_hit(mod, computed_pins[mod])
+                        ]
+                        modules_to_run = tuple(
+                            mod
+                            for mod in selected_modules
+                            if not cache.is_hit(mod, computed_pins[mod])
+                        )
+                        print(
+                            f"checkpoint: pin cache hit {len(hits)}/"
+                            f"{len(selected_modules)} module(s); "
+                            f"running {len(modules_to_run)} module(s)",
+                            file=stream,
+                        )
+                    if not modules_to_run:
+                        return 0
+                    selected_modules = modules_to_run
+            executed_modules = selected_modules
+            suite = _load_modules_suite(
+                root,
+                selected_modules,
+                test_origins=test_origins if resolved_pin_cache is not None else None,
+            )
         else:
             suite = unittest.defaultTestLoader.discover(
                 start_directory,
                 pattern=pattern,
                 top_level_dir=root,
             )
-        return run_unittest_suite(
+        started = time.monotonic()
+        returncode = run_unittest_suite(
             suite,
             state_path=state_path,
             stream=stream,
@@ -1633,7 +1713,39 @@ def discover_and_run_unittests(
             workers=workers,
             worker_timeout=worker_timeout,
             module_durations=module_durations,
+            fresh=resolved_pin_cache is not None and pin_cache_write_only,
+            fresh_test_results=(
+                fresh_test_results if resolved_pin_cache is not None else None
+            ),
         )
+    if (
+        resolved_pin_cache is not None
+        and executed_modules
+        and (fresh_test_results or returncode != 0)
+    ):
+        from literate_ai.test_impact import TestPinCache
+
+        # The suite can exit successfully with skips or empty module suites.
+        # Only cache modules with at least one case and all fresh case passes.
+        passed_modules: dict[str, bool] = {}
+        if returncode == 0:
+            for mod, passed in zip(test_origins, fresh_test_results, strict=True):
+                passed_modules[mod] = passed_modules.get(mod, True) and passed
+        cache = TestPinCache.load(resolved_pin_cache)
+        for mod in executed_modules:
+            if not passed_modules.get(mod):
+                cache.entries.pop(mod, None)
+        per_module_avg = (time.monotonic() - started) / len(executed_modules)
+        cache.record_passes(
+            {
+                mod: computed_pins[mod]
+                for mod, passed in passed_modules.items()
+                if passed
+            },
+            durations={mod: per_module_avg for mod in executed_modules},
+        )
+        cache.save()
+    return returncode
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -1690,6 +1802,28 @@ def _parser() -> argparse.ArgumentParser:
         "--release-evidence",
         action="store_true",
         help="run from test one and do not reuse known-failure annotations",
+    )
+    python.add_argument(
+        "--pin-cache-path",
+        type=Path,
+        default=None,
+        help=(
+            "optional upstream dependency-closure pin cache JSON path to skip "
+            "verified unchanged test modules and record new passes"
+        ),
+    )
+    python.add_argument(
+        "--no-pin-cache",
+        action="store_true",
+        help="disable upstream dependency-closure pin cache reading and writing",
+    )
+    python.add_argument(
+        "--pin-cache-write-only",
+        action="store_true",
+        help=(
+            "execute all selected test modules fresh without skipping while "
+            "recording verified passes into --pin-cache-path"
+        ),
     )
     gates = commands.add_parser("gates", help="run checkpointed Make targets")
     gates.add_argument("--state", type=Path, required=True)
@@ -1752,6 +1886,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             exclude_prefixes=tuple(arguments.exclude_prefix),
             shard=arguments.shard,
             durations_path=arguments.durations_path,
+            pin_cache_path=arguments.pin_cache_path,
+            no_pin_cache=arguments.no_pin_cache,
+            pin_cache_write_only=arguments.pin_cache_write_only,
         )
     if not _make_will_execute(os.environ):
         print(

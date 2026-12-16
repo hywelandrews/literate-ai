@@ -50,6 +50,7 @@ jobs:
       exclude_packs: ${{ steps.select.outputs.exclude_packs }}
       wheel_smoke_profile: ${{ steps.select.outputs.wheel_smoke_profile }}
       run_installed_e2e: ${{ steps.select.outputs.run_installed_e2e }}
+      run_sample_composition: ${{ steps.select.outputs.run_sample_composition }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -370,10 +371,21 @@ jobs:
           key: mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-${{ github.sha }}
           restore-keys: |
             mermaid-v1-${{ runner.os }}-${{ hashFiles('tools/documentation/package-lock.json') }}-
+      - name: Restore upstream dependency-closure test pin cache
+        if: matrix.task == 'conformance' && github.event_name == 'pull_request' && needs.profile.outputs.full_qualification != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/test-pins/pins.json
+          key: test-pins-main-v2-${{ runner.os }}-py${{ matrix.python }}-s${{ matrix.shard || matrix.group }}-${{ github.event.pull_request.base.sha }}
+          restore-keys: |
+            test-pins-main-v2-${{ runner.os }}-py${{ matrix.python }}-s${{ matrix.shard || matrix.group }}-
       - name: Run conformance gates
         if: matrix.task == 'conformance'
         # Duration-balanced LPT shards; inactive Tier 2 ecosystem modules are
         # excluded on ordinary PRs and fully included on matching PRs, main, and Tier 3.
+        # Tier-1/2 PRs reuse verified upstream dependency-closure pins from
+        # _build/cache/test-pins/pins.json; push to main runs 100% fresh while
+        # refreshing the pin cache; Tier 3 / release runs never use the pin cache.
         timeout-minutes: 180
         env:
           # Inactive unless receipt evidence is enabled.
@@ -383,6 +395,9 @@ jobs:
           GATES: ${{ matrix.gates || 'validate' }}
           EXCLUDE_PACKS: ${{ needs.profile.outputs.exclude_packs || '' }}
           RUN_INSTALLED_E2E: ${{ needs.profile.outputs.run_installed_e2e || 'true' }}
+          FULL_QUALIFICATION: ${{ needs.profile.outputs.full_qualification || 'false' }}
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_REF: ${{ github.ref }}
           SHARD_BUDGET_MINUTES: ${{ matrix.budget_minutes || 0 }}
           MATRIX_NAME: ${{ matrix.name }}
           LITAI_DOCS_CHECK_ALL: ${{ needs.profile.outputs.full_qualification == 'true' && '1' || '0' }}
@@ -404,24 +419,35 @@ jobs:
             EXCLUDE_FILE="$PWD/_build/tier2-exclude-modules.txt"
             python scripts/select_ci_profile.py --write-exclude-modules "$EXCLUDE_FILE" --packs "$EXCLUDE_PACKS"
           fi
+          PIN_CACHE_ARGS="--no-pin-cache"
+          if [ "$FULL_QUALIFICATION" != "true" ]; then
+            if [ "$CI_EVENT_NAME" = "pull_request" ]; then
+              PIN_CACHE_ARGS="--pin-cache-path _build/cache/test-pins/pins.json"
+            elif [ "$CI_EVENT_NAME" = "push" ] && [ "$CI_REF" = "refs/heads/main" ]; then
+              PIN_CACHE_ARGS="--pin-cache-path _build/cache/test-pins/pins.json --pin-cache-write-only"
+            fi
+          fi
           DURATIONS_FILE="$PWD/.github/ci-module-durations.json"
           if [ -n "$TEST_SHARD" ]; then
             if [ "$GATES" = tests ]; then
               make python-check PYTHON=python \
                 PYTHON_TEST_SHARD="$TEST_SHARD" \
                 PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
-                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
             elif [ "$RUN_INSTALLED_E2E" = "true" ]; then
               make validate PYTHON=python RUFF=ruff \
                 PYTHON_TEST_SHARD="$TEST_SHARD" \
                 PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
-                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
             else
               make validate-preflight PYTHON=python RUFF=ruff
               make python-check PYTHON=python \
                 PYTHON_TEST_SHARD="$TEST_SHARD" \
                 PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
-                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
               make driver-review runner-review PYTHON=python
             fi
           else
@@ -429,21 +455,30 @@ jobs:
             if [ "$GATES" = tests ]; then
               make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}" \
                 PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
-                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
             else
               make validate PYTHON=python RUFF=ruff PYTHON_TEST_PATTERN="${patterns[0]}" \
                 PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
-                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE"
+                PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS"
             fi
             for index in "${!patterns[@]}"; do
               [ "$index" -eq 0 ] && continue
               make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[$index]}" \
                 PYTHON_TEST_DURATIONS_PATH="$DURATIONS_FILE" \
                 PYTHON_TEST_EXCLUDE_MODULES_FILE="$EXCLUDE_FILE" \
+                PYTHON_TEST_EXTRA_ARGS="$PIN_CACHE_ARGS" \
                 PYTHON_TEST_CHECKPOINT="$PWD/_build/python-test-checkpoint-$index.json" \
                 PYTHON_TEST_REPORT="$PWD/_build/python-test-report-$index.json"
             done
           fi
+      - name: Save fresh main-branch test pins
+        if: success() && matrix.task == 'conformance' && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.profile.outputs.full_qualification != 'true' && hashFiles('_build/cache/test-pins/pins.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/cache/test-pins/pins.json
+          key: test-pins-main-v2-${{ runner.os }}-py${{ matrix.python }}-s${{ matrix.shard || matrix.group }}-${{ github.sha }}
       - name: Upload release evidence
         if: matrix.task == 'conformance' && (always())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

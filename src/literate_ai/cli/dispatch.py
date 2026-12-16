@@ -14,6 +14,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, TextIO
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.cache import SourceCacheError
 from literate_ai.adapters.host_self_update import maybe_host_self_update
 from literate_ai.adapters.lifecycle import LocalStandardLifecycleError
@@ -85,6 +86,82 @@ class _BuildVersionAction(argparse.Action):
 
         print(f"{parser.prog} {cli_version_label()}")
         parser.exit()
+
+
+class _TestCommandParser(JsonArgumentParser):
+    """Support ``litai test [COMPONENT] ...`` and ``litai test impact|fast-check``."""
+
+    _SUBCOMMANDS = frozenset({"impact", "fast-check"})
+
+    def parse_known_args(
+        self,
+        args: Sequence[str] | None = None,
+        namespace: Namespace | None = None,
+    ) -> tuple[Namespace, list[str]]:
+        if args is None:
+            return super().parse_known_args(args, namespace)
+        tokens = list(args)
+        first_pos_index: int | None = None
+        after_double_dash = False
+        index = 0
+        while index < len(tokens):
+            token = tokens[index]
+            if after_double_dash:
+                first_pos_index = index
+                break
+            if token == "--":
+                after_double_dash = True
+                index += 1
+                continue
+            if token.startswith("-") and token != "-":
+                opt = token.split("=", 1)[0]
+                action = self._option_string_actions.get(opt)
+                if action is None and self.allow_abbrev and opt.startswith("--"):
+                    matches = [
+                        candidate
+                        for name, candidate in self._option_string_actions.items()
+                        if name.startswith(opt)
+                    ]
+                    if len(matches) == 1:
+                        action = matches[0]
+                if action is not None and "=" not in token:
+                    nargs = action.nargs
+                    if nargs is None:
+                        index += 2
+                        continue
+                    if isinstance(nargs, int):
+                        index += 1 + nargs
+                        continue
+                index += 1
+                continue
+            first_pos_index = index
+            break
+
+        if (
+            first_pos_index is not None
+            and not after_double_dash
+            and tokens[first_pos_index] in self._SUBCOMMANDS
+        ):
+            return super().parse_known_args(tokens, namespace)
+
+        if first_pos_index is None:
+            parsed, extras = super().parse_known_args(tokens, namespace)
+            if not hasattr(parsed, "component"):
+                parsed.component = None
+            return parsed, extras
+
+        component_token = tokens[first_pos_index]
+        filtered = tokens[:first_pos_index] + tokens[first_pos_index + 1 :]
+        if (
+            after_double_dash
+            and first_pos_index > 0
+            and tokens[first_pos_index - 1] == "--"
+            and first_pos_index + 1 >= len(tokens)
+        ):
+            filtered = tokens[: first_pos_index - 1]
+        parsed, extras = super().parse_known_args(filtered, namespace)
+        parsed.component = component_token
+        return parsed, extras
 
 
 _DEBUG_PATH_SUFFIXES = (".json", ".ndjson", ".log", ".txt", ".out")
@@ -225,16 +302,16 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
         return repository_lifecycle_from_args(args)
     if args.command in {"status", "doctor"}:
-        from .operator import operator_status_from_args
-
+        operator_status_from_args = load_symbol(
+            "literate_ai.cli.operator", "operator_status_from_args"
+        )
         return operator_status_from_args(args), 0
     if args.command == "onboard":
         if args.onboard_command == "orchestrate":
             from .orchestration import orchestration_from_args
 
             return orchestration_from_args(args), 0
-        from .operator import onboard_from_args
-
+        onboard_from_args = load_symbol("literate_ai.cli.operator", "onboard_from_args")
         return onboard_from_args(args), 0
     if args.command in {"clean", "really-clean"}:
         from literate_ai.cache_directories import (
@@ -392,6 +469,16 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
         return build_from_args(args), 0
     if args.command == "test":
+        if getattr(args, "test_command", None) == "impact":
+            test_impact_from_args = load_symbol(
+                "literate_ai.cli.test_impact", "test_impact_from_args"
+            )
+            return test_impact_from_args(args)
+        if getattr(args, "test_command", None) == "fast-check":
+            test_fast_check_from_args = load_symbol(
+                "literate_ai.cli.test_impact", "test_fast_check_from_args"
+            )
+            return test_fast_check_from_args(args)
         from .build_run import test_from_args
 
         return test_from_args(args), 0
@@ -490,8 +577,9 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             return parent_checkout_from_args(args), 0
         if args.project_command == "convert-stage":
             _resolve_project_path_option(args)
-            from .operator import conversion_authority_from_args
-
+            conversion_authority_from_args = load_symbol(
+                "literate_ai.cli.operator", "conversion_authority_from_args"
+            )
             return conversion_authority_from_args(args), 0
         if args.project_command == "adopt-original":
             _resolve_project_path_option(args)
@@ -500,26 +588,31 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             return original_adoption_from_args(args), 0
         if args.project_command == "retained-scope":
             _resolve_project_path_option(args)
-            from .operator import retained_scope_from_args
-
+            retained_scope_from_args = load_symbol(
+                "literate_ai.cli.operator", "retained_scope_from_args"
+            )
             return retained_scope_from_args(args), 0
         if args.project_command == "identity":
             _resolve_project_path_option(args)
-            from .operator import project_identity_from_args
-
+            project_identity_from_args = load_symbol(
+                "literate_ai.cli.operator", "project_identity_from_args"
+            )
             return project_identity_from_args(args), 0
         if args.project_command == "retained-harness":
             _resolve_project_path_option(args)
-            from .operator import retained_harness_from_args
-
+            retained_harness_from_args = load_symbol(
+                "literate_ai.cli.operator", "retained_harness_from_args"
+            )
             return retained_harness_from_args(args), 0
         if args.project_command == "relocate-implementation":
-            from .operator import relocate_implementation_from_args
-
+            relocate_implementation_from_args = load_symbol(
+                "literate_ai.cli.operator", "relocate_implementation_from_args"
+            )
             return relocate_implementation_from_args(args), 0
         if args.project_command == "retained-cargo":
-            from .retained_cargo import retained_cargo_from_args
-
+            retained_cargo_from_args = load_symbol(
+                "literate_ai.cli.retained_cargo", "retained_cargo_from_args"
+            )
             return retained_cargo_from_args(args), 0
         if args.project_command == "retained-python":
             from .retained_python import retained_python_from_args
@@ -1980,10 +2073,12 @@ def _parser() -> JsonArgumentParser:
         "test",
         help=(
             "build a Component from current specifications and require its current "
-            "tests and acceptance gates to pass, including selected retained projects"
+            "tests and acceptance gates to pass, including selected retained projects, "
+            "or run dependency-closure impact/fast-check analysis"
         ),
     )
-    test_command.add_argument("component", nargs="?", default=None)
+    test_command.__class__ = _TestCommandParser
+    test_command.set_defaults(component=None, test_command=None)
     test_command.add_argument("--project", default=".")
     test_command.add_argument("--flavor", action="append", default=[])
     test_command.add_argument(
@@ -2025,6 +2120,96 @@ def _parser() -> JsonArgumentParser:
         ),
     )
     _add_retained_project_arguments(test_command, execution_options=True)
+    test_subcommands = test_command.add_subparsers(
+        dest="test_command", required=False, parser_class=JsonArgumentParser
+    )
+    test_impact_cmd = test_subcommands.add_parser(
+        "impact",
+        help=(
+            "compute upstream dependency-closure test impact and pin-cache reuse "
+            "for changed repository paths"
+        ),
+    )
+    test_impact_cmd.add_argument(
+        "--repository", default=".", help="repository root to inspect (default: .)"
+    )
+    test_impact_cmd.add_argument(
+        "--base-ref",
+        default="origin/main",
+        help="Git base ref for branch diff discovery when --paths is omitted",
+    )
+    test_impact_cmd.add_argument(
+        "--paths",
+        nargs="*",
+        default=None,
+        help="explicit repository-relative POSIX paths to evaluate instead of git diff",
+    )
+    test_impact_cmd.add_argument(
+        "--pin-cache-path",
+        default=None,
+        help="optional pin cache JSON path (default: _build/cache/test-pins.json)",
+    )
+    test_impact_cmd.add_argument(
+        "--no-pin-cache",
+        action="store_true",
+        help="disable pin cache lookup and report all selected modules to run",
+    )
+    test_impact_cmd.add_argument(
+        "--max-impact-ratio",
+        type=float,
+        default=0.45,
+        help="fail-closed escalation ratio above which the full suite is selected",
+    )
+    test_impact_cmd.add_argument(
+        "--include-pins",
+        action="store_true",
+        help="include per-module upstream dependency-closure pin digests in output",
+    )
+    test_fast_check_cmd = test_subcommands.add_parser(
+        "fast-check",
+        help=(
+            "run the fast local pre-push gate (syntax, ruff, static policy, and "
+            "pin-cached parallel impact tests)"
+        ),
+    )
+    test_fast_check_cmd.add_argument(
+        "--repository", default=".", help="repository root to check (default: .)"
+    )
+    test_fast_check_cmd.add_argument(
+        "--ruff", default=None, help="explicit ruff executable path"
+    )
+    test_fast_check_cmd.add_argument(
+        "--base-ref",
+        default="origin/main",
+        help="Git base ref for branch diff discovery when --paths is omitted",
+    )
+    test_fast_check_cmd.add_argument(
+        "--paths",
+        nargs="*",
+        default=None,
+        help="explicit repository-relative POSIX paths to check instead of git diff",
+    )
+    test_fast_check_cmd.add_argument(
+        "--max-impact-tests",
+        type=int,
+        default=None,
+        help="optional cap on non-escalated impact test modules executed",
+    )
+    test_fast_check_cmd.add_argument(
+        "--pin-cache-path",
+        default=None,
+        help="optional pin cache JSON path (default: _build/cache/test-pins.json)",
+    )
+    test_fast_check_cmd.add_argument(
+        "--no-pin-cache",
+        action="store_true",
+        help="disable reading and writing the upstream dependency-closure pin cache",
+    )
+    test_fast_check_cmd.add_argument(
+        "--workers",
+        default="auto",
+        help="parallel unittest worker count or 'auto'",
+    )
     run_command = commands.add_parser(
         "run",
         help="run a Component built by `litai build`, passing through any arguments",
@@ -3893,8 +4078,9 @@ def _human_run_text(result: dict[str, Any]) -> str:
 
 
 def _human_operator_status_text(result: dict[str, Any]) -> str:
-    from .operator import human_operator_status_text
-
+    human_operator_status_text = load_symbol(
+        "literate_ai.cli.operator", "human_operator_status_text"
+    )
     return human_operator_status_text(result)
 
 
@@ -3912,14 +4098,14 @@ def _human_onboard_text(result: dict[str, Any]) -> str:
         from .orchestration import human_orchestration_text
 
         return human_orchestration_text(result)
-    from .operator import human_onboard_text
-
+    human_onboard_text = load_symbol("literate_ai.cli.operator", "human_onboard_text")
     return human_onboard_text(result)
 
 
 def _human_conversion_authority_text(result: dict[str, Any]) -> str:
-    from .operator import human_conversion_authority_text
-
+    human_conversion_authority_text = load_symbol(
+        "literate_ai.cli.operator", "human_conversion_authority_text"
+    )
     return human_conversion_authority_text(result)
 
 
@@ -3942,8 +4128,28 @@ def _human_test_text(result: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _human_test_impact_text(result: dict[str, Any]) -> str:
+    human_test_impact_text = load_symbol(
+        "literate_ai.cli.test_impact", "human_test_impact_text"
+    )
+    return human_test_impact_text(result)
+
+
+def _human_test_fast_check_text(result: dict[str, Any]) -> str:
+    human_test_fast_check_text = load_symbol(
+        "literate_ai.cli.test_impact", "human_test_fast_check_text"
+    )
+    return human_test_fast_check_text(result)
+
+
 def _command_name(arguments: Sequence[str]) -> str:
     positional = tuple(item for item in arguments if not _is_global_token(item))
+    if (
+        len(positional) >= 2
+        and positional[0] == "test"
+        and positional[1] in {"impact", "fast-check"}
+    ):
+        return f"test.{positional[1]}"
     if len(positional) >= 2 and positional[0] in {
         "perf",
         "project",
@@ -4062,6 +4268,8 @@ _HUMAN_RENDERERS = {
     "verify": _human_verify_text,
     "build": _human_build_text,
     "test": _human_test_text,
+    "test.impact": _human_test_impact_text,
+    "test.fast-check": _human_test_fast_check_text,
     "run": _human_run_text,
 }
 
@@ -4183,6 +4391,7 @@ def main(
     scoped_native_ci = command == "project.ci"
     scoped_tree_render = command == "render.tree"
     scoped_task = command == "task" or command.startswith("task.")
+    scoped_test_impact = command in {"test.impact", "test.fast-check"}
     scoped_orchestration = (
         scoped_orchestration
         or scoped_worker_health
@@ -4192,6 +4401,7 @@ def main(
         or scoped_native_ci
         or scoped_tree_render
         or scoped_task
+        or scoped_test_impact
         or scoped_retained_promotion
     )
     scoped_evidence = (

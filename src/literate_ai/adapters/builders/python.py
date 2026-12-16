@@ -22,6 +22,8 @@ from literate_ai.security import (
     SecurityProfile,
 )
 
+from ._errors import BuildError
+
 UNSANDBOXED_HOST_BUILD_PROFILE = "explicit-unsandboxed-host-build@1"
 UNSANDBOXED_HOST_BUILD_PRIVILEGES = (
     "compiler",
@@ -60,12 +62,6 @@ _PYTHON_COMPILE_SCRIPT = (
 )
 _PYTHON_COMPILE_BATCH_FILES = 64
 _PYTHON_COMPILE_BATCH_BYTES = 64 * 1024
-
-
-class BuildError(RuntimeError):
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
 
 
 def _require_digest(value: str, label: str) -> None:

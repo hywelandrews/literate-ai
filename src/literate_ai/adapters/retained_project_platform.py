@@ -3,6 +3,7 @@
 import os
 from dataclasses import dataclass, replace
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.worker_capabilities import (
     WorkerCapabilityProbeError,
     observe_receiver_host,
@@ -128,8 +129,8 @@ class _RetainedReceiverReplanner:
         raise TypeError("retained.receiver.replanner-cannot-be-transported")
 
     def __call__(self):
-        from literate_ai.cli.retained_unit_execution import (
-            _CanonicalRetainedAuthorityPlan,
+        _CanonicalRetainedAuthorityPlan = load_symbol(
+            "literate_ai.cli.retained_unit_execution", "_CanonicalRetainedAuthorityPlan"
         )
 
         observed = self.context.require_plan(self.plan)

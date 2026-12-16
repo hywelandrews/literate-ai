@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Never, Protocol, runtime_checkable
 
-from literate_ai.application import (
+from literate_ai.application.artifact_graph import (
     ArtifactAssemblyError,
     realize_manifest,
     validate_composite_build_request,

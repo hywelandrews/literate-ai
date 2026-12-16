@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, NoReturn
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.component_markdown import (
     ComponentMarkdownError,
     parse_component_markdown,
@@ -985,8 +986,10 @@ class FilesystemProjectValidationAdapter:
         )
         if monorepo_installation.exists() or monorepo_installation.is_symlink():
             from literate_ai.adapters.monorepo_adoption import MonorepoAdoptionError
-            from literate_ai.adapters.monorepo_components import (
-                check_installed_monorepo_components,
+
+            check_installed_monorepo_components = load_symbol(
+                "literate_ai.adapters.monorepo_components",
+                "check_installed_monorepo_components",
             )
 
             try:

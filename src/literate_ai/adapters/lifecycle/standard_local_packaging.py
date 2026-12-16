@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.lifecycle.standard_python import (
     StandardPythonDependencyObserver,
 )
@@ -216,7 +217,9 @@ class _StandardLocalPackagingMixin:
         # kind="persistent-service" so independent acceptance routes to its
         # service oracle rather than the exempt/portable-CLI path.
         exports_by_id = {item.export_id: item for item in closure}
-        from literate_ai.adapters.native_sdk_package import NativeSdkPackageResources
+        NativeSdkPackageResources = load_symbol(
+            "literate_ai.adapters.native_sdk_package", "NativeSdkPackageResources"
+        )
 
         sdk_resources = (
             None

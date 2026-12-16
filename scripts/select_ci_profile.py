@@ -340,6 +340,48 @@ _INSTALLER_PREFIXES = (
     "tests/support/installed_",
 )
 
+_SAMPLE_COMPOSITION_FILES = frozenset(
+    {
+        "Makefile",
+        "MANIFEST.in",
+        "pyproject.toml",
+        "setup.cfg",
+        "scripts/install_litai.py",
+        "scripts/run_samples.py",
+        "scripts/uninstall_litai.py",
+        "src/literate_ai/adapters/_flavor_registry.py",
+        "src/literate_ai/adapters/javascript_syntax_driver.py",
+        "tests/conformance/test_sample_ladder.py",
+        "tests/critical/test_cpp_guarded_builder.py",
+        "tests/critical/test_guarded_builder.py",
+        "tests/e2e/test_rebuild_source_cache_protocol.py",
+    }
+)
+_SAMPLE_COMPOSITION_PREFIXES = (
+    "bootstrap/",
+    "flavors/",
+    "model-selections/",
+    "routing/",
+    "samples/",
+    "skills/specification-to-source/",
+    "src/literate_ai/adapters/builders/",
+    "src/literate_ai/adapters/cache/",
+    "src/literate_ai/adapters/generation_",
+    "src/literate_ai/adapters/lifecycle/",
+    "src/literate_ai/adapters/models/",
+    "src/literate_ai/adapters/source_generation",
+    "src/literate_ai/adapters/standard_project.py",
+    "src/literate_ai/adapters/standard_rebuild.py",
+    "src/literate_ai/application/component_generation_",
+    "src/literate_ai/application/generation_",
+    "src/literate_ai/application/orchestrator.py",
+    "src/literate_ai/application/source_generation_",
+    "src/literate_ai/application/standard_project_lifecycle.py",
+    "src/literate_ai/bootstrap/",
+    "src/literate_ai/source_to_specification/",
+    "workflows/",
+)
+
 _CORE_FILES = frozenset(
     {
         ".gitattributes",
@@ -598,6 +640,15 @@ def _touches_installer_paths(paths: Sequence[str]) -> bool:
     )
 
 
+def _touches_sample_composition_paths(paths: Sequence[str]) -> bool:
+    """Return True if any path touches codegen-kernel, flavors, samples, or build."""
+    return any(
+        path in _SAMPLE_COMPOSITION_FILES
+        or path.startswith(_SAMPLE_COMPOSITION_PREFIXES)
+        for path in paths
+    )
+
+
 def _is_release_ref(base_ref: str) -> bool:
     return (
         base_ref.startswith("release/")
@@ -667,6 +718,7 @@ def classify_profile(
             "wheel_smoke": True,
             "wheel_smoke_profile": "full" if full_qual else "pr-core",
             "run_installed_e2e": full_qual,
+            "run_sample_composition": True,
             "full_qualification": full_qual,
             "freebsd_acl": freebsd_acl,
             "fixture_changed": False,
@@ -684,6 +736,7 @@ def classify_profile(
             "wheel_smoke": True,
             "wheel_smoke_profile": "full",
             "run_installed_e2e": True,
+            "run_sample_composition": True,
             "full_qualification": True,
             "freebsd_acl": True,
             "fixture_changed": False,
@@ -706,6 +759,7 @@ def classify_profile(
                 "wheel_smoke": True,
                 "wheel_smoke_profile": "full",
                 "run_installed_e2e": True,
+                "run_sample_composition": True,
                 "full_qualification": True,
                 "freebsd_acl": True,
                 "fixture_changed": False,
@@ -721,6 +775,7 @@ def classify_profile(
             "wheel_smoke": True,
             "wheel_smoke_profile": "pr-core",
             "run_installed_e2e": True,
+            "run_sample_composition": True,
             "full_qualification": False,
             "freebsd_acl": True,
             "fixture_changed": False,
@@ -741,6 +796,7 @@ def classify_profile(
             "wheel_smoke": not _is_docs_or_tests_only_without_wheel_harness(paths),
             "wheel_smoke_profile": "pr-core",
             "run_installed_e2e": False,
+            "run_sample_composition": False,
             "full_qualification": False,
             "freebsd_acl": any(_freebsd_acl_relevant(path) for path in paths),
             "fixture_changed": fixture_changed,
@@ -760,6 +816,7 @@ def classify_profile(
             "wheel_smoke": True,
             "wheel_smoke_profile": "full" if event == "push" else "pr-core",
             "run_installed_e2e": True,
+            "run_sample_composition": True,
             "full_qualification": False,
             "freebsd_acl": True,
             "fixture_changed": fixture_changed,
@@ -783,10 +840,12 @@ def classify_profile(
     tier = "tier-2" if ecosystem_packs else "tier-1"
     is_push = event == "push"
     # On ``push`` to ``main``, 100% of tests MUST run (zero excluded packs),
-    # full wheel smoke runs, and installed-e2e runs. On ordinary PRs, inactive
-    # Tier 2 ecosystem packs are excluded from Tier 1 conformance, pr-core
-    # wheel smoke runs in parallel (skipped only on docs/tests-only PRs), and
-    # installed-e2e runs only when installer/packaging paths change.
+    # full wheel smoke runs, sample-composition runs, and installed-e2e runs.
+    # On ordinary PRs, inactive Tier 2 ecosystem packs are excluded from Tier 1
+    # conformance, pr-core wheel smoke runs in parallel (skipped only on
+    # docs/tests-only PRs), sample-composition is plane-gated to codegen-kernel
+    # / flavors / samples / bootstrap / build config changes, and installed-e2e
+    # runs only when installer/packaging paths change.
     exclude_packs = (
         frozenset()
         if is_push
@@ -796,6 +855,9 @@ def classify_profile(
         True if is_push else not _is_docs_or_tests_only_without_wheel_harness(paths)
     )
     run_installed_e2e = True if is_push else _touches_installer_paths(paths)
+    run_sample_composition = (
+        True if is_push else _touches_sample_composition_paths(paths)
+    )
     return {
         "tier": tier,
         "scoped_only": False,
@@ -806,6 +868,7 @@ def classify_profile(
         "wheel_smoke": wheel_smoke,
         "wheel_smoke_profile": "full" if is_push else "pr-core",
         "run_installed_e2e": run_installed_e2e,
+        "run_sample_composition": run_sample_composition,
         "full_qualification": False,
         "freebsd_acl": freebsd_acl,
         "fixture_changed": fixture_changed,
@@ -875,6 +938,7 @@ def select_matrix(
         and scopes <= _SCOPED_ONLY_SCOPES
         else frozenset()
     )
+    include_sample_composition: bool = bool(profile.get("run_sample_composition", True))
     return {
         "include": [
             row
@@ -882,6 +946,10 @@ def select_matrix(
             if (
                 row.get("tier") == 1
                 and (include_wheel_smoke or row.get("task") != "wheel-smoke")
+                and (
+                    include_sample_composition
+                    or row.get("task") != "sample-composition"
+                )
             )
             or (row.get("tier") == 2 and row.get("pack") in matrix_packs)
             or (fixture_changed and row.get("scoped") == "qualification-fixtures")
@@ -1034,6 +1102,10 @@ def _main(argv: Sequence[str] | None = None) -> int:
     print("exclude_packs=" + ",".join(sorted(exclude_packs)))
     print("wheel_smoke_profile=" + str(profile["wheel_smoke_profile"]))
     print("run_installed_e2e=" + str(bool(profile["run_installed_e2e"])).lower())
+    print(
+        "run_sample_composition="
+        + str(bool(profile["run_sample_composition"])).lower()
+    )
     return 0
 
 

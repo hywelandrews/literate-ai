@@ -30,7 +30,11 @@ from literate_ai.security import (
     FailClosedBuildAuthorizationVerifier,
 )
 
-from ._javascript_syntax import JavaScriptSyntaxAdmission, javascript_grammar
+from ._javascript_syntax import (
+    JAVASCRIPT_SOURCE_SUFFIXES,
+    JavaScriptSyntaxAdmission,
+    javascript_grammar,
+)
 from ._process import run_bounded_process as _run_bounded_process
 from .python import (
     BuildError,
@@ -45,7 +49,6 @@ DEFAULT_JAVASCRIPT_BUILD_TIMEOUT_SECONDS = 60.0
 DEFAULT_NODE_STDOUT_LIMIT_BYTES = 1024 * 1024
 DEFAULT_NODE_STDERR_LIMIT_BYTES = 1024 * 1024
 DEFAULT_NODE_MINIMUM_VERSION = (20, 0, 0)
-JAVASCRIPT_SOURCE_SUFFIXES = frozenset({".cjs", ".js", ".mjs"})
 _NODE_PROBE_PREFIX = "literate-ai-node-toolchain-v1:"
 _NODE_PROBE_SCRIPT = (
     "const record={exec_path:process.execPath,"

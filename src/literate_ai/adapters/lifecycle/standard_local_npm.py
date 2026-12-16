@@ -13,8 +13,10 @@ import time
 from pathlib import Path, PurePosixPath
 
 from literate_ai._filesystem import name_or_magic_is_native_or_wasm
-from literate_ai.adapters.builders import JAVASCRIPT_SOURCE_SUFFIXES, BuildError
+from literate_ai._lazy import load_symbol
+from literate_ai.adapters.builders._errors import BuildError
 from literate_ai.adapters.builders._javascript_syntax import (
+    JAVASCRIPT_SOURCE_SUFFIXES,
     JavaScriptSyntaxAdmission,
     javascript_grammar,
 )
@@ -912,8 +914,9 @@ class _StandardLocalNpmMixin:
             prepare_javascript_library_imports,
             require_javascript_library_source_bom,
         )
-        from literate_ai.adapters.standard_project import (
-            _STANDARD_JAVASCRIPT_BUILD_DRIVER,
+
+        _STANDARD_JAVASCRIPT_BUILD_DRIVER = load_symbol(
+            "literate_ai.adapters.standard_project", "_STANDARD_JAVASCRIPT_BUILD_DRIVER"
         )
 
         command = contract.command(ComponentCommandPhase.BUILD).argv

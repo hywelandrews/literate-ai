@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from literate_ai._filesystem import require_safe_directory
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.builders._process import run_bounded_process
 from literate_ai.adapters.builders.python import (
     UNSANDBOXED_HOST_BUILD_PRIVILEGES,
@@ -280,8 +281,9 @@ class NativeSdkRepositoryBuilder:
                 stderr_limit_bytes=1024 * 1024,
                 error_prefix="builder.native_sdk",
             )
-            from literate_ai.adapters.retained_project_sdk_runtime import (
-                invalidate_retained_sdk_observations,
+            invalidate_retained_sdk_observations = load_symbol(
+                "literate_ai.adapters.retained_project_sdk_runtime",
+                "invalidate_retained_sdk_observations",
             )
 
             invalidate_retained_sdk_observations()

@@ -12,6 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from literate_ai._lazy import load_symbol, load_symbols
 from literate_ai.adapters.compiler_cache import compiler_cache_session
 from literate_ai.adapters.lifecycle.standard_npm import (
     StandardNpmLifecycleError,
@@ -132,8 +133,8 @@ class _StandardLocalBuildMixin:
                             "sealed Python library imports failed verification"
                         ) from exc
             try:
-                from literate_ai.adapters.standard_project import (
-                    native_cpp_cache_contract,
+                native_cpp_cache_contract = load_symbol(
+                    "literate_ai.adapters.standard_project", "native_cpp_cache_contract"
                 )
 
                 if (
@@ -266,9 +267,10 @@ class _StandardLocalBuildMixin:
         providers: tuple[ArtifactExport, ...],
         entrypoint_contract: ComponentEntrypointCommandContract | None,
     ) -> subprocess.CompletedProcess[str]:
-        from literate_ai.adapters.native_sdk_execution import (
-            isolated_sdk_environment,
-            prepare_native_sdk_execution,
+        isolated_sdk_environment, prepare_native_sdk_execution = load_symbols(
+            "literate_ai.adapters.native_sdk_execution",
+            "isolated_sdk_environment",
+            "prepare_native_sdk_execution",
         )
 
         command = (
@@ -319,9 +321,10 @@ class _StandardLocalBuildMixin:
                 "SDK command requires live admitted inputs"
             )
         if owner is not None:
-            from literate_ai.adapters.native_sdk_linked_runtime import (
-                LinkedNativeSdkExecutionInputs,
-                native_sdk_runtime_revisions,
+            LinkedNativeSdkExecutionInputs, native_sdk_runtime_revisions = load_symbols(
+                "literate_ai.adapters.native_sdk_linked_runtime",
+                "LinkedNativeSdkExecutionInputs",
+                "native_sdk_runtime_revisions",
             )
             from literate_ai.adapters.native_sdk_package_scope import (
                 NativeSdkPackageExecutionScope,
@@ -506,8 +509,8 @@ class _StandardLocalBuildMixin:
         self, plan: StandardComponentBuildPlan, contract: ComponentCommandContract
     ):
         """Retain data custody and build grants without exposing native imports."""
-        from literate_ai.adapters.native_sdk_execution import (
-            prepare_native_sdk_execution,
+        prepare_native_sdk_execution = load_symbol(
+            "literate_ai.adapters.native_sdk_execution", "prepare_native_sdk_execution"
         )
 
         self._require_sdk_build_plan(plan, contract)

@@ -15,6 +15,8 @@ from literate_ai._cache_lock import (
     exclusive_cache_lock,
 )
 from literate_ai._filesystem import stat_is_link_or_reparse
+from literate_ai._retained_coordinates import CONVERSION_AUTHORITY_FILE
+from literate_ai.adapters._flavor_registry import load_module_symbol
 from literate_ai.adapters.authority import (
     AuthorityProjectionStoreError,
     FileAuthorityProjectionStore,
@@ -53,7 +55,6 @@ from literate_ai.test_receipts import (
     require_current_project_test_receipt,
 )
 
-CONVERSION_AUTHORITY_FILE = ".literate/conversion-authority.json"
 NATIVE_PROJECTS_FILE = ".literate/native-projects.json"
 NATIVE_PROJECTS_SCHEMA = "literate-ai/adopted-native-projects@1"
 _CONVERSION_AUTHORITY_LOCK = ".literate/conversion-authority.lock"
@@ -375,8 +376,10 @@ class FilesystemConversionAuthorityStore:
             if content != canonical_json_bytes(state.to_dict()) + b"\n":
                 raise ValueError("conversion authority is not canonical JSON")
             if state.identity_migration_identity is not None:
-                from .project_identity_migration import validate_identity_migrations
-
+                validate_identity_migrations = load_module_symbol(
+                    "literate_ai.adapters.project_identity_migration",
+                    "validate_identity_migrations",
+                )
                 validate_identity_migrations(self.root, state)
             return state
         except ConversionAuthorityError:

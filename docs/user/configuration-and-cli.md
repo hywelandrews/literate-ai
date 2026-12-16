@@ -45,6 +45,8 @@ litai generate
 litai rebuild
 litai build
 litai test
+litai test impact
+litai test fast-check
 litai run
 litai package plan
 litai package build
@@ -693,6 +695,8 @@ root-integration acceptance still remain.
 | `generate COMPONENT --output DIR [--target NAME] [--flavor=+NAME ...] [--model MODEL]` | Generate a complete source tree from the current Component lock and asserted Flavor/model selection. |
 | `build [COMPONENT] [--target NAME] [--model MODEL] [--worker ID] [--worker-param NAME=VALUE ...] [--worker-timeout-seconds N] [--worker-health-config PATH]` | Run the current specification-led lifecycle and retain a runnable artifact bound to the exact generation target, model-scope set, and execution worker. An explicit health policy performs bounded admission before substantial work and rechecks failures. |
 | `test [COMPONENT] [--target NAME] [--model MODEL] [--worker ID] [--worker-param NAME=VALUE ...] [--worker-timeout-seconds N] [--worker-health-config PATH]` | Require the current generated tests and independent acceptance gates through the same build lifecycle and model-scope set, including optional bounded worker-health admission. |
+| `test impact [--repository PATH] [--base-ref REF] [--paths PATH ...]` | Plan source-based unittest selection and optional pin reuse. A broad or invalid input escalates to a fresh full run. |
+| `test fast-check [--repository PATH] [--base-ref REF] [--paths PATH ...] [--no-pin-cache]` | Run the local feedback gate: lint, contract, and impact-selected tests, with optional reuse of freshly passed modules. Use `test -- impact` or `test -- fast-check` if a legacy Component has one of those names. |
 | `build`, `test` or `rebuild --project PATH --retained-project MANIFEST --retained-project-profile PROFILE [--retained-project-plan] [--authorize-retained-project SHA256 --allow-host-execution] [--retain-promotion-evidence] [--build-dir DIR] [--obj-dir DIR]` | Use the existing complete original-source retained lifecycle. Planning is read-only; execution preserves retained receipt/custody and does not create a generated runnable export. With `--retain-promotion-evidence`, an actual authorized run also returns the `promotion_evidence` BlobRef. Pass its digest as `sha256:DIGEST` to `promote-retained --promotion-evidence`, together with that run's `custody_root` and `retained_receipt_identity`; the evidence flag does not authorize execution. Profile overrides and partial Component scope refuse. |
 | `run [COMPONENT] [--entrypoint NAME] [--target NAME] [--worker ID] [--flavor SELECTOR ...] [ARGUMENT ...]` | Execute the selected retained entrypoint only when its target profile, worker, and immutable generation authority match the request; omission selects the first declared entrypoint. |
 | `worker health --worker-id ID --health-config PATH [--worker-config PATH] [--job-identity SHA256] [--alert-state PATH]` | Bounded storage and optional sustained CPU/memory/paging/GPU inspection with explicit unknowns, deficit alerts and proceed/hold/recheck decisions. Disk incidents automatically run the configured read-only cleanup investigation. An alert-state file only deduplicates reporting; it authorizes neither dispatch nor cleanup. |

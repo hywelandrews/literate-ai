@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from literate_ai._lazy import load_symbol
 from literate_ai.adapters.conversion_authority import (
     ConversionAuthorityError,
     FilesystemConversionAuthorityStore,
@@ -163,7 +164,9 @@ def _source_intelligence(root: Path) -> GateResult:
 
 
 def _html_observability(root: Path) -> GateResult:
-    from literate_ai.adapters.html_staleness import verify_html_artifact
+    verify_html_artifact = load_symbol(
+        "literate_ai.adapters.html_staleness", "verify_html_artifact"
+    )
 
     gate = "html-observability"
     try:
@@ -225,8 +228,13 @@ def _receipt(root: Path) -> GateResult:
 
 def _tree_html_observability(root: Path) -> GateResult:
     from literate_ai._filesystem import UnsafeFilesystemPathError
-    from literate_ai.adapters.html_tree_freshness import check_published_html_tree
-    from literate_ai.adapters.html_tree_project import observe_project_tree_views
+
+    check_published_html_tree = load_symbol(
+        "literate_ai.adapters.html_tree_freshness", "check_published_html_tree"
+    )
+    observe_project_tree_views = load_symbol(
+        "literate_ai.adapters.html_tree_project", "observe_project_tree_views"
+    )
     from literate_ai.storage import StorageError
 
     artifacts = []

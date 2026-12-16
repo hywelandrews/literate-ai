@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import PurePosixPath
 
+from literate_ai._lazy import load_symbol
 from literate_ai.contracts.identity import canonical_identity
 from literate_ai.contracts.repository_tree import RepositoryTreeCapturePolicy
 
@@ -103,7 +104,10 @@ class OwnedRefreshPublication:
         )
 
     def bind_application(self, application) -> None:
-        from .repository_refresh_application import _LiveRefreshApplication
+        _LiveRefreshApplication = load_symbol(
+            "literate_ai.adapters.repository_refresh_application",
+            "_LiveRefreshApplication",
+        )
 
         if (
             not isinstance(application, _LiveRefreshApplication)
@@ -119,7 +123,9 @@ class OwnedRefreshPublication:
         self._application = application
 
     def defer_terminal_stage(self, stage) -> None:
-        from .repository_refresh_staging import StagedRefresh
+        StagedRefresh = load_symbol(
+            "literate_ai.adapters.repository_refresh_staging", "StagedRefresh"
+        )
 
         if (
             not isinstance(stage, StagedRefresh)
@@ -142,7 +148,10 @@ class OwnedRefreshPublication:
 
     def require_application_inputs(self, application) -> None:
         """Guard unchanged root binding and exact-head children during application."""
-        from .repository_refresh_application import _LiveRefreshApplication
+        _LiveRefreshApplication = load_symbol(
+            "literate_ai.adapters.repository_refresh_application",
+            "_LiveRefreshApplication",
+        )
 
         if (
             not isinstance(application, _LiveRefreshApplication)
@@ -243,7 +252,9 @@ class OwnedRefreshPublication:
         self, *, tree_policy: RepositoryTreeCapturePolicy | None = None
     ):
         """Capture current physical bytes and preflight collisions without applying."""
-        from .repository_refresh_files import prepare_refresh_files
+        prepare_refresh_files = load_symbol(
+            "literate_ai.adapters.repository_refresh_files", "prepare_refresh_files"
+        )
 
         return prepare_refresh_files(self, policy=tree_policy)
 
