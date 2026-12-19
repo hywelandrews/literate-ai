@@ -966,6 +966,17 @@ def _parser() -> JsonArgumentParser:
     onboard_adopt.add_argument("--baseline-diagnostic-chars", type=int)
     onboard_adopt.add_argument("--harness-workspace-link", action="append", default=[])
     onboard_adopt.add_argument("--retained-build-command", default=None)
+    onboard_adopt.add_argument(
+        "--skip-green-guard",
+        action="store_true",
+        help="skip pre-adoption green-tree build, test, and product verification",
+    )
+    onboard_adopt.add_argument(
+        "--green-guard-timeout-seconds",
+        type=int,
+        default=None,
+        help="per-check timeout in seconds for the pre-adoption green-tree guard",
+    )
     add_design_parser(commands)
     add_shadow_parser(commands)
     add_release_parser(commands)
@@ -4752,22 +4763,30 @@ def main(
         code = exc.code
         message = exc.message
         message_limit = getattr(exc, "message_limit", CLI_ERROR_MESSAGE_CHARS)
+        details = getattr(exc, "details", None)
     except (KeyError, TypeError, ValueError, OSError) as exc:
         code = "cli.invalid_input"
         message = str(exc) or "invalid CLI input"
         message_limit = CLI_ERROR_MESSAGE_CHARS
+        details = None
     if "--json" not in arguments and _interactive(errors):
         errors.write(
             f"Literate AI {command} failed: {code}\n{message[:message_limit]}\n"
         )
     else:
+        error_payload: dict[str, Any] = {
+            "code": code,
+            "message": message[:message_limit],
+        }
+        if details is not None:
+            error_payload["details"] = details
         errors.write(
             _json_text(
                 {
                     "schema": CLI_ERROR_SCHEMA,
                     "ok": False,
                     "command": command,
-                    "error": {"code": code, "message": message[:message_limit]},
+                    "error": error_payload,
                 }
             )
         )

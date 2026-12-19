@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import importlib
 import json
@@ -852,53 +851,25 @@ class ProjectConfigurationStore:
     def _acquire_exclusive(descriptor: int) -> None:
         """Take an exclusive advisory lock on byte 0, blocking until acquired.
 
-        POSIX uses a single blocking ``flock(LOCK_EX)`` -- byte-for-byte the
-        original behavior. Windows has no blocking mode that raises a clean errno,
-        so we poll non-blocking ``LK_NBLCK`` on a bounded deadline: transient
-        contention (EACCES/EAGAIN/EDEADLOCK) is retried, and any other error --
-        or the deadline -- propagates as ``OSError`` for the caller to surface as
-        ``project.manifest_lock``.
+        POSIX uses ``flock(LOCK_EX)`` with automatic NFS fallback (``fcntl.lockf``
+        -> atomic ``O_CREAT | O_EXCL`` lease). Windows polls non-blocking
+        ``LK_NBLCK`` on a bounded deadline.
         """
 
-        if os.name != "nt":
-            import fcntl
+        from literate_ai._portable_lock import acquire_descriptor_lock
 
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
-            return
-        import msvcrt
-
-        contention = {
-            errno.EACCES,
-            errno.EAGAIN,
-            getattr(errno, "EDEADLOCK", errno.EDEADLK),
-        }
-        deadline = time.monotonic() + _LOCK_TIMEOUT_SECONDS
-        while True:
-            try:
-                os.lseek(descriptor, 0, os.SEEK_SET)
-                msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
-                return
-            except OSError as exc:
-                # EDEADLOCK is what ``msvcrt.locking`` reports when the byte is
-                # already locked by another holder; EACCES/EAGAIN cover the same
-                # contention on other configurations.
-                if exc.errno not in contention:
-                    raise
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(_LOCK_RETRY_SECONDS)
+        acquire_descriptor_lock(
+            descriptor,
+            timeout_seconds=_LOCK_TIMEOUT_SECONDS if os.name == "nt" else None,
+            retry_seconds=_LOCK_RETRY_SECONDS,
+        )
 
     @staticmethod
     def _release_exclusive(descriptor: int) -> None:
+        from literate_ai._portable_lock import release_descriptor_lock
+
         os.lseek(descriptor, 0, os.SEEK_SET)
-        if os.name == "nt":
-            import msvcrt
-
-            msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        release_descriptor_lock(descriptor)
 
     @contextmanager
     def _lock(
@@ -1066,7 +1037,10 @@ class ProjectConfigurationStore:
                 # cleanly. This must remain blocking (not timeout-bounded) on
                 # POSIX so the loser surfaces ``manifest_stale``, never
                 # ``manifest_lock``.
-                self._acquire_exclusive(descriptor)
+                from literate_ai._portable_lock import bind_descriptor_path
+
+                with bind_descriptor_path(descriptor, path):
+                    self._acquire_exclusive(descriptor)
                 locked = True
                 try:
                     observed = path.lstat()
@@ -1157,20 +1131,12 @@ class ProjectConfigurationStore:
             ):
                 return
             os.lseek(descriptor, 0, os.SEEK_SET)
-            if os.name == "nt":
-                import msvcrt
+            from literate_ai._portable_lock import acquire_descriptor_lock
 
-                try:
-                    msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
-                except OSError:
-                    return
-            else:
-                import fcntl
-
-                try:
-                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except OSError:
-                    return
+            try:
+                acquire_descriptor_lock(descriptor, path, nonblocking=True)
+            except OSError:
+                return
             locked = True
             observed = path.lstat()
             opened = os.fstat(descriptor)

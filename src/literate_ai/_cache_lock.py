@@ -18,6 +18,11 @@ from literate_ai._filesystem import (
     require_safe_directory,
     stat_is_link_or_reparse,
 )
+from literate_ai._portable_lock import (
+    acquire_descriptor_lock,
+    is_contention_errno,
+    release_descriptor_lock,
+)
 
 _LOCK_TIMEOUT_SECONDS = 30.0
 _LOCK_RETRY_SECONDS = 0.01
@@ -405,43 +410,23 @@ def _acquire(
 ) -> None:
     if type(offset) is not int or not 0 <= offset < 2**63:
         raise ValueError("lock byte offset must be a bounded nonnegative integer")
-    deadline = time.monotonic() + timeout_seconds
-    while True:
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                os.lseek(descriptor, offset, os.SEEK_SET)
-                msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return
-        except OSError as exc:
-            if exc.errno not in {errno.EACCES, errno.EAGAIN}:
-                raise CacheLockError(
-                    f"cache lock could not be acquired: {path}"
-                ) from exc
-            if time.monotonic() >= deadline:
-                raise CacheLockError(
-                    f"cache lock acquisition timed out: {path}"
-                ) from exc
-            time.sleep(_LOCK_RETRY_SECONDS)
+    try:
+        acquire_descriptor_lock(
+            descriptor,
+            path,
+            timeout_seconds=timeout_seconds,
+            offset=offset,
+            retry_seconds=_LOCK_RETRY_SECONDS,
+            os_module=os,
+        )
+    except OSError as exc:
+        if is_contention_errno(exc.errno):
+            raise CacheLockError(f"cache lock acquisition timed out: {path}") from exc
+        raise CacheLockError(f"cache lock could not be acquired: {path}") from exc
 
 
 def _release(descriptor: int, *, offset: int = 0) -> None:
-    if type(offset) is not int or not 0 <= offset < 2**63:
-        raise ValueError("lock byte offset must be a bounded nonnegative integer")
-    if os.name == "nt":
-        import msvcrt
-
-        os.lseek(descriptor, offset, os.SEEK_SET)
-        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-
-        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    release_descriptor_lock(descriptor, offset=offset, os_module=os)
 
 
 def _require_safe_ancestors(path: Path) -> None:

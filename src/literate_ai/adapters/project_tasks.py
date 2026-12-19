@@ -233,16 +233,35 @@ class LocalProjectTaskStore:
 
     @contextlib.contextmanager
     def exclusive_lock(self) -> Iterator[None]:
+        from literate_ai._portable_lock import (
+            acquire_descriptor_lock,
+            release_descriptor_lock,
+        )
+
         lock_file = self.lock_path
         lock_file.parent.mkdir(parents=True, exist_ok=True)
-        with lock_file.open("a+", encoding="utf-8") as handle:
-            if fcntl is not None:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                if fcntl is not None:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        flags = (
+            os.O_CREAT
+            | os.O_RDWR
+            | getattr(os, "O_BINARY", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+        )
+        descriptor = os.open(lock_file, flags, 0o600)
+        locked = False
+        try:
+            if os.fstat(descriptor).st_size == 0:
+                os.write(descriptor, b"\0")
+                os.lseek(descriptor, 0, os.SEEK_SET)
+            acquire_descriptor_lock(descriptor, lock_file)
+            locked = True
+            yield
+        finally:
+            if locked:
+                try:
+                    release_descriptor_lock(descriptor)
+                except OSError:
+                    pass
+            os.close(descriptor)
 
     def load(self) -> TaskLedger:
         path = self.ledger_path

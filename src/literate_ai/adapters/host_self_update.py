@@ -389,6 +389,8 @@ def _is_newer(candidate: str, installed: str) -> bool:
 def try_exclusive_lock(path: Path) -> int | None:
     """Return a lock fd when acquired; None when the lock is busy."""
 
+    from literate_ai._portable_lock import acquire_descriptor_lock
+
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(
         path, os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0), 0o600
@@ -397,15 +399,7 @@ def try_exclusive_lock(path: Path) -> int | None:
         os.write(descriptor, b"\0")
         os.lseek(descriptor, 0, os.SEEK_SET)
     try:
-        if os.name == "nt":
-            import msvcrt
-
-            os.lseek(descriptor, 0, os.SEEK_SET)
-            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        acquire_descriptor_lock(descriptor, path, nonblocking=True)
     except OSError:
         os.close(descriptor)
         return None
@@ -413,16 +407,10 @@ def try_exclusive_lock(path: Path) -> int | None:
 
 
 def release_exclusive_lock(descriptor: int) -> None:
+    from literate_ai._portable_lock import release_descriptor_lock
+
     try:
-        if os.name == "nt":
-            import msvcrt
-
-            os.lseek(descriptor, 0, os.SEEK_SET)
-            msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        release_descriptor_lock(descriptor)
     finally:
         os.close(descriptor)
 

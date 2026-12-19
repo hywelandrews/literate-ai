@@ -19,6 +19,7 @@ class CliFailure(ValueError):
         message: str,
         *,
         message_limit: int = CLI_ERROR_MESSAGE_CHARS,
+        details: dict[str, Any] | None = None,
     ) -> None:
         if (
             isinstance(message_limit, bool)
@@ -30,6 +31,7 @@ class CliFailure(ValueError):
         self.code = code
         self.message = message
         self.message_limit = message_limit
+        self.details = details
 
 
 class JsonArgumentParser(argparse.ArgumentParser):

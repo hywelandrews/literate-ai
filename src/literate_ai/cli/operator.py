@@ -640,19 +640,63 @@ def onboard_from_args(args: Namespace) -> dict[str, Any]:
         )
         if not args.apply:
             return service.plan(mode, builder)
+
+        green_guard_report: dict[str, Any] | None = None
+
+        def run_green_guard_if_needed() -> None:
+            nonlocal green_guard_report
+            if mode != "adopt" or bool(getattr(args, "skip_green_guard", False)):
+                return
+            # `--profile convert --run-baseline` already runs harness baseline
+            # verification with rollback evidence retention; guard native adoption
+            # and non-baseline convert upfront before any mutation.
+            if not native and bool(getattr(args, "run_baseline", False)):
+                return
+            from literate_ai.adapters.adoption_green_guard import (
+                DEFAULT_GREEN_GUARD_TIMEOUT_SECONDS,
+                AdoptionGreenGuardError,
+                enforce_adoption_green_guard,
+            )
+
+            timeout_arg = getattr(args, "green_guard_timeout_seconds", None)
+            timeout_seconds = (
+                DEFAULT_GREEN_GUARD_TIMEOUT_SECONDS
+                if timeout_arg is None
+                else timeout_arg
+            )
+            try:
+                green_guard_report = enforce_adoption_green_guard(
+                    Path(args.path).expanduser().resolve(strict=True),
+                    explicit_build_command=getattr(
+                        args, "retained_build_command", None
+                    ),
+                    timeout_seconds=timeout_seconds,
+                )
+            except AdoptionGreenGuardError as exc:
+                raise CliFailure(
+                    exc.code,
+                    exc.message,
+                    message_limit=16_384,
+                    details={"green_guard": exc.report},
+                ) from exc
+
+        def guarded_mutator() -> dict[str, Any]:
+            run_green_guard_if_needed()
+            if native:
+                return apply_native()
+            return init_project_from_args(
+                _init_namespace(args, convert=mode == "adopt")
+            )
+
         result = service.apply(
             mode,
             builder=builder,
-            mutator=apply_native
-            if native
-            else (
-                lambda: init_project_from_args(
-                    _init_namespace(args, convert=mode == "adopt")
-                )
-            ),
+            mutator=guarded_mutator,
             acknowledged=bool(args.acknowledge),
             expected_plan_identity=args.expect_plan,
         )
+        if green_guard_report is not None:
+            result["green_guard"] = green_guard_report
         try:
             result["status"] = service.status()
         except (OperatorAdoptionError, OperatorStatusError) as exc:

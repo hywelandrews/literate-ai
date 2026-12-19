@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import json
 import os
 import stat
 import tempfile
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -69,45 +67,25 @@ def _append_lock_identity_matches(
 def _acquire_exclusive(descriptor: int) -> None:
     """Take an exclusive advisory lock on byte 0, blocking until acquired.
 
-    POSIX uses a single blocking ``flock(LOCK_EX)``. Windows polls non-blocking
-    ``LK_NBLCK`` on a bounded deadline; contention (EACCES/EAGAIN/EDEADLOCK) is
-    retried, any other error or the deadline propagates as ``OSError``.
+    POSIX uses ``flock(LOCK_EX)`` with automatic NFS fallback (``fcntl.lockf``
+    -> atomic ``O_CREAT | O_EXCL`` lease). Windows polls non-blocking
+    ``LK_NBLCK`` on a bounded deadline.
     """
 
-    if os.name != "nt":
-        import fcntl
+    from literate_ai._portable_lock import acquire_descriptor_lock
 
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        return
-    import msvcrt
-
-    contention = {
-        errno.EACCES,
-        errno.EAGAIN,
-        getattr(errno, "EDEADLOCK", errno.EDEADLK),
-    }
-    deadline = time.monotonic() + _APPEND_LOCK_TIMEOUT_SECONDS
-    while True:
-        try:
-            os.lseek(descriptor, 0, os.SEEK_SET)
-            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
-            return
-        except OSError as exc:
-            if exc.errno not in contention or time.monotonic() >= deadline:
-                raise
-            time.sleep(_APPEND_LOCK_RETRY_SECONDS)
+    acquire_descriptor_lock(
+        descriptor,
+        timeout_seconds=_APPEND_LOCK_TIMEOUT_SECONDS if os.name == "nt" else None,
+        retry_seconds=_APPEND_LOCK_RETRY_SECONDS,
+    )
 
 
 def _release_exclusive(descriptor: int) -> None:
+    from literate_ai._portable_lock import release_descriptor_lock
+
     os.lseek(descriptor, 0, os.SEEK_SET)
-    if os.name == "nt":
-        import msvcrt
-
-        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-
-        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    release_descriptor_lock(descriptor)
 
 
 class FileAuthorityProjectionStore:
@@ -390,7 +368,10 @@ class FileAuthorityProjectionStore:
                 os.write(descriptor, b"\0")
                 os.fsync(descriptor)
                 os.lseek(descriptor, 0, os.SEEK_SET)
-            _acquire_exclusive(descriptor)
+            from literate_ai._portable_lock import bind_descriptor_path
+
+            with bind_descriptor_path(descriptor, path):
+                _acquire_exclusive(descriptor)
             locked = True
             yield
         except AuthorityProjectionStoreError:
