@@ -150,15 +150,21 @@ def test_skill_mixin_contracts_and_update_bases_compatibility(tmp_path: Path) ->
     # Verify UpdateBases omits "mixin" when empty and preserves it when populated.
     project = _create_canonical_project(tmp_path / "proj")
     bases = UpdateBases(project)
+    assert set(bases.scopes) == {"framework", "catalog"}
+    assert bases.identities("mixin") == {}
     empty_payload = json.loads(bases.serialized().decode("utf-8"))
     assert "mixin" not in empty_payload
 
-    bases.advance("mixin", "skills/agent/mixins/demo/foo/SKILL.md", b"hello\n")
+    mixin_path = "skills/agent/mixins/demo/foo/SKILL.md"
+    bases.advance("mixin", mixin_path, b"hello\n")
     bases.write()
     reloaded = UpdateBases(project)
-    assert "skills/agent/mixins/demo/foo/SKILL.md" in reloaded.scopes["mixin"]
+    assert mixin_path in reloaded.identities("mixin")
     populated_payload = json.loads(reloaded.serialized().decode("utf-8"))
     assert "mixin" in populated_payload
+    reloaded.advance("mixin", mixin_path, None)
+    assert set(reloaded.scopes) == {"framework", "catalog"}
+    assert "mixin" not in json.loads(reloaded.serialized())
 
 
 def test_standalone_skill_mixin_add_list_update_merge_and_remove(
@@ -511,8 +517,18 @@ def test_standalone_security_and_layer_confinement(
     (symlink_repo / "skills/evil/SKILL.md").write_text(
         _skill_md("evil", "Symlink test."), encoding="utf-8"
     )
-    os.symlink("/etc/passwd", symlink_repo / "skills/evil/leak.txt")
     _git(symlink_repo, "add", "-A")
+    # Stage a symlink directly so this test also works without symlink privileges.
+    link_path = "skills/evil/leak.txt"
+    (symlink_repo / link_path).write_bytes(b"../../outside.txt")
+    link_blob = _git(symlink_repo, "hash-object", "-w", "--", link_path)
+    _git(
+        symlink_repo,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"120000,{link_blob},{link_path}",
+    )
     _git(symlink_repo, "commit", "-m", "add symlink")
     code, sym_err = _run_cli(
         [
