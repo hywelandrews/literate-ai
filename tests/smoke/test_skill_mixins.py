@@ -42,7 +42,11 @@ def _git(repo: Path, *args: str) -> str:
         "GIT_CONFIG_NOSYSTEM": "1",
     }
     proc = subprocess.run(
-        ["git", *args],
+        [
+            "git",
+            *(("-c", "core.longpaths=true") if os.name == "nt" else ()),
+            *args,
+        ],
         cwd=repo,
         env=env,
         capture_output=True,

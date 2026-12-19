@@ -1652,6 +1652,7 @@ class GitRepositorySnapshotProvider:
                     executable,
                     "-c",
                     f"core.hooksPath={os.devnull}",
+                    *(("-c", "core.longpaths=true") if os.name == "nt" else ()),
                     *config_args,
                     *local_options,
                     "-C",

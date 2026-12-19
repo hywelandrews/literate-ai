@@ -21,11 +21,12 @@ def git(root: Path, *arguments: str) -> bytes:
             "gc.auto=0",
             "-c",
             "core.autocrlf=false",
+            *(("-c", "core.longpaths=true") if os.name == "nt" else ()),
             *arguments,
         ),
         check=True,
         capture_output=True,
-        timeout=20,
+        timeout=60 if os.name == "nt" else 20,
         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
     ).stdout
 

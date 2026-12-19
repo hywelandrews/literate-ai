@@ -679,6 +679,36 @@ class GitRepositorySnapshotProviderTests(unittest.TestCase):
                 resolved = default_repository_lineage_cache_root()
                 self.assertEqual(resolved, obj_dir / "repository-lineage")
 
+    def test_windows_git_invocations_enable_core_longpaths(self) -> None:
+        from literate_ai.adapters.builders._process import BoundedProcessResult
+
+        seen: list[tuple[str, ...]] = []
+
+        def fake_runner(command, **_kwargs):
+            seen.append(tuple(command))
+            return BoundedProcessResult(
+                returncode=0,
+                stdout=b"",
+                stderr=b"",
+                elapsed_seconds=0.0,
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory).resolve()
+            provider = GitRepositorySnapshotProvider(
+                repo / "cache", process_runner=fake_runner
+            )
+            with patch("literate_ai.adapters.repository_lineage.os.name", "nt"):
+                provider._run(repo, "fetch", "--force")
+            self.assertEqual(len(seen), 1)
+            self.assertIn("core.longpaths=true", seen[0])
+
+            seen.clear()
+            with patch("literate_ai.adapters.repository_lineage.os.name", "posix"):
+                provider._run(repo, "fetch", "--force")
+            self.assertEqual(len(seen), 1)
+            self.assertNotIn("core.longpaths=true", seen[0])
+
 
 if __name__ == "__main__":
     unittest.main()
