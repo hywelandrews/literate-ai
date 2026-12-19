@@ -54,6 +54,7 @@ from literate_ai.contracts import (
     validate_mixin_id,
 )
 from literate_ai.contracts.catalog_imports import CatalogImportsFile
+from literate_ai.contracts.paths import canonical_relative_posix_paths
 from literate_ai.contracts.yaml_subset import YamlSubsetError, load_yaml_subset
 from literate_ai.projects import (
     CATALOG_PLACEMENT_ROOTS,
@@ -311,7 +312,12 @@ def discover_standalone_skills(
             reference, subpaths=subpaths
         )
     except GitRepositoryLineageError as exc:
-        raise SkillMixinError("skill_mixin.invalid_source", exc.message) from exc
+        code = (
+            "skill_mixin.unsafe_entry"
+            if exc.code == "repository_lineage.catalog_unsafe"
+            else "skill_mixin.invalid_source"
+        )
+        raise SkillMixinError(code, exc.message) from exc
 
     if normalized_source is None:
         has_skills_dir = any(
@@ -332,6 +338,12 @@ def discover_standalone_skills(
             "skill_mixin.no_skills_found",
             f"no files found under source path {effective_source!r} at {commit[:12]}",
         )
+    try:
+        canonical_relative_posix_paths(
+            (path for path, _, _ in scoped_entries), label="standalone skill tree path"
+        )
+    except ValueError as exc:
+        raise SkillMixinError("skill_mixin.unsafe_entry", str(exc)) from exc
 
     for path, mode, oid in scoped_entries:
         if mode not in _ALLOWED_GIT_MODES or not oid:
@@ -340,7 +352,7 @@ def discover_standalone_skills(
                 f"standalone skill tree contains a symlink, submodule, or "
                 f"non-regular entry: {path}",
             )
-        if PurePosixPath(path).name == "skill.json":
+        if PurePosixPath(path).name.casefold() == "skill.json":
             raise SkillMixinError(
                 "skill_mixin.spec_to_source_rejected",
                 f"standalone skill mixins contribute agent skills only and cannot "

@@ -11,6 +11,11 @@ import pytest
 
 from literate_ai.adapters.project_initialization import initialize_project
 from literate_ai.adapters.project_validation import FilesystemProjectValidationAdapter
+from literate_ai.adapters.repository_lineage import GitRepositorySnapshotProvider
+from literate_ai.adapters.skill_mixins import (
+    SkillMixinError,
+    discover_standalone_skills,
+)
 from literate_ai.adapters.update_merge import UpdateBases
 from literate_ai.cli.dispatch import main as cli_main
 from literate_ai.contracts import (
@@ -105,7 +110,12 @@ def _skill_md(name: str, description: str, body: str = "Initial guidance.\n") ->
 
 
 def _create_canonical_project(root: Path, project_id: str = "demo-app") -> Path:
-    initialize_project(root, project_id=project_id, bootstrap_tools=False)
+    initialize_project(
+        root,
+        project_id=project_id,
+        parent_selection=RepositoryParentSelection.root(),
+        bootstrap_tools=False,
+    )
     return root
 
 
@@ -544,6 +554,25 @@ def test_standalone_security_and_layer_confinement(
     )
     assert code != 0
     assert sym_err["error"]["code"] == "skill_mixin.unsafe_entry"
+
+
+@pytest.mark.parametrize("unsafe_name", ["NUL.txt", "skill.md"])
+def test_standalone_rejects_nonportable_tree_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe_name: str
+) -> None:
+    provider = GitRepositorySnapshotProvider(tmp_path)
+    entries = (
+        ("skills/example/SKILL.md", b"100644", "a" * 40),
+        (f"skills/example/{unsafe_name}", b"100644", "b" * 40),
+    )
+    monkeypatch.setattr(
+        provider, "list_raw_tree", lambda *args, **kwargs: ("c" * 40, entries)
+    )
+    with pytest.raises(SkillMixinError) as error:
+        discover_standalone_skills(
+            RepositoryParentReference(tmp_path.as_uri(), "main"), provider=provider
+        )
+    assert error.value.code == "skill_mixin.unsafe_entry"
 
 
 def test_catalog_copy_track_updates_on_litai_update(
