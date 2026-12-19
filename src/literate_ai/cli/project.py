@@ -1219,7 +1219,8 @@ def update_project_from_args(args) -> dict[str, Any]:
 
         try:
             mixin_plan = plan_skill_mixins_update(
-                project.root, deadline_policy=provider.deadline_policy
+                project.root,
+                deadline_policy=repository_fetch_deadlines_from_args(args).policy,
             )
         except SkillMixinError as exc:
             raise CliFailure(exc.code, exc.message) from exc
@@ -1392,7 +1393,8 @@ def update_project_from_args(args) -> dict[str, Any]:
 
         mixin_owned = mixin_protected_paths(project.root)
         mixin_plan = plan_skill_mixins_update(
-            project.root, deadline_policy=provider.deadline_policy
+            project.root,
+            deadline_policy=repository_fetch_deadlines_from_args(args).policy,
         )
         mixin_file_paths = (
             frozenset(item.path for item in mixin_plan.files)

@@ -5783,3 +5783,4 @@ observation period. Separately authorized dynamic observation has concrete fail-
 but is not a universally hardened operating-system sandbox.
 
 - [2026-12-19T04:34:23Z] Preserve layout migration compatibility with tracked skill mixins and verify symlink rejection on Windows. (task:01a28c8a, by:Software Engineer/software_engineer)
+- [2026-12-19T05:00:38Z] Preserve inherited-project update compatibility when planning tracked skill mixins. (task:01a28c8a, by:Software Engineer/software_engineer)
