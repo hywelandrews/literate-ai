@@ -31,6 +31,7 @@ from literate_ai.contracts.catalog_imports import (
 )
 from literate_ai.contracts.identity import canonical_identity
 from literate_ai.contracts.repository_orchestration import RepositoryOrchestration
+from literate_ai.contracts.skill_mixins import SkillMixinsFile
 from literate_ai.projects import (
     PROJECT_FILENAME,
     ProjectConfigurationStore,
@@ -700,6 +701,101 @@ def project_authority_graph(
         )
         if selected in {node.node_id for node in nodes}:
             edges.append(AuthorityGraphEdge(candidate_id, selected, "shadowed-by"))
+
+    # Horizontal tracked skill mixins (ADR 0090): never projected as repository-parent.
+    try:
+        skill_mixins = SkillMixinsFile.load(project.framework_root)
+    except ValueError as exc:
+        raise AuthorityGraphError(
+            "graph.skill_mixins_invalid",
+            f"tracked skill mixins manifest is invalid: {exc}",
+        ) from exc
+    if skill_mixins.mixins:
+        existing_node_ids = {node.node_id for node in nodes}
+        for mixin in skill_mixins.mixins:
+            mixin_node_id = f"mixin:{mixin.mixin_id}"
+            mixin_props: list[tuple[str, str]] = [
+                ("mixin_kind", mixin.kind),
+                ("source_url", mixin.source_url),
+                ("revision", mixin.revision),
+                ("commit", mixin.commit),
+            ]
+            if mixin.source_path is not None:
+                mixin_props.append(("source_path", mixin.source_path))
+            if mixin.source_project_id is not None:
+                mixin_props.append(("source_project_id", mixin.source_project_id))
+            nodes.append(
+                AuthorityGraphNode(
+                    mixin_node_id,
+                    "mixin",
+                    mixin.mixin_id,
+                    project_id,
+                    mixin_node_id,
+                    inherited=False,
+                    inheritable=False,
+                    properties=tuple(mixin_props),
+                )
+            )
+            existing_node_ids.add(mixin_node_id)
+            provided_targets: set[str] = set()
+            for mixin_file in mixin.files:
+                target_node = entity_by_path.get(mixin_file.path)
+                if target_node is not None and target_node not in provided_targets:
+                    provided_targets.add(target_node)
+                    edges.append(
+                        AuthorityGraphEdge(
+                            mixin_node_id,
+                            target_node,
+                            "mixin-provides",
+                            mixin.revision,
+                        )
+                    )
+            if not provided_targets:
+                edges.append(
+                    AuthorityGraphEdge(
+                        mixin_node_id,
+                        project_node_id,
+                        "mixin-provides",
+                        mixin.revision,
+                    )
+                )
+            for override in mixin.overrides:
+                if override.target_path is None:
+                    continue
+                target_sentinel = f"{override.target_path}/SKILL.md"
+                effective_node = entity_by_path.get(target_sentinel)
+                if effective_node is None:
+                    continue
+                shadowed_id = (
+                    f"candidate:skill:{override.target}@overridden-by:{mixin.mixin_id}"
+                )
+                if shadowed_id not in existing_node_ids:
+                    nodes.append(
+                        AuthorityGraphNode(
+                            shadowed_id,
+                            "skill",
+                            override.target,
+                            project_id,
+                            project_id,
+                            inherited=True,
+                            inheritable=True,
+                            properties=(
+                                ("disposition", "shadowed"),
+                                ("override_target", override.target),
+                                ("override_source", override.source),
+                                ("target_path", override.target_path),
+                            ),
+                        )
+                    )
+                    existing_node_ids.add(shadowed_id)
+                edges.append(
+                    AuthorityGraphEdge(
+                        shadowed_id,
+                        effective_node,
+                        "shadowed-by",
+                        f"overridden by {mixin_node_id}",
+                    )
+                )
     flavor_by_revision = {
         item.revision_digest: f"flavor:{item.flavor_id}" for item in flavor_metadata
     }

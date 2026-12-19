@@ -388,6 +388,9 @@ _COMPATIBILITY_WRITE_CONTRACT_ALLOWLIST = frozenset(
         "literate-ai/deployment-recovery-receipt@1",
         "literate-ai/platform-cell-evidence@1",
         "literate-ai/delivery-evidence-boundary-report@1",
+        "literate-ai/skill-mixins@1",
+        "literate-ai/skill-mixin@1",
+        "literate-ai/skill-mixin-override@1",
     }
 )
 _COMPATIBILITY_READ_PATH_ALLOWLIST = frozenset(

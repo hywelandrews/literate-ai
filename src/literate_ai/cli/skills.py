@@ -153,6 +153,67 @@ def skills_check_enforcers_from_args(args) -> tuple[dict[str, Any], int]:
     return result, exit_code
 
 
+def skills_mixin_from_args(args) -> dict[str, Any]:
+    """Manage tracked external skill mixins (``litai skills mixin add|list|remove``)."""
+
+    from literate_ai.adapters.project_validation import (
+        FilesystemProjectValidationAdapter,
+        ProjectValidationError,
+    )
+    from literate_ai.adapters.skill_mixins import (
+        SkillMixinError,
+        add_skill_mixin,
+        list_skill_mixins,
+        remove_skill_mixin,
+    )
+    from literate_ai.contracts import parse_override_spec
+    from literate_ai.contracts._validation import ContractValidationError
+
+    from .repository_fetch_deadlines import repository_fetch_deadlines_from_args
+
+    project = _discover_required_project(getattr(args, "project", "."))
+    subcommand = getattr(args, "skills_mixin_command", None)
+    try:
+        if subcommand == "list":
+            return list_skill_mixins(project.root)
+        if subcommand == "remove":
+            return remove_skill_mixin(
+                project.root,
+                args.mixin_id,
+                keep_local=bool(getattr(args, "keep_local", False)),
+            )
+        if subcommand == "add":
+            deadlines = repository_fetch_deadlines_from_args(args)
+            overrides = tuple(
+                parse_override_spec(raw)
+                for raw in (getattr(args, "override", None) or ())
+            )
+            return add_skill_mixin(
+                project.root,
+                args.source,
+                mixin_id=getattr(args, "mixin_id", None),
+                source_path=getattr(args, "source_path", None),
+                include=tuple(getattr(args, "include", None) or ()),
+                exclude=tuple(getattr(args, "exclude", None) or ()),
+                overrides=overrides,
+                deadline_policy=deadlines.policy,
+                validator=lambda root: FilesystemProjectValidationAdapter().validate(
+                    root,
+                    require_authority_review=False,
+                    include_test_receipt=False,
+                ),
+            )
+    except SkillMixinError as exc:
+        raise CliFailure(exc.code, exc.message) from exc
+    except ContractValidationError as exc:
+        raise CliFailure("skill_mixin.invalid", str(exc)) from exc
+    except ProjectValidationError as exc:
+        raise CliFailure(exc.code, exc.message) from exc
+    except ProjectError as exc:
+        raise CliFailure(exc.code, exc.message) from exc
+    raise CliFailure("cli.usage", f"unknown skills mixin command: {subcommand!r}")
+
+
 __all__ = [
     "ENFORCER_REPORT_SCHEMA",
     "HISTORICAL_PROOF_SCHEMA",
@@ -163,4 +224,5 @@ __all__ = [
     "skills_check_enforcers_from_args",
     "skills_evaluate_from_args",
     "skills_mine_mistakes_from_args",
+    "skills_mixin_from_args",
 ]

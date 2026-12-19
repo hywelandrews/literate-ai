@@ -195,6 +195,7 @@ lists the per-project fields and their defaults.
 - [Proposed tiered on-demand language and OS qualification](decisions/0084-tiered-on-demand-qualification.md)
 - [Bounded release trains and patch-id reuse](decisions/0085-bounded-release-trains-and-patch-id-reuse.md)
 - [Accepted reviewed immutable source assets through promotion](decisions/0086-reviewed-source-assets.md)
+- [Accepted tracked external skill mixins and moving catalog references](decisions/0090-tracked-skill-mixins.md)
 - [Source trust and build-security plan](security/source-trust-and-build-policy.md)
 
 ## Migration and roadmap

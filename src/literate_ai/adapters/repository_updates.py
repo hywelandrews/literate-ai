@@ -617,6 +617,8 @@ class FilesystemRepositoryUpdateAdapter:
             catalogs = _place_imported_catalogs(project, catalogs)
         except ProjectError as exc:
             raise RepositoryUpdateError(exc.code, exc.message) from exc
+        from literate_ai.contracts import SkillMixinsFile
+
         from .project_updates import _local_bytes
         from .update_merge import UpdateBases, enrich_merge, recover_bases
 
@@ -627,7 +629,8 @@ class FilesystemRepositoryUpdateAdapter:
         )
         baseline.update(_previous_inherited_files(project.root, previous))
         baseline.update(bases.identities("catalog"))
-        paths = tuple(sorted(set(baseline) | set(upstream)))
+        mixin_owned = SkillMixinsFile.load(project.framework_root).owned_paths()
+        paths = tuple(sorted((set(baseline) | set(upstream)) - mixin_owned))
         local = {path: _local_identity(project.root, path) for path in paths}
         retired_local = _retired_local_authority_paths(
             project.root, previous, catalogs, baseline, local

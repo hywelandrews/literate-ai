@@ -238,6 +238,9 @@ litai skills evaluate
 litai skills ablate
 litai skills mine-mistakes
 litai skills check-enforcers
+litai skills mixin add
+litai skills mixin list
+litai skills mixin remove
 litai prompt translate
 litai version check
 litai help
@@ -621,8 +624,11 @@ root-integration acceptance still remain.
 | `video build MANIFEST --output DIR --font FILE [--narration recorded\|say\|espeak]` | Render a new MP4, embedded subtitles, SRT, VTT, and integrity receipt; see [instructional videos](instructional-videos.md). |
 | `video verify RECEIPT [--manifest MANIFEST]` | Verify media integrity, caption timing, and optionally current source identity. |
 | `skills evaluate CORPUS [--project PATH] [--fire-threshold N] [--fragile-threshold N]` | Run a synthetic prompt corpus against the real skill catalog and classify each outcome as correct/misroute/over_greedy/fragile_pass -- a behavioral check that a skill's own description would distinguish it, distinct from validate's structural checks. |
+| `skills mixin add SOURCE [--project PATH] [--id ID] [--source-path PATH] [--include SPEC ...] [--exclude SPEC ...] [--override TARGET[=SOURCE] ...]` | Attach a standalone external agent-skill Git repository as a horizontal per-project mixin (ADR 0090) without changing repository lineage. Materializes local copies under `<primary-skill-root>/agent/mixins/<id>/` (enabling `litai/skills` on native-adopted projects), fails closed on skill name/path collisions unless explicitly overridden, and three-way merges moving `#revision` updates during `litai update`. |
+| `skills mixin list [--project PATH]` | List tracked external skill mixins and moving catalog references recorded in `.literate/skill-mixins.json`. |
+| `skills mixin remove ID [--project PATH] [--keep-local]` | Remove a tracked skill mixin, deleting only locally unmodified files by default (or keeping all local files on disk with `--keep-local`). |
 | `catalog graph [--project PATH]` | Inspect the repository provenance DAG rooted at Literate AI. For a declared contained layout, discovery from an application subdirectory resolves the catalog provenance under `litai/.literate`. |
-| `catalog copy SOURCE ITEM [ITEM ...] [--project PATH]` | Copy selected Flavor, Skill, or Component catalog items from another Literate AI project. Exact Git commit pins fetch shallow ancestry and selected catalog directories, requesting blob filtering from the server; initialize only relevant submodules at the selected snapshot. Servers without filtering may transfer extra bytes. Provenance retains the resolved commit. A declared contained source uses `litai/.literate` for its provenance and the existing catalog paths relative to the application. Copy validates contained ancestry and checks any selected import against its recorded file identities using portable paths. The destination uses the legacy root layout. |
+| `catalog copy SOURCE ITEM [ITEM ...] [--project PATH] [--overwrite] [--track [--id ID] [--override TARGET[=SOURCE] ...]]` | Copy selected Flavor, Skill, or Component catalog items from another Literate AI project. With `--track`, also persist the moving `#revision` selector in `.literate/skill-mixins.json` and seed `.literate/update-bases.json` (`mixin` scope) so `litai update` pulls and three-way merges future changes without changing repository lineage (ADR 0090). Exact Git commit pins fetch shallow ancestry and selected catalog directories, requesting blob filtering from the server; initialize only relevant submodules at the selected snapshot. Servers without filtering may transfer extra bytes. Provenance retains the resolved commit. A declared contained source uses `litai/.literate` for its provenance and the existing catalog paths relative to the application. Copy validates contained ancestry and checks any selected import against its recorded file identities using portable paths. The destination uses the legacy root layout. |
 | `clean [--project PATH]` | Remove only the marked host-specific `OBJ_DIR`. |
 | `really-clean [--project PATH]` | Ensure marked `OBJ_DIR` and generated-source `BUILD_DIR` are absent. This also removes deliberately tracked or uncommitted entries beneath `BUILD_DIR`. |
 | `component migrate COMPONENT\|PROJECT [--check\|--diff]` | Non-destructively project legacy `component.json` into readable `component.md`; project mode is one preflighted transaction, preserves every legacy file, and never overwrites authored prose. |

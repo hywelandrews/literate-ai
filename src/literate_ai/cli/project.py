@@ -739,18 +739,32 @@ def _update_native_project(args, project) -> dict[str, Any]:
     from literate_ai.adapters.project_initialization import INITIALIZATION_BASELINE_FILE
     from literate_ai.adapters.project_update_apply import apply_project_update
     from literate_ai.adapters.project_updates import _read_contract
+    from literate_ai.adapters.skill_mixins import (
+        SkillMixinError,
+        apply_skill_mixins_update,
+        mixin_protected_paths,
+        plan_skill_mixins_update,
+    )
     from literate_ai.adapters.update_merge import load_resolutions
     from literate_ai.contracts import ProjectInitializationBaseline, canonical_identity
     from literate_ai.projects import ProjectConfigurationStore
 
-    unsupported = (
-        "take_upstream",
-        "keep_local",
+    mixin_owned = mixin_protected_paths(project.root)
+    always_unsupported = (
         "record_work_items",
-        "review_conflicts",
         "follow",
         "allow_minor",
         "allow_major",
+    )
+    no_mixin_unsupported = (
+        "take_upstream",
+        "keep_local",
+        "review_conflicts",
+    )
+    unsupported = (
+        always_unsupported
+        if mixin_owned
+        else (*no_mixin_unsupported, *always_unsupported)
     )
     if any(getattr(args, name, None) for name in unsupported):
         raise CliFailure(
@@ -767,7 +781,11 @@ def _update_native_project(args, project) -> dict[str, Any]:
                 "project.native_profile_required",
                 "Contained root updates require the native bootstrap profile",
             )
-        adapter = FilesystemProjectUpdateAdapter()
+        deadlines = repository_fetch_deadlines_from_args(args)
+        mixin_plan = plan_skill_mixins_update(
+            project.root, deadline_policy=deadlines.policy
+        )
+        adapter = FilesystemProjectUpdateAdapter(protected_paths=mixin_owned)
         plan = adapter.plan(project.root)
         identity = canonical_identity(plan.to_dict()).uri
         framework_payload = plan.to_dict()
@@ -782,12 +800,45 @@ def _update_native_project(args, project) -> dict[str, Any]:
             "framework": framework_payload,
             "plan_identity": identity,
             "apply_supported": True,
-            "source_moved": False,
+            "source_moved": bool(mixin_plan.source_moved) if mixin_plan else False,
             "authority_review_required": False,
         }
+        if mixin_plan is not None:
+            value["skill_mixins"] = mixin_plan.to_dict()
         if not getattr(args, "apply", False):
             return value
-        resolutions = load_resolutions(getattr(args, "resolutions", None), plan.files)
+        take_upstream = frozenset(getattr(args, "take_upstream", ()) or ())
+        keep_local = frozenset(getattr(args, "keep_local", ()) or ())
+        all_files = (
+            (*plan.files, *mixin_plan.files) if mixin_plan is not None else plan.files
+        )
+        resolutions = load_resolutions(getattr(args, "resolutions", None), all_files)
+        framework_paths = {item.path for item in plan.files}
+        framework_resolutions = {
+            path: review
+            for path, review in resolutions.items()
+            if path in framework_paths
+        }
+        mixin_resolutions = {
+            path: review
+            for path, review in resolutions.items()
+            if path not in framework_paths
+        }
+        if mixin_plan is not None:
+            unresolved_mixins = [
+                item.path
+                for item in mixin_plan.files
+                if item.classification is ProjectUpdateClassification.CONFLICT
+                and item.path not in take_upstream
+                and item.path not in keep_local
+                and item.path not in mixin_resolutions
+            ]
+            if unresolved_mixins:
+                raise SkillMixinError(
+                    "skill_mixin.conflict",
+                    "unresolved skill-mixin merge conflicts: "
+                    + ", ".join(sorted(unresolved_mixins)),
+                )
         with (
             ProjectConfigurationStore.layout_lock(project.root),
             project_lifecycle_lock(project.root, operation="native-update"),
@@ -802,20 +853,35 @@ def _update_native_project(args, project) -> dict[str, Any]:
                 plan,
                 project.root,
                 adopt_added=bool(getattr(args, "adopt_added", False)),
-                resolutions=resolutions,
+                resolutions=framework_resolutions,
                 validator=lambda root: FilesystemProjectValidationAdapter().validate(
                     root,
                     require_authority_review=False,
                     include_test_receipt=False,
                 ),
             )
+            if mixin_plan is not None:
+                mixin_applied = apply_skill_mixins_update(
+                    project.root,
+                    mixin_plan,
+                    adopt_added=bool(getattr(args, "adopt_added", False)),
+                    take_upstream=take_upstream,
+                    keep_local=keep_local,
+                    resolutions=mixin_resolutions,
+                    validator=lambda r: FilesystemProjectValidationAdapter().validate(
+                        r,
+                        require_authority_review=False,
+                        include_test_receipt=False,
+                    ),
+                )
+                value["skill_mixins"]["applied"] = mixin_applied
         value.update(
             mode="applied",
             application=applied.to_dict(),
             authority_review_required=False,
         )
         return value
-    except ProjectUpdateError as exc:
+    except (ProjectUpdateError, SkillMixinError) as exc:
         raise CliFailure(exc.code, exc.message) from exc
 
 
@@ -823,11 +889,23 @@ def _update_contained_generated_root_project(
     args, project, selection, lineage, *, layout_migration: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """Plan or apply framework template updates on a contained root derived project."""
+    from literate_ai.adapters.skill_mixins import (
+        SkillMixinError,
+        apply_skill_mixins_update,
+        mixin_protected_paths,
+        plan_skill_mixins_update,
+    )
     from literate_ai.adapters.update_merge import load_resolutions
     from literate_ai.contracts import canonical_identity
 
     try:
+        mixin_owned = mixin_protected_paths(project.root)
+        deadlines = repository_fetch_deadlines_from_args(args)
+        mixin_plan = plan_skill_mixins_update(
+            project.root, deadline_policy=deadlines.policy
+        )
         adapter = FilesystemProjectUpdateAdapter(
+            protected_paths=mixin_owned,
             adopt_added=bool(getattr(args, "adopt_added", False)),
         )
         plan = adapter.plan(project.root)
@@ -853,10 +931,18 @@ def _update_contained_generated_root_project(
             "plan_identity": identity,
             "repository_parent_identity": selection.identity.uri,
             "repository_lineage_identity": lineage.identity.uri,
-            "changed": has_updates or layout_migration is not None,
+            "changed": has_updates
+            or layout_migration is not None
+            or (
+                mixin_plan is not None
+                and (mixin_plan.has_changes or mixin_plan.source_moved)
+            ),
+            "source_moved": bool(mixin_plan.source_moved) if mixin_plan else False,
             "apply_supported": True,
             "authority_review_required": False,
         }
+        if mixin_plan is not None:
+            value["skill_mixins"] = mixin_plan.to_dict()
         if layout_migration is not None:
             value["layout_migration"] = layout_migration
         if getattr(args, "review_conflicts", False):
@@ -866,12 +952,43 @@ def _update_contained_generated_root_project(
                 raise CliFailure(exc.code, exc.message) from exc
         if not getattr(args, "apply", False):
             return value
-        resolutions = load_resolutions(getattr(args, "resolutions", None), plan.files)
+        take_upstream = frozenset(getattr(args, "take_upstream", ()) or ())
+        keep_local = frozenset(getattr(args, "keep_local", ()) or ())
+        all_files = (
+            (*plan.files, *mixin_plan.files) if mixin_plan is not None else plan.files
+        )
+        resolutions = load_resolutions(getattr(args, "resolutions", None), all_files)
+        framework_paths = {item.path for item in plan.files}
+        framework_resolutions = {
+            path: review
+            for path, review in resolutions.items()
+            if path in framework_paths
+        }
+        mixin_resolutions = {
+            path: review
+            for path, review in resolutions.items()
+            if path not in framework_paths
+        }
+        if mixin_plan is not None:
+            unresolved_mixins = [
+                item.path
+                for item in mixin_plan.files
+                if item.classification is ProjectUpdateClassification.CONFLICT
+                and item.path not in take_upstream
+                and item.path not in keep_local
+                and item.path not in mixin_resolutions
+            ]
+            if unresolved_mixins:
+                raise SkillMixinError(
+                    "skill_mixin.conflict",
+                    "unresolved skill-mixin merge conflicts: "
+                    + ", ".join(sorted(unresolved_mixins)),
+                )
         applied = apply_project_update(
             plan,
             project.root,
             adopt_added=bool(getattr(args, "adopt_added", False)),
-            resolutions=resolutions,
+            resolutions=framework_resolutions,
             validator=lambda candidate: validate_project(
                 candidate,
                 require_authority_review=False,
@@ -879,6 +996,21 @@ def _update_contained_generated_root_project(
             ),
         )
         value["framework"]["applied"] = applied.to_dict()
+        if mixin_plan is not None:
+            mixin_applied = apply_skill_mixins_update(
+                project.root,
+                mixin_plan,
+                adopt_added=bool(getattr(args, "adopt_added", False)),
+                take_upstream=take_upstream,
+                keep_local=keep_local,
+                resolutions=mixin_resolutions,
+                validator=lambda candidate: validate_project(
+                    candidate,
+                    require_authority_review=False,
+                    synchronize_source_intelligence=True,
+                ),
+            )
+            value["skill_mixins"]["applied"] = mixin_applied
         if layout_migration is not None or applied.applied or applied.adopted:
             from literate_ai.adapters.derived_layout_migration import (
                 _renew_migrated_component_locks,
@@ -887,7 +1019,7 @@ def _update_contained_generated_root_project(
             _renew_migrated_component_locks(project.root)
         value["mode"] = "applied"
         return value
-    except ProjectUpdateError as exc:
+    except (ProjectUpdateError, SkillMixinError) as exc:
         raise CliFailure(exc.code, exc.message) from exc
 
 
@@ -1078,6 +1210,56 @@ def update_project_from_args(args) -> dict[str, Any]:
                 "authority_review_required": False,
                 "repository_fetch_deadline": provider.deadline_evidence,
             }
+        from literate_ai.adapters.skill_mixins import (
+            SkillMixinError,
+            apply_skill_mixins_update,
+            plan_skill_mixins_update,
+        )
+        from literate_ai.adapters.update_merge import load_resolutions
+
+        try:
+            mixin_plan = plan_skill_mixins_update(
+                project.root, deadline_policy=provider.deadline_policy
+            )
+        except SkillMixinError as exc:
+            raise CliFailure(exc.code, exc.message) from exc
+        if mixin_plan is not None:
+            result: dict[str, Any] = {
+                "schema": "literate-ai/skill-mixin-project-update@1",
+                "mode": "read-only-plan",
+                "skill_mixins": mixin_plan.to_dict(),
+                "repository_parent_identity": selection.identity.uri,
+                "repository_lineage_identity": lineage.identity.uri,
+                "changed": mixin_plan.has_changes or mixin_plan.source_moved,
+                "source_moved": mixin_plan.source_moved,
+                "apply_supported": True,
+                "authority_review_required": False,
+                "repository_fetch_deadline": provider.deadline_evidence,
+            }
+            if not getattr(args, "apply", False):
+                return result
+            try:
+                resolutions = load_resolutions(
+                    getattr(args, "resolutions", None), mixin_plan.files
+                )
+                mixin_applied = apply_skill_mixins_update(
+                    project.root,
+                    mixin_plan,
+                    adopt_added=bool(getattr(args, "adopt_added", False)),
+                    take_upstream=take_upstream,
+                    keep_local=keep_local,
+                    resolutions=resolutions,
+                    validator=lambda candidate: validate_project(
+                        candidate,
+                        require_authority_review=False,
+                        synchronize_source_intelligence=True,
+                    ),
+                )
+            except (SkillMixinError, ProjectUpdateError) as exc:
+                raise CliFailure(exc.code, exc.message) from exc
+            result["skill_mixins"]["applied"] = mixin_applied
+            result["mode"] = "applied"
+            return result
         return {
             "schema": "literate-ai/project-update-noop@1",
             "mode": "no-op",
@@ -1201,12 +1383,33 @@ def update_project_from_args(args) -> dict[str, Any]:
             )
         else:
             lineage_update = repository_updates.plan(update_target_path)
+        from literate_ai.adapters.skill_mixins import (
+            SkillMixinError,
+            apply_skill_mixins_update,
+            mixin_protected_paths,
+            plan_skill_mixins_update,
+        )
+
+        mixin_owned = mixin_protected_paths(project.root)
+        mixin_plan = plan_skill_mixins_update(
+            project.root, deadline_policy=provider.deadline_policy
+        )
+        mixin_file_paths = (
+            frozenset(item.path for item in mixin_plan.files)
+            if mixin_plan is not None
+            else frozenset()
+        )
+        lineage_take_upstream = take_upstream - mixin_file_paths
+        mixin_take_upstream = take_upstream & mixin_file_paths
+        lineage_keep_local = keep_local - mixin_file_paths
+        mixin_keep_local = keep_local & mixin_file_paths
+
         conflict_paths = frozenset(
             item.path
             for item in lineage_update.contract.files
             if item.classification is ProjectUpdateClassification.CONFLICT
         )
-        invalid_take_upstream = tuple(sorted(take_upstream - conflict_paths))
+        invalid_take_upstream = tuple(sorted(lineage_take_upstream - conflict_paths))
         if invalid_take_upstream:
             raise RepositoryUpdateError(
                 "repository_update.take_upstream_not_conflict",
@@ -1219,14 +1422,14 @@ def update_project_from_args(args) -> dict[str, Any]:
             if item.classification is ProjectUpdateClassification.UPSTREAM_ONLY
             and item.upstream_identity is None
         )
-        invalid_keep_local = tuple(sorted(keep_local - removable_paths))
+        invalid_keep_local = tuple(sorted(lineage_keep_local - removable_paths))
         if invalid_keep_local:
             raise RepositoryUpdateError(
                 "repository_update.keep_local_not_removal",
                 "keep-local paths must be planned inherited-catalog removals: "
                 + ", ".join(invalid_keep_local),
             )
-        protected_paths = frozenset(
+        protected_paths = mixin_owned | frozenset(
             item.path
             for item in lineage_update.contract.files
             if (
@@ -1239,13 +1442,13 @@ def update_project_from_args(args) -> dict[str, Any]:
                         ProjectUpdateClassification.CONFLICT,
                         ProjectUpdateClassification.PRESERVED_DYNAMIC,
                     }
-                    and item.path not in take_upstream
+                    and item.path not in lineage_take_upstream
                 )
                 or (
                     item.classification is ProjectUpdateClassification.UPSTREAM_ADDED
                     and not getattr(args, "adopt_added", False)
                 )
-                or item.path in keep_local
+                or item.path in lineage_keep_local
             )
         )
         report_progress("Classifying framework templates")
@@ -1256,9 +1459,14 @@ def update_project_from_args(args) -> dict[str, Any]:
         ).plan(update_target_path, check_compatibility=False)
         from literate_ai.adapters.update_merge import load_resolutions
 
+        resolution_candidates = (
+            (*framework_plan.files, *lineage_update.contract.files, *mixin_plan.files)
+            if mixin_plan is not None
+            else (*framework_plan.files, *lineage_update.contract.files)
+        )
         resolutions = load_resolutions(
             getattr(args, "resolutions", None),
-            (*framework_plan.files, *lineage_update.contract.files),
+            resolution_candidates,
         )
         if set(resolutions) & (take_upstream | keep_local):
             raise ProjectUpdateError(
@@ -1271,19 +1479,26 @@ def update_project_from_args(args) -> dict[str, Any]:
             for path, review in resolutions.items()
             if path in framework_paths
         }
+        lineage_paths = {item.path for item in lineage_update.contract.files}
+        lineage_resolutions = {
+            path: review
+            for path, review in resolutions.items()
+            if path in lineage_paths
+        }
+        mixin_resolutions = {
+            path: review
+            for path, review in resolutions.items()
+            if path in mixin_file_paths
+        }
 
         def complete_framework_plan(root: Path):
             catalog_overrides = prospective_catalog_update_contents(
                 root,
                 lineage_update,
                 adopt_added=getattr(args, "adopt_added", False),
-                take_upstream=take_upstream,
-                keep_local=keep_local,
-                resolutions={
-                    path: review
-                    for path, review in resolutions.items()
-                    if path not in framework_paths
-                },
+                take_upstream=lineage_take_upstream,
+                keep_local=lineage_keep_local,
+                resolutions=lineage_resolutions,
             )
             return ProjectUpdateService(
                 FilesystemProjectUpdateAdapter(
@@ -1296,7 +1511,12 @@ def update_project_from_args(args) -> dict[str, Any]:
             ).plan(root)
 
         framework_plan = complete_framework_plan(project.root)
-    except (ProjectUpdateError, RepositoryUpdateError, RepositoryReparentError) as exc:
+    except (
+        ProjectUpdateError,
+        RepositoryUpdateError,
+        RepositoryReparentError,
+        SkillMixinError,
+    ) as exc:
         rollback_staged_transaction()
         raise CliFailure(exc.code, exc.message) from exc
     except BaseException:
@@ -1315,10 +1535,16 @@ def update_project_from_args(args) -> dict[str, Any]:
         or lineage_update.contract.changed
         or follow_plan is not None
         or legacy_migration_plan is not None
-        or layout_migration_applied is not None,
+        or layout_migration_applied is not None
+        or (
+            mixin_plan is not None
+            and (mixin_plan.has_changes or mixin_plan.source_moved)
+        ),
         "apply_supported": True,
         "repository_fetch_deadline": provider.deadline_evidence,
     }
+    if mixin_plan is not None:
+        value["skill_mixins"] = mixin_plan.to_dict()
     if layout_migration_applied is not None:
         value["layout_migration"] = layout_migration_applied
     elif legacy_migration_plan is not None:
@@ -1364,7 +1590,7 @@ def update_project_from_args(args) -> dict[str, Any]:
                 )
 
             def finalize_complete_project(root: Path) -> None:
-                nonlocal framework_plan, applied, evidence_migration
+                nonlocal framework_plan, applied, evidence_migration, mixin_applied
                 # Parent authority has precedence over distribution templates. Re-plan
                 # after inherited catalogs settle, while retaining refused parent paths
                 # as local authority, then validate the one complete prospective tree.
@@ -1391,6 +1617,20 @@ def update_project_from_args(args) -> dict[str, Any]:
                         synchronize_source_intelligence=True,
                     ),
                 )
+                if mixin_plan is not None:
+                    mixin_applied = apply_skill_mixins_update(
+                        root,
+                        mixin_plan,
+                        adopt_added=bool(getattr(args, "adopt_added", False)),
+                        take_upstream=mixin_take_upstream,
+                        keep_local=mixin_keep_local,
+                        resolutions=mixin_resolutions,
+                        validator=lambda candidate: validate_project(
+                            candidate,
+                            require_authority_review=False,
+                            synchronize_source_intelligence=True,
+                        ),
+                    )
                 # Retained-harness evidence recorded under an older release's
                 # schema is not a template file the classifier above knows
                 # about; migrate it narrowly so the 0.11.0 receipt front door
@@ -1399,19 +1639,31 @@ def update_project_from_args(args) -> dict[str, Any]:
 
             applied = None
             evidence_migration = None
+            mixin_applied = None
+            if mixin_plan is not None:
+                unresolved_mixins = [
+                    item.path
+                    for item in mixin_plan.files
+                    if item.classification is ProjectUpdateClassification.CONFLICT
+                    and item.path not in mixin_take_upstream
+                    and item.path not in mixin_keep_local
+                    and item.path not in mixin_resolutions
+                ]
+                if unresolved_mixins:
+                    raise SkillMixinError(
+                        "skill_mixin.conflict",
+                        "unresolved skill-mixin merge conflicts: "
+                        + ", ".join(sorted(unresolved_mixins)),
+                    )
             repository_applied = repository_updates.apply(
                 update_target_path,
                 lineage_update,
                 adopt_added=getattr(args, "adopt_added", False),
-                take_upstream=take_upstream,
-                keep_local=keep_local,
+                take_upstream=lineage_take_upstream,
+                keep_local=lineage_keep_local,
                 finalizer=finalize_complete_project,
                 preflight=preflight_complete_project,
-                resolutions={
-                    item.path: resolutions[item.path]
-                    for item in lineage_update.contract.files
-                    if item.path in resolutions
-                },
+                resolutions=lineage_resolutions,
             )
             assert applied is not None
             if layout_migration_applied is not None:
@@ -1421,7 +1673,7 @@ def update_project_from_args(args) -> dict[str, Any]:
 
                 _renew_migrated_component_locks(project.root)
             commit_staged_layout_migration()
-        except (ProjectUpdateError, RepositoryUpdateError) as exc:
+        except (ProjectUpdateError, RepositoryUpdateError, SkillMixinError) as exc:
             rollback_staged_transaction()
             raise CliFailure(exc.code, exc.message) from exc
         except BaseException:
@@ -1446,6 +1698,8 @@ def update_project_from_args(args) -> dict[str, Any]:
             if item.path in resolutions
         ]
         value["framework"]["applied"] = applied.to_dict()
+        if mixin_applied is not None:
+            value["skill_mixins"]["applied"] = mixin_applied
         if evidence_migration is not None and evidence_migration.migrated:
             value["retained_evidence_migration"] = evidence_migration.to_dict()
         value["mode"] = "applied"

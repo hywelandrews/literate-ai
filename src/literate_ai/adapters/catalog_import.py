@@ -744,6 +744,11 @@ def _source_item_dir(source_root: Path, kind: str, name: str) -> Path:
     for part in Path(name).parts:
         item_dir = item_dir / part
     if not item_dir.exists():
+        contained_dir = source_root / "litai" / _KIND_DIR[kind]
+        for part in Path(name).parts:
+            contained_dir = contained_dir / part
+        if contained_dir.exists():
+            return contained_dir
         raise CatalogImportError(
             "catalog.import_item_not_found",
             f"item {kind}:{name!r} not found in source project at {item_dir}",

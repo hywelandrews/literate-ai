@@ -1,0 +1,791 @@
+"""Smoke and integration tests for tracked external skill mixins (ADR 0090)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from literate_ai.adapters.project_initialization import initialize_project
+from literate_ai.adapters.project_validation import FilesystemProjectValidationAdapter
+from literate_ai.adapters.update_merge import UpdateBases
+from literate_ai.cli.dispatch import main as cli_main
+from literate_ai.contracts import (
+    RepositoryParentReference,
+    RepositoryParentSelection,
+    SkillMixinFile,
+    SkillMixinOverride,
+    SkillMixinRecord,
+    SkillMixinsFile,
+    parse_override_spec,
+)
+from literate_ai.project_authority_graph import project_authority_graph
+from literate_ai.projects import discover_project
+
+
+def _git(repo: Path, *args: str) -> str:
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "LitAI Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "LitAI Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def _init_git_repo(repo: Path, files: dict[str, str], *, branch: str = "main") -> str:
+    repo.mkdir(parents=True, exist_ok=True)
+    _git(repo, "init", "-b", branch)
+    for rel, content in files.items():
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8", newline="\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "initial commit")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _commit_files(repo: Path, updates: dict[str, str | None], message: str) -> str:
+    for rel, content in updates.items():
+        path = repo / rel
+        if content is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8", newline="\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _run_cli(
+    argv: list[str], *, capsys: pytest.CaptureFixture[str], obj_dir: Path
+) -> tuple[int, dict]:
+    old_obj = os.environ.get("OBJ_DIR")
+    os.environ["OBJ_DIR"] = str(obj_dir)
+    try:
+        code = cli_main(["--json", *argv])
+    finally:
+        if old_obj is None:
+            os.environ.pop("OBJ_DIR", None)
+        else:
+            os.environ["OBJ_DIR"] = old_obj
+    captured = capsys.readouterr()
+    raw = captured.out.strip() or captured.err.strip()
+    payload: dict = {"raw": raw}
+    for line in reversed(raw.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("{") and stripped.endswith("}"):
+            payload = json.loads(stripped)
+            break
+    else:
+        if raw.startswith("{"):
+            payload = json.loads(raw)
+    if isinstance(payload, dict) and payload.get("ok") is True and "result" in payload:
+        return code, payload["result"]
+    return code, payload
+
+
+def _skill_md(name: str, description: str, body: str = "Initial guidance.\n") -> str:
+    return f"---\nname: {name}\ndescription: {description}\n---\n\n# {name}\n\n{body}"
+
+
+def _create_canonical_project(root: Path, project_id: str = "demo-app") -> Path:
+    initialize_project(root, project_id=project_id, bootstrap_tools=False)
+    return root
+
+
+def test_skill_mixin_contracts_and_update_bases_compatibility(tmp_path: Path) -> None:
+    ov = parse_override_spec("verify-work=company-verify")
+    assert ov.target == "verify-work"
+    assert ov.source == "company-verify"
+    assert parse_override_spec("verify-work") == SkillMixinOverride(
+        target="verify-work", source="verify-work"
+    )
+
+    record = SkillMixinRecord(
+        mixin_id="company-skills",
+        kind="standalone-skills",
+        source_url="https://example.com/company/skills.git",
+        revision="main",
+        commit="a" * 40,
+        source_path="skills",
+        destination_root="skills/agent/mixins/company-skills",
+        include=(),
+        exclude=(),
+        overrides=(
+            SkillMixinOverride(
+                target="verify-work",
+                source="verify-work",
+                target_path="skills/agent/verify-work",
+            ),
+        ),
+        source_project_id=None,
+        files=(
+            SkillMixinFile(
+                path="skills/agent/verify-work/SKILL.md",
+                source_path="skills/verify-work/SKILL.md",
+                identity="sha256:" + "0" * 64,
+            ),
+        ),
+    )
+    manifest = SkillMixinsFile((record,))
+    roundtrip = SkillMixinsFile.from_dict(manifest.to_dict())
+    assert roundtrip == manifest
+
+    # Verify UpdateBases omits "mixin" when empty and preserves it when populated.
+    project = _create_canonical_project(tmp_path / "proj")
+    bases = UpdateBases(project)
+    empty_payload = json.loads(bases.serialized().decode("utf-8"))
+    assert "mixin" not in empty_payload
+
+    bases.advance("mixin", "skills/agent/mixins/demo/foo/SKILL.md", b"hello\n")
+    bases.write()
+    reloaded = UpdateBases(project)
+    assert "skills/agent/mixins/demo/foo/SKILL.md" in reloaded.scopes["mixin"]
+    populated_payload = json.loads(reloaded.serialized().decode("utf-8"))
+    assert "mixin" in populated_payload
+
+
+def test_standalone_skill_mixin_add_list_update_merge_and_remove(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    obj_dir = tmp_path / "obj"
+    project = _create_canonical_project(tmp_path / "app")
+    ctx = discover_project(project)
+    assert ctx is not None
+    fw_root = ctx.framework_root
+    skill_root = ctx.definition.skill_roots[0]
+    parent_before = (fw_root / ".literate/repository-parent.json").read_bytes()
+    lineage_before = (fw_root / ".literate/repository-lineage.json").read_bytes()
+
+    skill_repo = tmp_path / "external-skills"
+    v1_body = "Line 1: check tests.\nLine 2: check lint.\nLine 3: check docs.\n"
+    commit1 = _init_git_repo(
+        skill_repo,
+        {
+            "README.md": "# External company skills\n",
+            "skills/code-review/SKILL.md": _skill_md(
+                "code-review", "Company code review checklist.", v1_body
+            ),
+            "skills/code-review/references/checklist.md": "# Checklist\n- Item A\n",
+            "skills/skip-me/SKILL.md": _skill_md(
+                "skip-me", "Skill that will be excluded."
+            ),
+        },
+    )
+
+    code, payload = _run_cli(
+        [
+            "skills",
+            "mixin",
+            "add",
+            f"{skill_repo.as_uri()}#main",
+            "--project",
+            str(project),
+            "--id",
+            "company-skills",
+            "--exclude",
+            "skip-me",
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0, payload
+    assert payload["mixin"]["mixin_id"] == "company-skills"
+    assert payload["mixin"]["commit"] == commit1
+    assert payload["mixin"]["kind"] == "standalone-skills"
+
+    # Repository hierarchy files must remain completely untouched (mixin, not parent!).
+    assert (fw_root / ".literate/repository-parent.json").read_bytes() == parent_before
+    assert (
+        fw_root / ".literate/repository-lineage.json"
+    ).read_bytes() == lineage_before
+
+    skill_rel = f"{skill_root}/agent/mixins/company-skills/code-review/SKILL.md"
+    ref_rel = (
+        f"{skill_root}/agent/mixins/company-skills/code-review/references/checklist.md"
+    )
+    new_guide_rel = (
+        f"{skill_root}/agent/mixins/company-skills/code-review/references/new-guide.md"
+    )
+    skill_file = project / skill_rel
+    ref_file = project / ref_rel
+    assert skill_file.is_file()
+    assert ref_file.is_file()
+    assert not (project / f"{skill_root}/agent/mixins/company-skills/skip-me").exists()
+
+    # Validate project passes cleanly with the materialized mixin.
+    FilesystemProjectValidationAdapter().validate(
+        project, require_authority_review=False, include_test_receipt=False
+    )
+
+    # `litai skills mixin list` reports the mixin.
+    code, listed = _run_cli(
+        ["skills", "mixin", "list", "--project", str(project)],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0
+    assert listed["count"] == 1
+    assert listed["mixins"][0]["mixin_id"] == "company-skills"
+
+    # Authority graph projects mixin horizontally (never repository-parent).
+    graph = project_authority_graph(project)
+    mixin_nodes = [
+        node for node in graph.nodes if node.node_id == "mixin:company-skills"
+    ]
+    assert len(mixin_nodes) == 1
+    assert mixin_nodes[0].kind == "mixin"
+    assert any(
+        edge.source == "mixin:company-skills" and edge.kind == "mixin-provides"
+        for edge in graph.edges
+    )
+    assert not any(
+        edge.source == "mixin:company-skills" and edge.kind == "repository-parent"
+        for edge in graph.edges
+    )
+
+    # Disjoint local customization + upstream edit -> clean 3-way merge on update!
+    local_text = (
+        skill_file.read_text(encoding="utf-8") + "\nLocal team note: run smoke suite.\n"
+    )
+    skill_file.write_text(local_text, encoding="utf-8", newline="\n")
+
+    v2_body = (
+        "Line 1: check tests and types.\nLine 2: check lint.\nLine 3: check docs.\n"
+    )
+    commit2 = _commit_files(
+        skill_repo,
+        {
+            "skills/code-review/SKILL.md": _skill_md(
+                "code-review", "Company code review checklist.", v2_body
+            ),
+            "skills/code-review/references/new-guide.md": (
+                "# New Guide\nAdded upstream.\n"
+            ),
+        },
+        "upstream update",
+    )
+
+    # Dry-run plan shows MERGEABLE + UPSTREAM_ADDED without mutating disk.
+    code, plan_payload = _run_cli(
+        ["update", str(project)], capsys=capsys, obj_dir=obj_dir
+    )
+    assert code == 0, plan_payload
+    assert plan_payload["mode"] == "read-only-plan"
+    assert plan_payload["skill_mixins"]["source_moved"] is True
+    statuses = {
+        item["path"]: item["classification"]
+        for item in plan_payload["skill_mixins"]["files"]
+    }
+    assert statuses[skill_rel] == "mergeable"
+    assert statuses[new_guide_rel] == "upstream-added"
+
+    # Apply with --adopt-added performs 3-way merge AND adopts the new upstream file.
+    code, apply_payload = _run_cli(
+        ["update", str(project), "--apply", "--adopt-added"],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0, apply_payload
+    assert apply_payload["mode"] == "applied"
+    merged_content = skill_file.read_text(encoding="utf-8")
+    assert "Line 1: check tests and types." in merged_content
+    assert "Local team note: run smoke suite." in merged_content
+    new_guide = project / new_guide_rel
+    assert new_guide.is_file()
+    assert SkillMixinsFile.load(fw_root).get("company-skills").commit == commit2
+
+    # Conflicting edit fails closed until resolved with --take-upstream.
+    skill_file.write_text(
+        merged_content.replace("Line 2: check lint.", "Line 2: LOCAL CONFLICT."),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _commit_files(
+        skill_repo,
+        {
+            "skills/code-review/SKILL.md": _skill_md(
+                "code-review",
+                "Company code review checklist.",
+                (
+                    "Line 1: check tests and types.\n"
+                    "Line 2: UPSTREAM CONFLICT.\n"
+                    "Line 3: check docs.\n"
+                ),
+            ),
+        },
+        "conflicting upstream edit",
+    )
+    code, conflict_payload = _run_cli(
+        ["update", str(project), "--apply"], capsys=capsys, obj_dir=obj_dir
+    )
+    assert code != 0
+    assert conflict_payload["error"]["code"] == "skill_mixin.conflict"
+
+    code, resolved_payload = _run_cli(
+        [
+            "update",
+            str(project),
+            "--apply",
+            "--take-upstream",
+            skill_rel,
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0, resolved_payload
+    assert "Line 2: UPSTREAM CONFLICT." in skill_file.read_text(encoding="utf-8")
+
+    # Local edit on one file before remove -> unmodified deleted, modified preserved!
+    ref_file.write_text("# Locally modified checklist\n", encoding="utf-8")
+    code, remove_payload = _run_cli(
+        ["skills", "mixin", "remove", "company-skills", "--project", str(project)],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0, remove_payload
+    assert not skill_file.exists()
+    assert ref_file.is_file()
+    assert ref_rel in remove_payload["preserved_modified_files"]
+
+
+def test_collision_fails_closed_and_explicit_override_replaces_and_protects(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    obj_dir = tmp_path / "obj"
+    project = _create_canonical_project(tmp_path / "app")
+    ctx = discover_project(project)
+    assert ctx is not None
+    skill_root = ctx.definition.skill_roots[0]
+
+    # Create a local skill to collide with.
+    existing_skill = project / f"{skill_root}/agent/local-check/SKILL.md"
+    existing_skill.parent.mkdir(parents=True, exist_ok=True)
+    existing_skill.write_text(
+        _skill_md("local-check", "Original project check skill.", "Original body.\n"),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    override_repo = tmp_path / "override-skills"
+    _init_git_repo(
+        override_repo,
+        {
+            "skills/local-check/SKILL.md": _skill_md(
+                "local-check",
+                "Mixin replacement check skill.",
+                "Mixin override body.\n",
+            ),
+        },
+    )
+
+    # Without --override: MUST fail closed with skill_mixin.collision.
+    code, err = _run_cli(
+        [
+            "skills",
+            "mixin",
+            "add",
+            f"{override_repo.as_uri()}#main",
+            "--project",
+            str(project),
+            "--id",
+            "org-overrides",
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code != 0
+    assert err["error"]["code"] == "skill_mixin.collision"
+    assert "Original body." in existing_skill.read_text(encoding="utf-8")
+
+    # Explicit --override local-check succeeds in place and projects shadowed-by!
+    code, ok = _run_cli(
+        [
+            "skills",
+            "mixin",
+            "add",
+            f"{override_repo.as_uri()}#main",
+            "--project",
+            str(project),
+            "--id",
+            "org-overrides",
+            "--override",
+            "local-check",
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0, ok
+    assert "Mixin override body." in existing_skill.read_text(encoding="utf-8")
+    FilesystemProjectValidationAdapter().validate(
+        project, require_authority_review=False, include_test_receipt=False
+    )
+
+    graph = project_authority_graph(project)
+    assert any(
+        edge.kind == "shadowed-by" and "mixin:org-overrides" in edge.label
+        for edge in graph.edges
+    )
+
+    # A second mixin attempting to override the same target fails closed!
+    other_repo = tmp_path / "other-override"
+    _init_git_repo(
+        other_repo,
+        {
+            "skills/local-check/SKILL.md": _skill_md(
+                "local-check", "Competing override."
+            ),
+        },
+    )
+    code, conflict_err = _run_cli(
+        [
+            "skills",
+            "mixin",
+            "add",
+            f"{other_repo.as_uri()}#main",
+            "--project",
+            str(project),
+            "--id",
+            "competing-overrides",
+            "--override",
+            "local-check",
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code != 0
+    assert conflict_err["error"]["code"] == "skill_mixin.override_conflict"
+
+
+def test_standalone_security_and_layer_confinement(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    obj_dir = tmp_path / "obj"
+    project = _create_canonical_project(tmp_path / "app")
+
+    # Reject specification-to-source skill.json inside standalone repo.
+    spec_repo = tmp_path / "spec-skill-repo"
+    _init_git_repo(
+        spec_repo,
+        {
+            "skills/bad-recipe/SKILL.md": _skill_md("bad-recipe", "A recipe."),
+            "skills/bad-recipe/skill.json": '{"schema": "test"}\n',
+        },
+    )
+    code, payload = _run_cli(
+        [
+            "skills",
+            "mixin",
+            "add",
+            f"{spec_repo.as_uri()}#main",
+            "--project",
+            str(project),
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code != 0
+    assert payload["error"]["code"] == "skill_mixin.spec_to_source_rejected"
+
+    # Reject symlink inside standalone skill tree.
+    symlink_repo = tmp_path / "symlink-skill-repo"
+    symlink_repo.mkdir()
+    _git(symlink_repo, "init", "-b", "main")
+    (symlink_repo / "skills/evil").mkdir(parents=True)
+    (symlink_repo / "skills/evil/SKILL.md").write_text(
+        _skill_md("evil", "Symlink test."), encoding="utf-8"
+    )
+    os.symlink("/etc/passwd", symlink_repo / "skills/evil/leak.txt")
+    _git(symlink_repo, "add", "-A")
+    _git(symlink_repo, "commit", "-m", "add symlink")
+    code, sym_err = _run_cli(
+        [
+            "skills",
+            "mixin",
+            "add",
+            f"{symlink_repo.as_uri()}#main",
+            "--project",
+            str(project),
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code != 0
+    assert sym_err["error"]["code"] == "skill_mixin.unsafe_entry"
+
+
+def test_catalog_copy_track_updates_on_litai_update(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    obj_dir = tmp_path / "obj"
+    source_repo = _create_canonical_project(tmp_path / "sibling-litai", "sibling-litai")
+    src_ctx = discover_project(source_repo)
+    assert src_ctx is not None
+    src_skill_root = src_ctx.definition.skill_roots[0]
+    sibling_skill = source_repo / f"{src_skill_root}/agent/shared-audit/SKILL.md"
+    sibling_skill.parent.mkdir(parents=True, exist_ok=True)
+    sibling_skill.write_text(
+        _skill_md("shared-audit", "Sibling shared audit skill.", "Audit v1.\n"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _git(source_repo, "init", "-b", "main")
+    _git(source_repo, "add", "-A")
+    _git(source_repo, "commit", "-m", "initial sibling")
+
+    dest_project = _create_canonical_project(tmp_path / "consumer-app", "consumer-app")
+    dest_ctx = discover_project(dest_project)
+    assert dest_ctx is not None
+    dest_skill_root = dest_ctx.definition.skill_roots[0]
+    code, copy_payload = _run_cli(
+        [
+            "catalog",
+            "copy",
+            f"git:{source_repo.as_uri()}#main",
+            "skill:agent/shared-audit",
+            "--project",
+            str(dest_project),
+            "--track",
+            "--id",
+            "sibling-audit",
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0, copy_payload
+    assert copy_payload["tracked"] is True
+    assert copy_payload["mixin"]["kind"] == "litai-catalog"
+    dest_skill = dest_project / f"{dest_skill_root}/agent/shared-audit/SKILL.md"
+    assert "Audit v1." in dest_skill.read_text(encoding="utf-8")
+
+    # Upstream sibling advances on main -> `litai update --apply` pulls & merges!
+    _commit_files(
+        source_repo,
+        {
+            f"{src_skill_root}/agent/shared-audit/SKILL.md": _skill_md(
+                "shared-audit", "Sibling shared audit skill.", "Audit v2.\n"
+            ),
+        },
+        "advance sibling skill",
+    )
+    code, update_payload = _run_cli(
+        ["update", str(dest_project), "--apply"], capsys=capsys, obj_dir=obj_dir
+    )
+    assert code == 0, update_payload
+    assert update_payload["mode"] == "applied"
+    assert "Audit v2." in dest_skill.read_text(encoding="utf-8")
+
+
+def test_native_adopted_project_supports_skill_mixins_and_update(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    obj_dir = tmp_path / "obj"
+    native_repo = tmp_path / "native-app"
+    _init_git_repo(native_repo, {"README.md": "# Existing native repo\n"})
+    code, adopt_payload = _run_cli(
+        [
+            "onboard",
+            "adopt",
+            str(native_repo),
+            "--project-id",
+            "native-app",
+            "--apply",
+            "--acknowledge",
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0, adopt_payload
+
+    skill_repo = tmp_path / "native-skills"
+    _init_git_repo(
+        skill_repo,
+        {
+            "skills/release-check/SKILL.md": _skill_md(
+                "release-check", "Native repo release check.", "Release v1.\n"
+            ),
+        },
+    )
+
+    code, add_payload = _run_cli(
+        [
+            "skills",
+            "mixin",
+            "add",
+            f"{skill_repo.as_uri()}#main",
+            "--project",
+            str(native_repo),
+            "--id",
+            "release-skills",
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0, add_payload
+    assert add_payload["skill_root_added"] == "litai/skills"
+    materialized = (
+        native_repo / "litai/skills/agent/mixins/release-skills/release-check/SKILL.md"
+    )
+    assert materialized.is_file()
+
+    # Upstream advances -> `litai update --apply` updates the native-adopted project!
+    _commit_files(
+        skill_repo,
+        {
+            "skills/release-check/SKILL.md": _skill_md(
+                "release-check", "Native repo release check.", "Release v2.\n"
+            ),
+        },
+        "advance native skill",
+    )
+    code, update_payload = _run_cli(
+        ["update", str(native_repo), "--apply"], capsys=capsys, obj_dir=obj_dir
+    )
+    assert code == 0, update_payload
+    assert update_payload["mode"] == "applied"
+    assert update_payload["source_moved"] is True
+    assert "Release v2." in materialized.read_text(encoding="utf-8")
+
+
+def test_parent_inheriting_project_protects_mixin_override_during_update(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    obj_dir = tmp_path / "obj"
+
+    # Parent Literate AI repo with two agent skills.
+    parent_repo = _create_canonical_project(tmp_path / "parent-litai", "parent-litai")
+    parent_ctx = discover_project(parent_repo)
+    assert parent_ctx is not None
+    p_skill_root = parent_ctx.definition.skill_roots[0]
+    (parent_repo / f"{p_skill_root}/agent/shared-base/SKILL.md").parent.mkdir(
+        parents=True, exist_ok=True
+    )
+    (parent_repo / f"{p_skill_root}/agent/shared-base/SKILL.md").write_text(
+        _skill_md("shared-base", "Parent base skill.", "Parent base v1.\n"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    (parent_repo / f"{p_skill_root}/agent/shared-overridden/SKILL.md").parent.mkdir(
+        parents=True, exist_ok=True
+    )
+    (parent_repo / f"{p_skill_root}/agent/shared-overridden/SKILL.md").write_text(
+        _skill_md(
+            "shared-overridden", "Parent overridden skill.", "Parent overridden v1.\n"
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _git(parent_repo, "init", "-b", "main")
+    _git(parent_repo, "add", "-A")
+    _git(parent_repo, "commit", "-m", "parent v1")
+
+    # Child project inherits from parent.
+    child_repo = tmp_path / "child-app"
+    old_obj = os.environ.get("OBJ_DIR")
+    os.environ["OBJ_DIR"] = str(obj_dir)
+    try:
+        initialize_project(
+            child_repo,
+            project_id="child-app",
+            parent_selection=RepositoryParentSelection.inherit(
+                (RepositoryParentReference(parent_repo.as_uri(), "main"),)
+            ),
+            bootstrap_tools=False,
+        )
+    finally:
+        if old_obj is None:
+            os.environ.pop("OBJ_DIR", None)
+        else:
+            os.environ["OBJ_DIR"] = old_obj
+    child_ctx = discover_project(child_repo)
+    assert child_ctx is not None
+    c_skill_root = child_ctx.definition.skill_roots[0]
+    base_skill = child_repo / f"{c_skill_root}/agent/shared-base/SKILL.md"
+    overridden_skill = child_repo / f"{c_skill_root}/agent/shared-overridden/SKILL.md"
+    assert "Parent base v1." in base_skill.read_text(encoding="utf-8")
+    assert "Parent overridden v1." in overridden_skill.read_text(encoding="utf-8")
+
+    # Attach standalone skill mixin overriding `shared-overridden`.
+    mixin_repo = tmp_path / "org-mixin"
+    _init_git_repo(
+        mixin_repo,
+        {
+            "skills/shared-overridden/SKILL.md": _skill_md(
+                "shared-overridden",
+                "Org mixin override.",
+                "Mixin v1 body.\n",
+            ),
+        },
+    )
+    code, add_payload = _run_cli(
+        [
+            "skills",
+            "mixin",
+            "add",
+            f"{mixin_repo.as_uri()}#main",
+            "--project",
+            str(child_repo),
+            "--id",
+            "org-mixin",
+            "--override",
+            "shared-overridden",
+        ],
+        capsys=capsys,
+        obj_dir=obj_dir,
+    )
+    assert code == 0, add_payload
+    assert "Mixin v1 body." in overridden_skill.read_text(encoding="utf-8")
+
+    # BOTH parent and mixin advance on main!
+    _commit_files(
+        parent_repo,
+        {
+            f"{p_skill_root}/agent/shared-base/SKILL.md": _skill_md(
+                "shared-base", "Parent base skill.", "Parent base v2.\n"
+            ),
+            f"{p_skill_root}/agent/shared-overridden/SKILL.md": _skill_md(
+                "shared-overridden",
+                "Parent overridden skill.",
+                "Parent overridden v2 (MUST NOT WIN).\n",
+            ),
+        },
+        "parent v2",
+    )
+    _commit_files(
+        mixin_repo,
+        {
+            "skills/shared-overridden/SKILL.md": _skill_md(
+                "shared-overridden",
+                "Org mixin override.",
+                "Mixin v2 body.\n",
+            ),
+        },
+        "mixin v2",
+    )
+
+    code, update_payload = _run_cli(
+        ["update", str(child_repo), "--apply"], capsys=capsys, obj_dir=obj_dir
+    )
+    assert code == 0, update_payload
+    assert update_payload["mode"] == "applied"
+    # Non-overridden parent skill updated cleanly from parent!
+    assert "Parent base v2." in base_skill.read_text(encoding="utf-8")
+    # Overridden skill updated from mixin and NOT overwritten by parent!
+    assert "Mixin v2 body." in overridden_skill.read_text(encoding="utf-8")
+    assert "MUST NOT WIN" not in overridden_skill.read_text(encoding="utf-8")

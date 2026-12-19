@@ -608,6 +608,11 @@
         "id": "CI-VELOCITY-HYGIENE-152"
       }
     ],
+    "1.5.3": [
+      {
+        "id": "SKILL-MIXIN-001"
+      }
+    ],
     "1.6.0": [
       {
         "id": "RETAINED-SCALE-LIMITS-001"

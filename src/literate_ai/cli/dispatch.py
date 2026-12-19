@@ -430,6 +430,10 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             from .skills import skills_check_enforcers_from_args
 
             return skills_check_enforcers_from_args(args)
+        if args.skills_command == "mixin":
+            from .skills import skills_mixin_from_args
+
+            return skills_mixin_from_args(args), 0
     if args.command == "prompt":
         if args.prompt_command == "translate":
             from .prompt import prompt_translate_from_args
@@ -1702,6 +1706,85 @@ def _parser() -> JsonArgumentParser:
         help="optional path to write the JSON enforcer or proof report",
     )
 
+    skills_mixin = skills_commands.add_parser(
+        "mixin",
+        help=(
+            "manage tracked external agent-skill mixins without changing "
+            "repository lineage"
+        ),
+        description=(
+            "Attach, inspect, or remove standalone external skill repositories "
+            "(ADR 0090). Mixins materialize local copies, fail closed on name or "
+            "path collisions unless explicitly overridden, and three-way merge "
+            "during `litai update`."
+        ),
+    )
+    skills_mixin_commands = skills_mixin.add_subparsers(
+        dest="skills_mixin_command", required=True, parser_class=JsonArgumentParser
+    )
+    skills_mixin_add = skills_mixin_commands.add_parser(
+        "add",
+        help="attach and materialize a tracked external agent-skill repository",
+    )
+    skills_mixin_add.add_argument(
+        "source",
+        help="Git URL or local repository path with optional #revision selector",
+    )
+    skills_mixin_add.add_argument("--project", default=".", help="project root")
+    skills_mixin_add.add_argument(
+        "--id",
+        dest="mixin_id",
+        default=None,
+        help="stable local mixin identifier (defaults to sanitized repository name)",
+    )
+    skills_mixin_add.add_argument(
+        "--source-path",
+        default=None,
+        help="subdirectory inside the source repo containing SKILL.md skills "
+        "(defaults to 'skills' if present, else '.')",
+    )
+    skills_mixin_add.add_argument(
+        "--include",
+        action="append",
+        default=[],
+        help="include only named skill(s) or relative path(s); repeatable",
+    )
+    skills_mixin_add.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        help="exclude named skill(s) or relative path(s); repeatable",
+    )
+    skills_mixin_add.add_argument(
+        "--override",
+        action="append",
+        default=[],
+        metavar="TARGET[=SOURCE]",
+        help="explicitly authorize replacing an existing skill by name; repeatable",
+    )
+    _add_repository_fetch_deadline_arguments(skills_mixin_add)
+
+    skills_mixin_list = skills_mixin_commands.add_parser(
+        "list",
+        help="list tracked skill mixins and moving catalog references",
+    )
+    skills_mixin_list.add_argument("--project", default=".", help="project root")
+
+    skills_mixin_remove = skills_mixin_commands.add_parser(
+        "remove",
+        help="remove a tracked skill mixin",
+    )
+    skills_mixin_remove.add_argument("mixin_id", help="mixin identifier to remove")
+    skills_mixin_remove.add_argument("--project", default=".", help="project root")
+    skills_mixin_remove.add_argument(
+        "--keep-local",
+        action="store_true",
+        help=(
+            "stop tracking upstream updates while preserving all materialized "
+            "local files"
+        ),
+    )
+
     prompt = commands.add_parser(
         "prompt",
         help="translate a direct user request into one bounded provider task",
@@ -1790,6 +1873,26 @@ def _parser() -> JsonArgumentParser:
         action="store_true",
         help="replace destination item if it already exists",
     )
+    catalog_copy_parser.add_argument(
+        "--track",
+        action="store_true",
+        help="persist the moving #revision selector in .literate/skill-mixins.json "
+        "and three-way merge updates during `litai update`",
+    )
+    catalog_copy_parser.add_argument(
+        "--id",
+        dest="mixin_id",
+        default=None,
+        help="stable mixin identifier when used with --track",
+    )
+    catalog_copy_parser.add_argument(
+        "--override",
+        action="append",
+        default=[],
+        metavar="TARGET[=SOURCE]",
+        help="explicitly authorize replacing an existing item when used with --track",
+    )
+    _add_repository_fetch_deadline_arguments(catalog_copy_parser)
 
     catalog_graph_parser = catalog_commands.add_parser(
         "graph",

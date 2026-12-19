@@ -670,6 +670,172 @@ class GitRepositorySnapshotProvider:
                                 raise
             return result
 
+    def list_raw_tree(
+        self,
+        reference: RepositoryParentReference,
+        *,
+        subpaths: tuple[str, ...] = (),
+    ) -> tuple[str, tuple[tuple[str, bytes, str], ...]]:
+        """Resolve a Git reference and list raw tree entries without checkout."""
+
+        for subpath in subpaths:
+            parsed = PurePosixPath(subpath)
+            if (
+                not subpath
+                or parsed.is_absolute()
+                or parsed.as_posix() != subpath
+                or ".." in parsed.parts
+                or "\\" in subpath
+            ):
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_unsafe",
+                    f"unsafe repository tree subpath: {subpath!r}",
+                )
+        with self._locked_repository(reference.repository_url) as repository:
+            revision = self._resolve_revision(repository, reference)
+            args: list[str] = ["ls-tree", "-r", "-z", "--full-tree", revision]
+            if subpaths:
+                args.extend(["--", *subpaths])
+            result = self._run(repository, *args)
+            if result.returncode != 0:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_unavailable",
+                    "repository tree could not be read",
+                )
+            records = tuple(item for item in result.stdout.split(b"\0") if item)
+            if len(records) > _MAX_CATALOG_FILES * 4:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_oversized",
+                    "repository tree exceeds the tracked-file limit",
+                )
+            entries: list[tuple[str, bytes, str]] = []
+            for record in records:
+                metadata, separator, raw_path = record.partition(b"\t")
+                fields = metadata.split(b" ")
+                if not separator or len(fields) != 3:
+                    raise GitRepositoryLineageError(
+                        "repository_lineage.catalog_invalid",
+                        "repository tree contains an invalid Git record",
+                    )
+                mode, object_type, object_id = fields
+                try:
+                    path = raw_path.decode("utf-8", errors="strict")
+                except UnicodeDecodeError as exc:
+                    raise GitRepositoryLineageError(
+                        "repository_lineage.catalog_invalid",
+                        "repository tree paths must be UTF-8",
+                    ) from exc
+                parsed = PurePosixPath(path)
+                if (
+                    parsed.is_absolute()
+                    or parsed.as_posix() != path
+                    or ".." in parsed.parts
+                    or "\\" in path
+                ):
+                    raise GitRepositoryLineageError(
+                        "repository_lineage.catalog_unsafe",
+                        f"repository tree contains an unsafe path: {path!r}",
+                    )
+                if object_type != b"blob" or mode not in {b"100644", b"100755"}:
+                    entries.append((path, mode, ""))
+                    continue
+                entries.append((path, mode, object_id.decode("ascii")))
+            return revision, tuple(entries)
+
+    def read_raw_blobs(
+        self,
+        reference: RepositoryParentReference,
+        commit: str,
+        entries: tuple[tuple[str, str], ...],
+    ) -> dict[str, bytes]:
+        """Read exact blob payloads for selected tree entries without checkout."""
+
+        if not entries:
+            return {}
+        if len(entries) > _MAX_CATALOG_FILES:
+            raise GitRepositoryLineageError(
+                "repository_lineage.catalog_oversized",
+                "selected repository files exceed the tracked-file limit",
+            )
+        with self._locked_repository(reference.repository_url) as repository:
+            self._ensure_blobs(
+                repository,
+                reference.repository_url,
+                commit,
+                (oid for _, oid in entries),
+                requested_revision=reference.requested_revision,
+            )
+            batch_input = "".join(f"{oid}\n" for _, oid in entries).encode("ascii")
+            try:
+                batch = self._run(
+                    repository,
+                    "cat-file",
+                    "--batch",
+                    input_bytes=batch_input,
+                    stdout_limit_bytes=_MAX_CATALOG_BYTES + len(entries) * 128,
+                )
+            except GitRepositoryLineageError as exc:
+                if exc.code == "repository_lineage.git_output_limit":
+                    raise GitRepositoryLineageError(
+                        "repository_lineage.catalog_oversized",
+                        "selected repository files exceed the total byte limit",
+                    ) from exc
+                raise
+            if batch.returncode != 0:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_unavailable",
+                    "repository blob could not be read",
+                )
+        payload = batch.stdout
+        offset = 0
+        blobs: dict[str, bytes] = {}
+        total = 0
+        for path, oid in entries:
+            newline = payload.find(b"\n", offset)
+            if newline == -1:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_unavailable",
+                    "repository blob could not be read",
+                )
+            header = payload[offset:newline]
+            prefix = f"{oid} blob ".encode("ascii")
+            if not header.startswith(prefix):
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_unavailable",
+                    "repository blob could not be read",
+                )
+            try:
+                size = int(header[len(prefix) :])
+            except ValueError as exc:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_invalid",
+                    "repository blob header is invalid",
+                ) from exc
+            total += size
+            if total > _MAX_CATALOG_BYTES:
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_oversized",
+                    "selected repository files exceed the total byte limit",
+                )
+            content_start = newline + 1
+            content_end = content_start + size
+            if (
+                content_end >= len(payload)
+                or payload[content_end : content_end + 1] != b"\n"
+            ):
+                raise GitRepositoryLineageError(
+                    "repository_lineage.catalog_unavailable",
+                    "repository blob could not be read",
+                )
+            blobs[path] = payload[content_start:content_end]
+            offset = content_end + 1
+        if offset != len(payload):
+            raise GitRepositoryLineageError(
+                "repository_lineage.catalog_invalid",
+                "repository blob stream contained trailing data",
+            )
+        return blobs
+
     def catalog(self, node) -> ResolvedRepositoryCatalog:
         """Read declared catalog roots at one locked revision without checkout."""
 

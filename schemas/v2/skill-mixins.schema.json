@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:literate-ai:schema:v2:skill-mixins-contracts",
+  "title": "Tracked external skill mixins and moving catalog reference contracts",
+  "oneOf": [
+    {"$ref": "literate-ai/skill-mixins@1"},
+    {"$ref": "literate-ai/skill-mixin@1"},
+    {"$ref": "literate-ai/skill-mixin-override@1"}
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "commit_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "mixin_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "nullable_string": {
+      "oneOf": [
+        {"type": "string", "minLength": 1, "maxLength": 4096},
+        {"type": "null"}
+      ]
+    },
+    "skill_mixin_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "source_path", "identity"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "source_path": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "identity": {"$ref": "urn:literate-ai:schema:v2:skill-mixins-contracts#/$defs/sha256"}
+      }
+    },
+    "skill_mixin_override": {
+      "$id": "literate-ai/skill-mixin-override@1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "target", "source", "target_path"],
+      "properties": {
+        "schema": {"const": "literate-ai/skill-mixin-override@1"},
+        "target": {"type": "string", "minLength": 1, "maxLength": 512},
+        "source": {"type": "string", "minLength": 1, "maxLength": 512},
+        "target_path": {"$ref": "urn:literate-ai:schema:v2:skill-mixins-contracts#/$defs/nullable_string"}
+      }
+    },
+    "skill_mixin": {
+      "$id": "literate-ai/skill-mixin@1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "mixin_id",
+        "kind",
+        "source_url",
+        "revision",
+        "commit",
+        "source_path",
+        "destination_root",
+        "include",
+        "exclude",
+        "overrides",
+        "source_project_id",
+        "files"
+      ],
+      "properties": {
+        "schema": {"const": "literate-ai/skill-mixin@1"},
+        "mixin_id": {"$ref": "urn:literate-ai:schema:v2:skill-mixins-contracts#/$defs/mixin_id"},
+        "kind": {"enum": ["standalone-skills", "litai-catalog"]},
+        "source_url": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 512},
+        "commit": {"$ref": "urn:literate-ai:schema:v2:skill-mixins-contracts#/$defs/commit_sha"},
+        "source_path": {"$ref": "urn:literate-ai:schema:v2:skill-mixins-contracts#/$defs/nullable_string"},
+        "destination_root": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "include": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512}
+        },
+        "exclude": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512}
+        },
+        "overrides": {
+          "type": "array",
+          "items": {"$ref": "urn:literate-ai:schema:v2:skill-mixins-contracts#/$defs/skill_mixin_override"}
+        },
+        "source_project_id": {"$ref": "urn:literate-ai:schema:v2:skill-mixins-contracts#/$defs/nullable_string"},
+        "files": {
+          "type": "array",
+          "items": {"$ref": "urn:literate-ai:schema:v2:skill-mixins-contracts#/$defs/skill_mixin_file"}
+        }
+      }
+    },
+    "skill_mixins": {
+      "$id": "literate-ai/skill-mixins@1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "mixins"],
+      "properties": {
+        "schema": {"const": "literate-ai/skill-mixins@1"},
+        "mixins": {
+          "type": "array",
+          "items": {"$ref": "urn:literate-ai:schema:v2:skill-mixins-contracts#/$defs/skill_mixin"}
+        }
+      }
+    }
+  }
+}

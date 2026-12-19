@@ -103,7 +103,11 @@ class UpdateBases:
         root = self.root
         self.original = content
         self.blobs: dict[str, bytes] = {}
-        self.scopes: dict[str, dict[str, str]] = {"framework": {}, "catalog": {}}
+        self.scopes: dict[str, dict[str, str]] = {
+            "framework": {},
+            "catalog": {},
+            "mixin": {},
+        }
         self.sources: dict[str, str] = {}
         self.created_directories: list[Path] = []
         self.entry_count = 0
@@ -121,13 +125,17 @@ class UpdateBases:
             if len(self.original) > MAX_BYTES:
                 raise ValueError("checkpoint exceeds byte limit")
             value = json.loads(self.original)
+            required_keys = {"schema", "blobs", "framework", "catalog", "sources"}
+            allowed_keys = required_keys | {"mixin"}
             if (
                 not isinstance(value, dict)
-                or set(value) != {"schema", "blobs", "framework", "catalog", "sources"}
+                or not required_keys.issubset(value)
+                or not set(value).issubset(allowed_keys)
                 or value["schema"] != SCHEMA
             ):
                 raise ValueError("unsupported checkpoint")
-            inventories = (*self.scopes, "blobs", "sources")
+            present_scopes = tuple(scope for scope in self.scopes if scope in value)
+            inventories = (*present_scopes, "blobs", "sources")
             if any(not isinstance(value[key], dict) for key in inventories):
                 raise ValueError("checkpoint inventories must be mappings")
             self.entry_count = sum(len(value[key]) for key in inventories)
@@ -138,7 +146,7 @@ class UpdateBases:
                 if digest(content) != key:
                     raise ValueError("base content identity mismatch")
                 self.blobs[key] = content
-            for scope in self.scopes:
+            for scope in present_scopes:
                 for relative, key in value[scope].items():
                     safe_path(root, relative)
                     if relative.startswith(self.metadata_prefix):
@@ -188,22 +196,19 @@ class UpdateBases:
             "literate_ai.adapters.project_updates", "ProjectUpdateError"
         )
 
-        content = (
-            json.dumps(
-                {
-                    "schema": SCHEMA,
-                    **self.scopes,
-                    "sources": self.sources,
-                    "blobs": {
-                        key: base64.b64encode(blob).decode("ascii")
-                        for key, blob in sorted(self.blobs.items())
-                    },
-                },
-                sort_keys=True,
-                indent=2,
-            )
-            + "\n"
-        ).encode()
+        payload: dict[str, object] = {
+            "schema": SCHEMA,
+            "framework": self.scopes["framework"],
+            "catalog": self.scopes["catalog"],
+            "sources": self.sources,
+            "blobs": {
+                key: base64.b64encode(blob).decode("ascii")
+                for key, blob in sorted(self.blobs.items())
+            },
+        }
+        if self.scopes["mixin"]:
+            payload["mixin"] = self.scopes["mixin"]
+        content = (json.dumps(payload, sort_keys=True, indent=2) + "\n").encode()
         if len(content) > MAX_BYTES:
             raise ProjectUpdateError(
                 "project.update_base_oversized", "update baseline exceeds byte limit"

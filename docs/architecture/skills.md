@@ -376,3 +376,28 @@ test-result contracts that own them.
 Use `litai plan COMPONENT ...` to inspect exactly which skills will be supplied
 before invoking a coding CLI. Use `litai project validate` to verify the project-wide
 skill graph, including manifests not selected by that one recipe.
+
+## Tracked external skill mixins
+
+Projects often need agent skills from standalone non-Literate-AI repositories (such
+as organization skill libraries or community collections) or moving catalog items
+from sibling Literate AI repositories without altering their repository parent
+chain (`.literate/repository-parent.json`). Under
+[ADR 0090](../decisions/0090-tracked-skill-mixins.md), tracked horizontal mixins are
+recorded in `.literate/skill-mixins.json` (`literate-ai/skill-mixins@1`):
+
+- `litai skills mixin add URL[#REV]` reads standalone repositories via non-executing
+  bare-Git plumbing (no checkout, hooks, filters, symlinks, or submodules), confines
+  standalone repos strictly to the agent-skill layer (`SKILL.md` directories;
+  `skill.json` generation recipes are rejected), fails closed on skill name or path
+  collisions unless explicitly authorized via `--override TARGET[=SOURCE]`, and
+  materializes local copies under `<primary-skill-root>/agent/mixins/<mixin_id>/`
+  (or at the overridden target coordinate). Native-adopted projects (`--profile native`)
+  are supported and automatically declare `litai/skills` in `litai/literate.project.json`.
+- `litai catalog copy URL[#REV] KIND:NAME ... --track` retains the moving selector
+  as a `litai-catalog` mixin entry alongside `.literate/imports.json`.
+- `litai update` automatically pulls moving mixin refs and three-way merges updates
+  via the `mixin` scope of `.literate/update-bases.json`, while suppressing parent
+  and framework overwrites on mixin-overridden paths.
+- `litai graph` projects each tracked mixin horizontally as a `mixin:<id>` node with
+  `mixin-provides` (and `shadowed-by` for overrides) edges, never as `repository-parent`.

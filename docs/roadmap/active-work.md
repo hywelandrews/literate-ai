@@ -2132,3 +2132,23 @@ the active queue.
 
 - **Depends on:** none
 - **Historical disposition:** Reconciled pre-1.4 backlog item not in active 1.4.0/1.5.0 release manifests; [preserved original entry](../history/roadmap/reconciled-pre-1.4-backlog.md#issue-resolution-001-resolve-all-open-issues-with-verified-closure).
+
+### [x] SKILL-MIXIN-001 — Tracked external skill mixins and moving catalog references
+
+- **Release target:** 1.5.3
+- **Decision:** [ADR 0090](../decisions/0090-tracked-skill-mixins.md) (`Accepted` on `2026-12-18` by directing user Jordan Hubbard under [ADR 0006](../decisions/0006-significant-feature-request-governance.md); explicitly approved by directing user for `1.5.3` on `release/1.5.x`)
+- **Priority:** P1
+- **Owner:** framework core, skill catalogs, CLI, and project update pipeline
+- **Direction:** Support standalone non-Literate-AI skill repositories and moving catalog references as horizontal per-project mixins (not repository inheritance), materialized locally and automatically updated via three-way merge during litai update, including on native-adopted projects.
+- **Conclusion:** Accepted ADR 0090 (docs/decisions/0090-tracked-skill-mixins.md) for 1.6.0: persist moving references in .literate/skill-mixins.json (literate-ai/skill-mixins@1), reuse non-executing bare-Git plumbing, confine standalone repos to the agent-skill layer, fail closed on name/path collisions unless explicitly authorized with --override, add litai skills mixin add/list/remove plus --track on litai catalog copy, integrate three-way mixin updates into litai update (including --profile native), and project mixin provenance in litai graph.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Add `schemas/v2/skill-mixins.schema.json` (registered in `schemas/v2/index.json`, `schemas/v2/compatibility.json`, and `src/literate_ai/schema_catalog.py`), typed contracts (`src/literate_ai/contracts/skill_mixins.py`), and backward-compatible `mixin` scope in `UpdateBases` (`src/literate_ai/adapters/update_merge.py`)
+  - [x] Implement non-executing standalone skill discovery (`GitRepositorySnapshotProvider.list_raw_tree`/`read_raw_blobs`), fail-closed collision/override resolution, and plan/apply/rollback adapter (`src/literate_ai/adapters/skill_mixins.py`)
+  - [x] Add `litai skills mixin add/list/remove` CLI verbs and `--track` (`--id`, `--override`) support on `litai catalog copy` (`src/literate_ai/cli/dispatch.py`, `src/literate_ai/cli/skills.py`, `src/literate_ai/cli/catalog.py`)
+  - [x] Integrate three-way skill-mixin planning, merge, override-path suppression, and atomic rollback into `litai update` for canonical, contained, parent-inheriting, and native-adopted projects (`src/literate_ai/cli/project.py`, `src/literate_ai/adapters/repository_updates.py`)
+  - [x] Project tracked mixins and shadowed overrides into `litai graph` (`src/literate_ai/project_authority_graph.py`) and update user/architecture documentation (`docs/user/configuration-and-cli.md`, `docs/architecture/skills.md`) and `CHANGELOG.md`
+- **Evidence:**
+  - [x] `pytest -n 0 tests/smoke/test_skill_mixins.py tests/smoke/test_catalog_import.py tests/smoke/test_agent_skill_catalog.py tests/smoke/test_cli_help.py tests/critical/test_schema_catalog_check_scope.py tests/critical/test_published_schema_immutability.py` passed (`41 passed in 60.65s`), covering standalone skill mixins, fail-closed collisions, explicit `--override`, parent-override protection on `litai update`, three-way moving-ref merges & conflict resolution, `litai catalog copy --track`, native-adopted projects (`--profile native`), security rejection of symlinks and `skill.json`, schema catalog validation, and horizontal `litai graph` projection
+  - [x] `ruff check` (0 errors), `litai project validate .` (exit 0), and `litai skills check-enforcers` (exit 0) passed

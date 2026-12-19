@@ -190,15 +190,106 @@ def catalog_copy_from_args(args) -> dict[str, Any]:
     dest = Path(getattr(args, "project", ".")).resolve()
     source = args.source
     items = args.item or []
-    overwrite = getattr(args, "overwrite", False)
+    overwrite = bool(getattr(args, "overwrite", False))
+    track = bool(getattr(args, "track", False))
+    raw_overrides = tuple(getattr(args, "override", None) or ())
+    mixin_id = getattr(args, "mixin_id", None)
     if not items:
         raise CliFailure(
             "cli.usage", "at least one item spec required, e.g. flavor:openscad"
         )
+    if (mixin_id is not None or raw_overrides) and not track:
+        raise CliFailure(
+            "cli.usage", "--id and --override on `catalog copy` require --track"
+        )
+
+    overrides = ()
+    deadline_policy = None
+    track_source = source
+    if track:
+        from literate_ai.adapters.repository_lineage import (
+            GitRepositoryLineageError,
+            GitRepositorySnapshotProvider,
+            default_repository_lineage_cache_root,
+            repository_parent_reference,
+        )
+        from literate_ai.adapters.skill_mixins import (
+            SkillMixinError,
+            register_tracked_catalog_mixin,
+        )
+        from literate_ai.contracts import parse_override_spec
+        from literate_ai.contracts._validation import ContractValidationError
+
+        from .repository_fetch_deadlines import repository_fetch_deadlines_from_args
+
+        if source.startswith("git:") and not source.startswith("git://"):
+            track_source = source[4:]
+        elif source.startswith("local:"):
+            track_source = source[6:]
+        try:
+            overrides = tuple(parse_override_spec(raw) for raw in raw_overrides)
+            deadline_policy = repository_fetch_deadlines_from_args(args).policy
+            reference = repository_parent_reference(track_source, base=dest)
+            GitRepositorySnapshotProvider(
+                default_repository_lineage_cache_root(),
+                deadline_policy=deadline_policy,
+            ).list_raw_tree(reference)
+        except ContractValidationError as exc:
+            raise CliFailure("skill_mixin.invalid", str(exc)) from exc
+        except GitRepositoryLineageError as exc:
+            raise CliFailure(
+                "skill_mixin.invalid_source",
+                f"--track requires a reachable Git repository source: {exc.message}",
+            ) from exc
+
     try:
-        result = catalog_copy(dest, source, items, overwrite=overwrite)
+        result = catalog_copy(
+            dest,
+            source,
+            items,
+            overwrite=bool(overwrite or overrides),
+        )
     except CatalogImportError as exc:
         raise CliFailure(exc.code, exc.message) from exc
+
+    if track:
+        from literate_ai.adapters.skill_mixins import (
+            SkillMixinError,
+            register_tracked_catalog_mixin,
+        )
+        from literate_ai.contracts.catalog_imports import CatalogImportsFile
+        from literate_ai.projects import discover_project
+
+        project = discover_project(dest)
+        assert project is not None
+        imports_file = CatalogImportsFile.load(project.framework_root)
+        copied_pairs = {
+            tuple(spec.split(":", 1)) for spec in items if ":" in spec
+        }
+        copied_files: list[tuple[str, str, bytes]] = []
+        for entry in imports_file.imports:
+            if (entry.kind, entry.name) in copied_pairs:
+                for imported_file in entry.files:
+                    disk = project.root / imported_file.path
+                    if disk.is_file():
+                        copied_files.append(
+                            (imported_file.path, imported_file.path, disk.read_bytes())
+                        )
+        try:
+            record = register_tracked_catalog_mixin(
+                project.root,
+                source_spec=track_source,
+                items=tuple(items),
+                source_project_id=str(result["source"]),
+                copied_files=tuple(copied_files),
+                mixin_id=mixin_id,
+                overrides=overrides,
+                deadline_policy=deadline_policy,
+            )
+        except SkillMixinError as exc:
+            raise CliFailure(exc.code, exc.message) from exc
+        result = {**result, "tracked": True, "mixin": record.to_dict()}
+
     return {"schema": CATALOG_COPY_SCHEMA, **result}
 
 
