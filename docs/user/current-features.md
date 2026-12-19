@@ -2,7 +2,7 @@
 
 This page is the version-aware map of Literate AI's operator-visible features.
 The source tree on `main` is the **1.6.0 development line**. The latest published
-release is **1.5.1**. A feature
+release prior to `1.5.3` is **1.5.2**. A feature
 described as *current development* below may therefore be newer than the latest wheel.
 Use the [release page](https://github.com/jordanhubbard/literate-ai/releases/latest)
 for published artifacts and the [active queue](../roadmap/active-work.md) for unfinished
@@ -25,23 +25,24 @@ qualification.
 | CycloneDX and package custody | Source and resolved dependency graphs, cache identities, package plans, constructed bytes, and independent package verification remain distinct (including remote `.deb` and per-unit retained packaging foundations). | [Caches, packages, and publication](caches-packages-publication.md) |
 | HTML repository explorer | A generated, single-file, provenance-bound view of effective repositories, Components, Flavors, skills, identities, and selected source excerpts. | [HTML repository explorer](html-repository-explorer.md) |
 | Tiered CI & bounded release trains | Release publication checks a machine-readable goal ledger, enforces `release_train` scope/WIP caps (`1.6.0+`), supports parallel release lines and patch-ID lane reuse, and tiers non-core CI packs on demand (ADRs 0084, 0085). | [Project releases](../architecture/project-releases.md) |
+| Tracked external skill mixins | Horizontal per-project composition of standalone agent-skill Git repositories (`litai skills mixin add/list/remove`) and moving catalog references (`litai catalog copy --track`) with three-way merge updates via `litai update` and horizontal `litai graph` projection (ADR 0090). | [Configuration and CLI](configuration-and-cli.md) |
 
 ## Current development emphasis
 
-The `1.5.x` release line builds on the shipped `v1.5.0`/`v1.5.1` release train (which delivered
+The `1.5.x` release line builds on the shipped `v1.5.0`/`v1.5.1`/`v1.5.2` releases (which delivered
 `litai/` containment, production action-DAG scheduling with verified LAN shared
 caches, native-child transactions, authored graph qualification, tiered CI,
 restored Linux/macOS/Windows Tier 3 qualification, Python 3.15 wheels,
-adoption/update reliability fixes, and refreshed 14-lab, short-course,
-overview, and conference collateral) rather than introducing a second
-orchestration system. Deferred platform and scale programs
-(`RETAINED-SCALE-LIMITS-001`, `RETAINED-UNIT-PACKAGE-001`, `HOST-WINARM-001`,
-`COMMAND-WORKER-001`, `WORKER-001`, and `SDLC-001`) continue on `main` for `1.6.0`,
-while the `1.5.2` patch release delivers contained identity-migration history
+adoption/update reliability fixes, refreshed 14-lab, short-course,
+overview, and conference collateral, contained identity-migration history
 validation, content-addressed Mermaid caching, scoped documentation and test
 impact analysis, multi-component incremental source-cache isolation, SCC
-dissolution, CI velocity/tier hygiene, and structural mistake enforcers.
-Unchecked acceptance items on `main` are not release claims.
+dissolution, CI velocity/tier hygiene, and structural mistake enforcers) rather
+than introducing a second orchestration system. Deferred platform and scale programs
+(`RETAINED-SCALE-LIMITS-001`, `RETAINED-UNIT-PACKAGE-001`, `HOST-WINARM-001`,
+`COMMAND-WORKER-001`, `WORKER-001`, and `SDLC-001`) continue on `main` for `1.6.0`,
+while the `1.5.3` release adds tracked external skill mixins and moving catalog
+references (`SKILL-MIXIN-001`, ADR 0090). Unchecked acceptance items on `main` are not release claims.
 
 The 1.5.x release line (and earlier 1.3.1 patch line) has its own published release
 record and historical goal manifest. Work on `main` does not retroactively change a
