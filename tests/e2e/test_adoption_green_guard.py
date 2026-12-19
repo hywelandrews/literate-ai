@@ -290,6 +290,48 @@ class AdoptionGreenGuardTests(unittest.TestCase):
             self.assertEqual(ctx.exception.report["summary"]["failed"], 1)
             self.assertIn("COPY missing failed", ctx.exception.message)
 
+    def test_green_guard_binds_integer_process_pid_to_job_ownership(self) -> None:
+        repo = self.base / "bind-pid-repo"
+        _init_git_repo(
+            repo,
+            {
+                "Makefile": "test:\n\t@python3 -c \"print('ok')\"\n",
+            },
+        )
+        bound_pids: list[object] = []
+
+        class _RecordingOwnership:
+            popen_options: dict[str, object] = {}
+
+            def bind(self, pid: object) -> None:
+                bound_pids.append(pid)
+
+            def close(self) -> None:
+                return None
+
+        passing_check = GreenGuardCheck(
+            category="test",
+            name="unit-pid-check",
+            command="python -c pass",
+            argv=(sys.executable, "-c", "print('ok')"),
+            evidence="Makefile",
+        )
+        with (
+            mock.patch(
+                "literate_ai.adapters.adoption_green_guard.discover_green_guard_checks",
+                return_value=[passing_check],
+            ),
+            mock.patch(
+                "literate_ai.adapters.adoption_green_guard.create_process_tree_ownership",
+                return_value=_RecordingOwnership(),
+            ),
+        ):
+            report = evaluate_adoption_green_guard(repo)
+        self.assertEqual(report["status"], "green")
+        self.assertEqual(len(bound_pids), 1)
+        self.assertIsInstance(bound_pids[0], int)
+        self.assertGreater(bound_pids[0], 0)  # type: ignore[arg-type]
+
 
 if __name__ == "__main__":
     unittest.main()

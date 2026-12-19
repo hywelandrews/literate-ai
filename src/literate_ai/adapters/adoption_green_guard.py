@@ -638,7 +638,7 @@ def _run_one_check(
             **ownership.popen_options,
         }
         process = subprocess.Popen(argv, **popen_kwargs)
-        ownership.bind(process)
+        ownership.bind(process.pid)
         try:
             stdout_bytes, stderr_bytes = process.communicate(timeout=timeout_seconds)
             elapsed_ms = int((time.monotonic() - started) * 1000)
@@ -700,6 +700,11 @@ def _run_one_check(
             ),
         }
     finally:
+        if process is not None and process.poll() is None:
+            try:
+                terminate_process_tree(process, ownership=ownership)
+            except Exception:
+                pass
         if ownership is not None:
             try:
                 ownership.close()
@@ -798,23 +803,39 @@ def evaluate_adoption_green_guard(
     if checks:
         runnable = any(c.skip_reason is None and c.argv is not None for c in checks)
         if runnable:
-            with tempfile.TemporaryDirectory(prefix="litai-green-guard-") as tmp:
+            with tempfile.TemporaryDirectory(
+                prefix="litai-green-guard-",
+                ignore_cleanup_errors=True,
+            ) as tmp:
                 tmp_root = Path(tmp)
                 workspace = tmp_root / "repo"
                 shim_dir = tmp_root / "bin"
                 shim_dir.mkdir(parents=True, exist_ok=True)
                 _copy_isolated_tree(resolved, workspace)
                 env = _prepare_execution_env(shim_dir)
-                for check in checks:
-                    results.append(
-                        _run_one_check(
-                            check,
-                            workspace=workspace,
-                            temp_root=tmp_root,
-                            env=env,
-                            timeout_seconds=timeout_seconds,
+                try:
+                    for check in checks:
+                        results.append(
+                            _run_one_check(
+                                check,
+                                workspace=workspace,
+                                temp_root=tmp_root,
+                                env=env,
+                                timeout_seconds=timeout_seconds,
+                            )
                         )
-                    )
+                finally:
+                    # Windows Defender / recently-exited child processes can hold
+                    # transient directory handles for a few milliseconds.
+                    for attempt in range(5):
+                        try:
+                            shutil.rmtree(workspace)
+                            break
+                        except FileNotFoundError:
+                            break
+                        except OSError:
+                            if attempt < 4:
+                                time.sleep(0.05 * (attempt + 1))
         else:
             for check in checks:
                 results.append(
