@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "catalog_id": "urn:literate-ai:schema-catalog:v2",
-  "release": "1.5.2",
+  "release": "1.5.3",
   "dialect": "https://json-schema.org/draft/2020-12/schema",
   "compatibility": "compatibility.json",
   "schemas": [
