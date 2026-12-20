@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import errno
 import hashlib
 import io
@@ -18,6 +19,7 @@ import zipfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -54,7 +56,7 @@ def _reset_setuptools_wheel_staging() -> None:
 def _git(*arguments: str) -> str | None:
     try:
         completed = subprocess.run(
-            ("git", "-C", str(_ROOT), *arguments),
+            ("git", "--no-optional-locks", "-C", str(_ROOT), *arguments),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -144,7 +146,7 @@ def _resolve_origin_to_inject() -> bytes | None:
     stale generated origin file exists inside a Git checkout.
     """
 
-    if _ORIGIN.exists():
+    if _ORIGIN.exists() or _ORIGIN.is_symlink():
         if (_ROOT / ".git").exists():
             raise RuntimeError(
                 "source checkout contains a stale generated distribution-origin "
@@ -305,13 +307,7 @@ def _inject_origin_into_wheel(wheel_path: Path, origin_bytes: bytes) -> None:
                         if not inserted_row:
                             updated.append(new_row)
                         raw = ("\n".join(updated) + "\n").encode("utf-8")
-                    out_info = zipfile.ZipInfo(
-                        filename=info.filename, date_time=info.date_time
-                    )
-                    out_info.compress_type = info.compress_type
-                    out_info.create_system = info.create_system
-                    out_info.external_attr = info.external_attr
-                    zout.writestr(out_info, raw)
+                    zout.writestr(copy.copy(info), raw)
                 if not origin_inserted:
                     zout.writestr(origin_info, origin_bytes)
         os.replace(temp_path, wheel_path)
@@ -321,7 +317,7 @@ def _inject_origin_into_wheel(wheel_path: Path, origin_bytes: bytes) -> None:
 
 
 def _inject_origin_into_sdist(sdist_path: Path, origin_bytes: bytes) -> None:
-    """Embed ``src/literate_ai/_distribution_origin.json`` into a built sdist tarball."""
+    """Embed the origin resource and update the sdist source inventory."""
 
     temp_path = sdist_path.with_name(f".{sdist_path.name}.{os.getpid()}.tmp")
     try:
@@ -343,39 +339,30 @@ def _inject_origin_into_sdist(sdist_path: Path, origin_bytes: bytes) -> None:
             origin_member_name = f"{prefix}/src/literate_ai/_distribution_origin.json"
             if any(member.name == origin_member_name for member in members):
                 raise RuntimeError(f"built sdist already contains {origin_member_name}")
-            sources_name = next(
-                (
-                    member.name
-                    for member in members
-                    if member.name.startswith(f"{prefix}/")
-                    and member.name.endswith(".egg-info/SOURCES.txt")
-                ),
-                None,
+            (sources,) = (
+                member
+                for member in members
+                if member.name.startswith(f"{prefix}/")
+                and member.name.endswith(".egg-info/SOURCES.txt")
+                and member.isfile()
             )
             with tarfile.open(temp_path, "w:gz") as tout:
                 for member in members:
-                    extracted = tin.extractfile(member)
-                    if extracted is None:
+                    if not member.isfile():
                         tout.addfile(member)
                         continue
-                    data = extracted.read()
-                    if member.name == sources_name:
-                        lines = data.decode("utf-8").splitlines()
-                        rel = "src/literate_ai/_distribution_origin.json"
-                        if rel not in lines:
-                            lines.append(rel)
-                        data = ("\n".join(lines) + "\n").encode("utf-8")
-                        updated_info = tarfile.TarInfo(name=member.name)
-                        updated_info.size = len(data)
-                        updated_info.mtime = member.mtime
-                        updated_info.mode = member.mode
-                        updated_info.uid = member.uid
-                        updated_info.gid = member.gid
-                        updated_info.uname = member.uname
-                        updated_info.gname = member.gname
-                        tout.addfile(updated_info, io.BytesIO(data))
-                    else:
-                        tout.addfile(member, io.BytesIO(data))
+                    with tin.extractfile(member) as extracted:
+                        if member is sources:
+                            lines = extracted.read().decode("utf-8").splitlines()
+                            rel = "src/literate_ai/_distribution_origin.json"
+                            if rel not in lines:
+                                lines.append(rel)
+                            data = ("\n".join(lines) + "\n").encode("utf-8")
+                            member = copy.copy(member)
+                            member.size = len(data)
+                            tout.addfile(member, io.BytesIO(data))
+                        else:
+                            tout.addfile(member, extracted)
                 origin_info = tarfile.TarInfo(name=origin_member_name)
                 origin_info.size = len(origin_bytes)
                 origin_info.mtime = init_member.mtime
@@ -398,48 +385,60 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
         # removed from source.  A wheel is release authority, so it must be projected
         # from current inputs rather than an ignored prior build/lib tree.
         _reset_setuptools_wheel_staging()
-        wheel_name = _backend().build_wheel(
-            wheel_directory, config_settings, metadata_directory
-        )
-    if origin_bytes is not None:
-        _inject_origin_into_wheel(Path(wheel_directory) / wheel_name, origin_bytes)
-    return wheel_name
+        with TemporaryDirectory(dir=wheel_directory) as output:
+            wheel_name = _backend().build_wheel(
+                output, config_settings, metadata_directory
+            )
+            wheel_path = Path(output) / wheel_name
+            if origin_bytes is not None:
+                _inject_origin_into_wheel(wheel_path, origin_bytes)
+            os.replace(wheel_path, Path(wheel_directory) / wheel_name)
+        return wheel_name
 
 
 def build_sdist(sdist_directory, config_settings=None):
     origin_bytes = _resolve_origin_to_inject()
     with _setuptools_build_lock():
-        sdist_name = _backend().build_sdist(sdist_directory, config_settings)
-    if origin_bytes is not None:
-        _inject_origin_into_sdist(Path(sdist_directory) / sdist_name, origin_bytes)
-    return sdist_name
+        with TemporaryDirectory(dir=sdist_directory) as output:
+            sdist_name = _backend().build_sdist(output, config_settings)
+            sdist_path = Path(output) / sdist_name
+            if origin_bytes is not None:
+                _inject_origin_into_sdist(sdist_path, origin_bytes)
+            os.replace(sdist_path, Path(sdist_directory) / sdist_name)
+        return sdist_name
 
 
 def build_editable(wheel_directory, config_settings=None, metadata_directory=None):
-    return _backend().build_editable(
-        wheel_directory, config_settings, metadata_directory
-    )
+    with _setuptools_build_lock():
+        return _backend().build_editable(
+            wheel_directory, config_settings, metadata_directory
+        )
 
 
 def get_requires_for_build_wheel(config_settings=None):
-    return _backend().get_requires_for_build_wheel(config_settings)
+    with _setuptools_build_lock():
+        return _backend().get_requires_for_build_wheel(config_settings)
 
 
 def get_requires_for_build_sdist(config_settings=None):
-    return _backend().get_requires_for_build_sdist(config_settings)
+    with _setuptools_build_lock():
+        return _backend().get_requires_for_build_sdist(config_settings)
 
 
 def get_requires_for_build_editable(config_settings=None):
-    return _backend().get_requires_for_build_editable(config_settings)
+    with _setuptools_build_lock():
+        return _backend().get_requires_for_build_editable(config_settings)
 
 
 def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
-    return _backend().prepare_metadata_for_build_wheel(
-        metadata_directory, config_settings
-    )
+    with _setuptools_build_lock():
+        return _backend().prepare_metadata_for_build_wheel(
+            metadata_directory, config_settings
+        )
 
 
 def prepare_metadata_for_build_editable(metadata_directory, config_settings=None):
-    return _backend().prepare_metadata_for_build_editable(
-        metadata_directory, config_settings
-    )
+    with _setuptools_build_lock():
+        return _backend().prepare_metadata_for_build_editable(
+            metadata_directory, config_settings
+        )

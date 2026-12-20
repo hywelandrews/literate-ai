@@ -76,6 +76,12 @@ litai-mcp = "literate_ai.mcp_server:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.cmdclass]
+sdist = "literate_ai_build_commands.staged_sdist.StagedSdist"
+
+[tool.setuptools.package-dir]
+literate_ai_build_commands = "tools/build_backend"
+
 [tool.setuptools.package-data]
 literate_ai = ["py.typed", "_distribution_origin.json"]
 "literate_ai.project_template" = [
