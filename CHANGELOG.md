@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.5.4 - 2026-12-20
+
+[README.md](https://github.com/jordanhubbard/literate-ai/blob/v1.5.4/README.md)
+
+### Performance, CI Velocity & Packaging Reliability (`PERF-GAPS-154`)
+
+- **Zero-mutation distribution provenance embedding (`#746`):** Replace in-place checkout writes of `src/literate_ai/_distribution_origin.json` with out-of-tree archive injection in `tools/build_backend/literate_ai_build_backend.py` and staged sdist generation in `tools/build_backend/staged_sdist.py` (`pyproject.toml`, `tests/smoke/test_wheel_smoke.py`). Parallel `pip wheel` / `pip install --no-build-isolation` builds can no longer race or leave untracked provenance files in the working tree while continuing to embed exact commit/version provenance inside built wheels and sdists.
+- **macOS Python 3.14 smoke gate hygiene (`#746`):** Configure `gates: "tests"` on the `macos-latest / Python 3.14 (smoke)` cell and gate `macos-qualification` on `preflight` in `.github/workflows/ci.yml` (`tests/critical/test_ci_action_pins.py`) so the macOS smoke cell skips redundant `validate-preflight` / `public-export-check` / `tools-install` work already proven by `preflight`.
+- **Lazy CLI & contract barrels — 7.2x faster CLI startup and restored targeted test selection (`#747`):** Convert `src/literate_ai/cli/__init__.py`, `src/literate_ai/contracts/__init__.py`, `src/literate_ai/contracts/executable_components/__init__.py`, and `src/literate_ai/source_to_specification/__init__.py` to PEP 562 lazy `__getattr__` exports; extract zero-adapter argparse builders into `src/literate_ai/cli/_parsers.py`; and defer heavy adapter/exception imports in `src/literate_ai/cli/dispatch.py` and CLI subcommand handlers (`cli/{flavor,design,release,docs_impact,tasks,worker_provisioning,worker_registry}.py`). Reduces `litai --help` cold startup from ~719 ms to ~100 ms and restores `plan_test_impact` leaf-module skip rates from 0% to >75% (cutting the `src/literate_ai/cli/dispatch.py` static import closure from 183 to 71 modules; `tests/critical/test_v154_perf_and_release_gaps.py`).
+- **Tier-3 slow-shard expansion (`.github/ci-matrix.json`, `.github/workflows/ci.yml`, `#747`):** Expand `ubuntu-latest / Python 3.14` from 2 to 4 LPT shards (`1/4..4/4`, `budget_minutes: 25`, `gates: "tests"` on shards 2–4) and `Windows / Python 3.12 / tests` from 3 to 6 shards (`--splits 6`, native receiver isolated on shard 6) to eliminate the primary Tier-3 critical-path bottlenecks.
+- **Content-addressed qualified release artifact reuse (`scripts/qualify_release_files.py`, `#747`):** Atomically persist `_build/qualified-release/<HEAD>/manifest.json` + `.host-stamp.json` so repeated `litai release check` runs at the exact same clean `HEAD` and Python/platform stamp reuse verified wheel and plugin archive bytes after full SHA-256 verification, failing closed on any mismatch or tampering (bypass via `--force` or `LITAI_FORCE_RELEASE_ARTIFACTS=1`).
+
 ## 1.5.3 - 2026-12-19
 
 [README.md](https://github.com/jordanhubbard/literate-ai/blob/v1.5.3/README.md)
