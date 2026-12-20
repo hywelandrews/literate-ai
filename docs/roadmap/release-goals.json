@@ -613,6 +613,11 @@
         "id": "SKILL-MIXIN-001"
       }
     ],
+    "1.5.4": [
+      {
+        "id": "PERF-GAPS-154"
+      }
+    ],
     "1.6.0": [
       {
         "id": "RETAINED-SCALE-LIMITS-001"

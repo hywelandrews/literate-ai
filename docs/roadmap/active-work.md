@@ -2152,3 +2152,21 @@ the active queue.
 - **Evidence:**
   - [x] `pytest -n 0 tests/smoke/test_skill_mixins.py tests/smoke/test_catalog_import.py tests/smoke/test_agent_skill_catalog.py tests/smoke/test_cli_help.py tests/critical/test_schema_catalog_check_scope.py tests/critical/test_published_schema_immutability.py` passed (`41 passed in 60.65s`), covering standalone skill mixins, fail-closed collisions, explicit `--override`, parent-override protection on `litai update`, three-way moving-ref merges & conflict resolution, `litai catalog copy --track`, native-adopted projects (`--profile native`), security rejection of symlinks and `skill.json`, schema catalog validation, and horizontal `litai graph` projection
   - [x] `ruff check` (0 errors), `litai project validate .` (exit 0), and `litai skills check-enforcers` (exit 0) passed
+
+### [x] PERF-GAPS-154 — Zero-mutation wheel/sdist build backend, macOS smoke gate, 7x CLI startup, leaf test-impact isolation, 4x/6x Tier-3 sharding, and content-addressed release artifact reuse
+
+- **Release target:** 1.5.4
+- **Priority:** P0
+- **Owner:** `tools/build_backend/`, `.github/workflows/ci.yml`, `.github/ci-matrix.json`, `src/literate_ai/cli/`, `src/literate_ai/contracts/`, `src/literate_ai/source_to_specification/`, `scripts/qualify_release_files.py`
+- **Direction:** Eliminate the `_distribution_origin.json` in-tree build race and macOS Python 3.14 smoke-gate saturation identified during `v1.5.3`, convert the remaining eager package barrels and heavy CLI parser registrations to lazy PEP 562 / zero-adapter builders (`litai --help` from ~719 ms to ~100 ms and leaf `plan_test_impact` skip rates from 0% to >75%), expand Tier-3 Python 3.14 (2 -> 4 shards) and Windows tests (3 -> 6 shards), and enable fail-closed content-addressed reuse of verified release artifacts in `scripts/qualify_release_files.py`.
+- **Conclusion:** Landed on `main` via `#746` (`b9aa8670f`) and `#747` (`2e83fe1e1`) and backported cleanly onto `release/1.5.x` for `v1.5.4`.
+- **Depends on:** SCC-TEST-IMPACT-152, CI-VELOCITY-HYGIENE-152
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Embed `_distribution_origin.json` directly into built wheel/sdist archives and stage setuptools sdist builds outside the live checkout (`#746`: `tools/build_backend/literate_ai_build_backend.py`, `tools/build_backend/staged_sdist.py`, `pyproject.toml`, `tests/smoke/test_wheel_smoke.py`)
+  - [x] Add `gates: "tests"` to `macos-latest / Python 3.14 (smoke)` and gate `macos-qualification` on `preflight` (`.github/workflows/ci.yml`, `tests/critical/test_ci_action_pins.py`)
+  - [x] Convert `cli/__init__.py`, `contracts/__init__.py`, `contracts/executable_components/__init__.py`, and `source_to_specification/__init__.py` to PEP 562 `_LAZY_EXPORTS`, eliminate eager adapter/exception imports from `cli/dispatch.py`, and extract zero-adapter argparse builders into `cli/_parsers.py` (`#747`)
+  - [x] Expand Tier-3 `ubuntu-latest / Python 3.14` to 4 LPT shards and `Windows / Python 3.12 / tests` to 6 shards (`.github/ci-matrix.json`, `.github/workflows/ci.yml`, `tests/critical/test_ci_action_pins.py`)
+  - [x] Add fail-closed content-addressed revision reuse and atomic temp-file writes in `scripts/qualify_release_files.py` (`tests/critical/test_v154_perf_and_release_gaps.py`)
+- **Evidence:**
+  - [x] `tests/critical/test_v154_perf_and_release_gaps.py`, `tests/critical/test_ci_action_pins.py`, `tests/smoke/test_wheel_smoke.py`, `make validate-preflight`, and green CI on `#746` and `#747`
