@@ -636,16 +636,31 @@ class CiActionPinTests(unittest.TestCase):
         self.assertEqual(freebsd["if"], "needs.profile.outputs.freebsd_acl == 'true'")
         macos = workflow["jobs"]["macos-qualification"]
         # Receipt discovery is an ordering dependency only. The profile output
-        # still decides whether qualification runs, and the discovery result is
-        # not consulted.
+        # and fast preflight gate decide whether qualification runs, and the
+        # discovery result is not consulted.
         self.assertEqual(
-            macos["needs"], ["profile", "receipt-evidence-discovery-macos"]
+            macos["needs"],
+            ["profile", "preflight", "receipt-evidence-discovery-macos"],
         )
         self.assertIn(
             "needs.profile.outputs.full_qualification == 'true'",
             macos["if"],
         )
+        self.assertIn(
+            "needs.preflight.result == 'success'",
+            macos["if"],
+        )
         self.assertNotIn("receipt-evidence-discovery-macos", macos["if"])
+        macos_matrix = macos["strategy"]["matrix"]["include"]
+        full_gate_rows = [
+            row["name"] for row in macos_matrix if row.get("gates") != "tests"
+        ]
+        self.assertEqual(
+            full_gate_rows,
+            ["macos-latest / Python 3.11 (1 of 4)"],
+            "only macOS Python 3.11 shard 1 should run full validate + wheel-check; "
+            "Python 3.14 smoke must run gates='tests' to avoid macOS runner starvation",
+        )
         steps = workflow["jobs"]["checks"]["steps"]
         documentation_steps = [
             step for step in steps if step.get("if") == "matrix.task == 'documentation'"

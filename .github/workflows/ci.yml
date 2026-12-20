@@ -1458,8 +1458,8 @@ jobs:
 
   macos-qualification:
     # Never interpret the ordinary PR smoke cell as exact-source release proof.
-    needs: [profile, receipt-evidence-discovery-macos]
-    if: ${{ !cancelled() && needs.profile.result == 'success' && needs.profile.outputs.full_qualification == 'true' }}
+    needs: [profile, preflight, receipt-evidence-discovery-macos]
+    if: ${{ !cancelled() && needs.profile.result == 'success' && needs.preflight.result == 'success' && needs.profile.outputs.full_qualification == 'true' }}
     permissions:
       contents: read
       actions: read
@@ -1496,6 +1496,7 @@ jobs:
           - name: "macos-latest / Python 3.14 (smoke)"
             python: "3.14"
             group: 0
+            gates: "tests"
             test_patterns: "test_[a-g]*.py test_[i-m]*.py"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

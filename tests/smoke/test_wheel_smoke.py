@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import base64
 import csv
+import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import unittest
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -24,6 +29,7 @@ from scripts import wheel_smoke
 from scripts.installed_html_smoke import _command_timeout
 from scripts.wheel_smoke import _host_flavor
 from tests.e2e.test_remote_worker_bootstrap import _wheel
+from tools.build_backend import literate_ai_build_backend
 from tools.build_backend.literate_ai_build_backend import distribution_origin_bytes
 
 
@@ -394,6 +400,195 @@ class CleanWheelSourceProjectionTests(unittest.TestCase):
             wheel_smoke.wheel_smoke_plan(profile="invalid")
         with self.assertRaises(ValueError):
             wheel_smoke.wheel_smoke_plan(profile="pr-core", max_workers=0)
+
+    def test_build_wheel_embeds_origin_without_mutating_source_tree(self) -> None:
+        origin_env = {
+            "LITAI_BUILD_REPOSITORY_URL": "https://github.com/jordanhubbard/literate-ai",
+            "LITAI_BUILD_GIT_REVISION": "b" * 40,
+        }
+        expected_bytes = distribution_origin_bytes(origin_env)
+        expected_digest = "sha256=" + base64.urlsafe_b64encode(
+            hashlib.sha256(expected_bytes).digest()
+        ).rstrip(b"=").decode("ascii")
+        observed_origin_during_build: list[bool] = []
+        observed_root_lock_during_build: list[bool] = []
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / ".git").mkdir()
+            pkg_dir = root / "src" / "literate_ai"
+            pkg_dir.mkdir(parents=True)
+            (pkg_dir / "__init__.py").write_text('__version__ = "1.6.0"\n')
+            wheel_dir = root / "dist"
+            wheel_dir.mkdir()
+            origin_path = pkg_dir / "_distribution_origin.json"
+            build_lock = root / "_build" / "setuptools" / ".wheel-build.lock"
+
+            class _FakeSetuptoolsBackend:
+                @staticmethod
+                def build_wheel(wheel_directory, _config=None, _metadata=None):
+                    observed_origin_during_build.append(origin_path.exists())
+                    observed_root_lock_during_build.append(
+                        (root / ".literate-ai-distribution-origin.lock").exists()
+                    )
+                    wheel_name = "literate_ai-1.6.0-py3-none-any.whl"
+                    target = Path(wheel_directory) / wheel_name
+                    with zipfile.ZipFile(target, "w") as zf:
+                        zf.writestr(
+                            "literate_ai/__init__.py", b'__version__ = "1.6.0"\n'
+                        )
+                        zf.writestr(
+                            "literate_ai-1.6.0.dist-info/RECORD",
+                            "literate_ai/__init__.py,sha256=abc,20\n"
+                            "literate_ai-1.6.0.dist-info/RECORD,,\n",
+                        )
+                    return wheel_name
+
+            with (
+                mock.patch.object(literate_ai_build_backend, "_ROOT", root),
+                mock.patch.object(literate_ai_build_backend, "_ORIGIN", origin_path),
+                mock.patch.object(literate_ai_build_backend, "_BUILD_LOCK", build_lock),
+                mock.patch.object(
+                    literate_ai_build_backend,
+                    "_backend",
+                    return_value=_FakeSetuptoolsBackend,
+                ),
+                mock.patch.dict(os.environ, origin_env, clear=False),
+            ):
+                built_name = literate_ai_build_backend.build_wheel(str(wheel_dir))
+
+            self.assertEqual(observed_origin_during_build, [False])
+            self.assertEqual(observed_root_lock_during_build, [False])
+            self.assertFalse(origin_path.exists())
+            with zipfile.ZipFile(wheel_dir / built_name, "r") as zf:
+                self.assertEqual(
+                    zf.read("literate_ai/_distribution_origin.json"), expected_bytes
+                )
+                rows = list(
+                    csv.reader(
+                        io.StringIO(
+                            zf.read("literate_ai-1.6.0.dist-info/RECORD").decode(
+                                "utf-8"
+                            )
+                        )
+                    )
+                )
+            by_name = {row[0]: row for row in rows}
+            self.assertEqual(
+                by_name["literate_ai/_distribution_origin.json"],
+                [
+                    "literate_ai/_distribution_origin.json",
+                    expected_digest,
+                    str(len(expected_bytes)),
+                ],
+            )
+            self.assertEqual(rows[-1], ["literate_ai-1.6.0.dist-info/RECORD", "", ""])
+
+    def test_build_sdist_embeds_origin_without_mutating_source_tree(self) -> None:
+        origin_env = {
+            "LITAI_BUILD_REPOSITORY_URL": "https://github.com/jordanhubbard/literate-ai",
+            "LITAI_BUILD_GIT_REVISION": "c" * 40,
+        }
+        expected_bytes = distribution_origin_bytes(origin_env)
+        observed_origin_during_build: list[bool] = []
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / ".git").mkdir()
+            pkg_dir = root / "src" / "literate_ai"
+            pkg_dir.mkdir(parents=True)
+            (pkg_dir / "__init__.py").write_text('__version__ = "1.6.0"\n')
+            sdist_dir = root / "dist"
+            sdist_dir.mkdir()
+            origin_path = pkg_dir / "_distribution_origin.json"
+            build_lock = root / "_build" / "setuptools" / ".wheel-build.lock"
+
+            class _FakeSetuptoolsBackend:
+                @staticmethod
+                def build_sdist(sdist_directory, _config=None):
+                    observed_origin_during_build.append(origin_path.exists())
+                    sdist_name = "literate_ai-1.6.0.tar.gz"
+                    target = Path(sdist_directory) / sdist_name
+                    with tarfile.open(target, "w:gz") as tf:
+                        init_data = b'__version__ = "1.6.0"\n'
+                        info = tarfile.TarInfo(
+                            "literate_ai-1.6.0/src/literate_ai/__init__.py"
+                        )
+                        info.size = len(init_data)
+                        info.mtime = 1700000000
+                        tf.addfile(info, io.BytesIO(init_data))
+                        sources_data = b"src/literate_ai/__init__.py\n"
+                        s_info = tarfile.TarInfo(
+                            "literate_ai-1.6.0/src/literate_ai.egg-info/SOURCES.txt"
+                        )
+                        s_info.size = len(sources_data)
+                        s_info.mtime = 1700000000
+                        tf.addfile(s_info, io.BytesIO(sources_data))
+                    return sdist_name
+
+            with (
+                mock.patch.object(literate_ai_build_backend, "_ROOT", root),
+                mock.patch.object(literate_ai_build_backend, "_ORIGIN", origin_path),
+                mock.patch.object(literate_ai_build_backend, "_BUILD_LOCK", build_lock),
+                mock.patch.object(
+                    literate_ai_build_backend,
+                    "_backend",
+                    return_value=_FakeSetuptoolsBackend,
+                ),
+                mock.patch.dict(os.environ, origin_env, clear=False),
+            ):
+                sdist_name = literate_ai_build_backend.build_sdist(str(sdist_dir))
+
+            self.assertEqual(observed_origin_during_build, [False])
+            self.assertFalse(origin_path.exists())
+            with tarfile.open(sdist_dir / sdist_name, "r:gz") as tf:
+                extracted = tf.extractfile(
+                    "literate_ai-1.6.0/src/literate_ai/_distribution_origin.json"
+                )
+                assert extracted is not None
+                self.assertEqual(extracted.read(), expected_bytes)
+                sources = tf.extractfile(
+                    "literate_ai-1.6.0/src/literate_ai.egg-info/SOURCES.txt"
+                )
+                assert sources is not None
+                self.assertIn(
+                    "src/literate_ai/_distribution_origin.json",
+                    sources.read().decode("utf-8").splitlines(),
+                )
+
+    def test_build_backend_rejects_stale_origin_in_git_and_preserves_sdist_origin(
+        self,
+    ) -> None:
+        valid_origin = distribution_origin_bytes(
+            {
+                "LITAI_BUILD_REPOSITORY_URL": "https://github.com/jordanhubbard/literate-ai",
+                "LITAI_BUILD_GIT_REVISION": "d" * 40,
+            }
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            git_root = Path(temporary) / "git-repo"
+            (git_root / ".git").mkdir(parents=True)
+            git_origin = git_root / "src" / "literate_ai" / "_distribution_origin.json"
+            git_origin.parent.mkdir(parents=True)
+            git_origin.write_bytes(valid_origin)
+            with (
+                mock.patch.object(literate_ai_build_backend, "_ROOT", git_root),
+                mock.patch.object(literate_ai_build_backend, "_ORIGIN", git_origin),
+                self.assertRaisesRegex(RuntimeError, "stale generated"),
+            ):
+                literate_ai_build_backend._resolve_origin_to_inject()
+
+            sdist_root = Path(temporary) / "sdist-tree"
+            sdist_origin = (
+                sdist_root / "src" / "literate_ai" / "_distribution_origin.json"
+            )
+            sdist_origin.parent.mkdir(parents=True)
+            sdist_origin.write_bytes(valid_origin)
+            with (
+                mock.patch.object(literate_ai_build_backend, "_ROOT", sdist_root),
+                mock.patch.object(literate_ai_build_backend, "_ORIGIN", sdist_origin),
+            ):
+                self.assertIsNone(literate_ai_build_backend._resolve_origin_to_inject())
 
 
 if __name__ == "__main__":
