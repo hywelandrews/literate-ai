@@ -75,6 +75,8 @@ from literate_ai.contracts.execution_dispatch import (
 )
 from literate_ai.projects import PROJECT_FILENAME, ProjectError, discover_project
 
+from ._parsers import add_package_parser
+
 PACKAGE_BATCH_DECLARATION_SCHEMA = "literate-ai/package-batch-declaration@1"
 PACKAGE_BATCH_EVIDENCE_SCHEMA = "literate-ai/native-package-batch@1"
 _SAFE_PATH = re.compile(r"[^A-Za-z0-9._-]+")
@@ -947,60 +949,6 @@ def package_from_args(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         _fail(exc.code, exc.message)
     except PackagingError as exc:
         _fail("package.execution_failed", str(exc))
-
-
-def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("component", nargs="?", default=None)
-    parser.add_argument("--project", default=".")
-    parser.add_argument("--target", default="host")
-    parser.add_argument("--flavor", action="append", default=[])
-    parser.add_argument(
-        "--model",
-        help=(
-            "pipeline model inherited by source generation; narrower Component, "
-            "Flavor, or skill scopes may override it"
-        ),
-    )
-
-
-def add_package_parser(commands: argparse._SubParsersAction) -> None:
-    package = commands.add_parser(
-        "package",
-        help="plan, build, and verify exact native packages for tagged Components",
-        description=(
-            "Plan one or more Flavor-selected native packages, construct them only "
-            "after the full accepted lifecycle, or independently verify retained "
-            "package bytes. No package command publishes to a registry."
-        ),
-    )
-    package_commands = package.add_subparsers(
-        dest="package_command", required=True, parser_class=type(package)
-    )
-    from .retained_unit_package import add_retained_unit_package_parser
-
-    add_retained_unit_package_parser(package_commands)
-    from .retained_project_package import add_retained_project_package_parser
-
-    add_retained_project_package_parser(package_commands)
-    plan = package_commands.add_parser(
-        "plan", help="create a read-only multi-provider package declaration"
-    )
-    _add_common_arguments(plan)
-    build = package_commands.add_parser(
-        "build", help="run the accepted lifecycle and construct selected packages"
-    )
-    _add_common_arguments(build)
-    build.add_argument("--jobs", type=int, default=1)
-    build.add_argument("--force-regeneration", action="store_true")
-    build.add_argument("--allow-host-execution", action="store_true")
-    from .execution_workers import add_execution_worker_arguments
-
-    add_execution_worker_arguments(build)
-    verify = package_commands.add_parser(
-        "verify", help="independently verify the current retained package batch"
-    )
-    _add_common_arguments(verify)
-    add_execution_worker_arguments(verify)
 
 
 __all__ = [

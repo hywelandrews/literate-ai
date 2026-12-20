@@ -702,8 +702,9 @@ class CiActionPinTests(unittest.TestCase):
             "test_actual_admitted_receiver_supplies_discovery_and_live_profile_guard"
         )
         self.assertIn(f"--deselect={test_id}", shard["run"])
+        self.assertIn("--splits 6 --group ${{ matrix.group }}", shard["run"])
         self.assertEqual(
-            receiver["if"], "matrix.task == 'windows-tests' && matrix.group == 3"
+            receiver["if"], "matrix.task == 'windows-tests' && matrix.group == 6"
         )
         self.assertEqual(receiver["timeout-minutes"], 45)
         self.assertIn("-o addopts=''", receiver["run"])
@@ -1073,7 +1074,12 @@ class CiActionPinTests(unittest.TestCase):
             and row["os"] == "ubuntu-latest"
             and row["python"] == "3.14"
         ]
-        self.assertEqual([row["shard"] for row in py314_shards], ["1/2", "2/2"])
+        self.assertEqual(
+            [row["shard"] for row in py314_shards], ["1/4", "2/4", "3/4", "4/4"]
+        )
+        self.assertNotEqual(py314_shards[0].get("gates"), "tests")
+        for row in py314_shards[1:]:
+            self.assertEqual(row.get("gates"), "tests")
         seen_314: list[str] = []
         for row in py314_shards:
             seen_314.extend(

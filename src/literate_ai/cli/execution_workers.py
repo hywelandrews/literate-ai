@@ -35,6 +35,9 @@ from literate_ai.contracts import (
     resolve_worker_parameters,
 )
 
+from ._parsers import (
+    add_execution_worker_arguments as add_execution_worker_arguments,
+)
 from .errors import CliFailure
 
 DEFAULT_WORKER_CONFIGURATION = "workers.json"
@@ -54,55 +57,6 @@ class SelectedExecutionWorker:
     @property
     def implicit_local(self) -> bool:
         return self.configuration is None
-
-
-def add_execution_worker_arguments(parser: Any) -> None:
-    """Install the provider-neutral worker grammar on one lifecycle verb."""
-
-    parser.add_argument(
-        "--worker",
-        help=(
-            "exact execution-worker ID; omission executes locally without loading a "
-            "private worker catalog"
-        ),
-    )
-    parser.add_argument(
-        "--worker-param",
-        action="append",
-        default=[],
-        metavar="NAME=VALUE",
-        help=(
-            "schema-declared parameter for the selected worker (repeatable; unknown "
-            "names and values are rejected)"
-        ),
-    )
-    parser.add_argument(
-        "--worker-config",
-        help=(
-            "private execution-worker catalog (default: LITAI_WORKER_CONFIG or "
-            "the resolved user configuration root)"
-        ),
-    )
-    parser.add_argument(
-        "--worker-timeout-seconds",
-        type=int,
-        default=3600,
-        help="bounded lifecycle-dispatch timeout (default: 3600 seconds)",
-    )
-    parser.add_argument(
-        "--worker-health-config",
-        help=(
-            "private health policy used to admit the selected worker before "
-            "substantial lifecycle execution"
-        ),
-    )
-    parser.add_argument(
-        "--worker-health-poll-seconds",
-        type=int,
-        default=30,
-        choices=range(1, 3601),
-        help="active-job health polling interval when a health policy is selected",
-    )
 
 
 def admit_execution_worker_health(

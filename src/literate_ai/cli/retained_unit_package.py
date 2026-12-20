@@ -41,8 +41,8 @@ from literate_ai.contracts.retained_unit_policy import RetainedUnitPackagePolicy
 from literate_ai.projects import discover_project
 from literate_ai.storage.cas import FileSystemCAS, StorageError
 
+from ._parsers import add_retained_unit_package_parser
 from .errors import CliFailure
-from .execution_workers import add_execution_worker_arguments
 from .retained_project import _document, current_retained_project_authority
 
 INSPECTION_SCHEMA = "literate-ai/retained-unit-package-inspection@1"
@@ -209,97 +209,4 @@ def retained_unit_package_from_args(args):
         raise CliFailure("retained_unit_package.invalid", str(exc)) from exc
 
 
-def add_retained_unit_package_parser(commands):
-    root = commands.add_parser(
-        "retained-units", help="opt-in retained unit plans and archive inspection"
-    )
-    actions = root.add_subparsers(
-        dest="retained_unit_command", required=True, parser_class=type(root)
-    )
-    actions.add_parser(
-        "observe-tools", help="probe installed native FreeBSD pkg and libarchive tools"
-    )
-    for operation in (
-        "plan",
-        "inspect",
-        "execution-plan",
-        "execute",
-        "verify-plan",
-        "verify",
-    ):
-        parser = actions.add_parser(
-            operation,
-            help=(
-                {
-                    "plan": "read-only exact planning from historical assertions",
-                    "inspect": "inspect archive bytes; grants no admission",
-                    "execution-plan": "review current lifecycle and package intent",
-                    "execute": "run authorized lifecycle and native unit packaging",
-                    "verify-plan": "review original archive verification intent",
-                    "verify": "verify original archives under fresh admission",
-                }[operation]
-            ),
-        )
-        parser.add_argument("--project", default=".")
-        parser.add_argument("--target", default="host")
-        parser.add_argument("--retained-project", required=True)
-        parser.add_argument("--retained-project-profile", required=True)
-        if operation in {"plan", "inspect"}:
-            parser.add_argument("--custody-root", required=True)
-            parser.add_argument(
-                "--receipt", required=True, help="retained receipt identity"
-            )
-            parser.add_argument(
-                "--planning-evidence",
-                required=True,
-                help="opt-in live-captured BOM observation joins for this receipt",
-            )
-        parser.add_argument(
-            "--policy", required=True, help="explicit package policy JSON"
-        )
-        parser.add_argument(
-            "--tools", required=True, help="native tool observations JSON"
-        )
-        if operation in {"plan", "inspect"}:
-            parser.add_argument("--unit", help="include one selected unit's exact plan")
-        if operation == "inspect":
-            parser.add_argument(
-                "--result", required=True, help="set-result index identity"
-            )
-            parser.add_argument(
-                "--obj-dir", help="owned temporary inspection staging root"
-            )
-        if operation in {"verify-plan", "verify"}:
-            parser.add_argument(
-                "--original-evidence",
-                help="explicit original receipt, run, LINK and package root assertions",
-            )
-            parser.add_argument("--custody-root", required=True)
-            parser.add_argument(
-                "--result", required=True, help="original set-result index identity"
-            )
-            parser.add_argument(
-                "--verification-timeout-seconds",
-                type=int,
-                default=3600,
-                help="original-byte custody lease, 1-10800 seconds (default: 3600)",
-            )
-        if operation == "execute":
-            parser.add_argument(
-                "--verification-evidence-output",
-                help="write original verification assertions after admission",
-            )
-        if operation in {"execute", "verify"}:
-            parser.add_argument("--authorize-retained-project", required=True)
-            parser.add_argument("--authorize-unit-packages", required=True)
-            parser.add_argument("--allow-host-execution", action="store_true")
-            parser.add_argument("--build-dir")
-            parser.add_argument("--obj-dir")
-        add_execution_worker_arguments(parser)
-        parser.set_defaults(
-            specification=".",
-            force_regeneration=False,
-            retained_project_plan=True,
-            authorize_retained_project=None,
-            obj_dir=None,
-        )
+__all__ = ["add_retained_unit_package_parser", "retained_unit_package_from_args"]

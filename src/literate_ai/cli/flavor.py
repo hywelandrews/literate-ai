@@ -6,12 +6,12 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from literate_ai.adapters.flavor_add import FlavorAddError, add_flavor_to_project
-
 from .errors import CliFailure
 
 
 def flavor_add_from_args(args: argparse.Namespace) -> dict[str, Any]:
+    from literate_ai.adapters.flavor_add import FlavorAddError, add_flavor_to_project
+
     try:
         return add_flavor_to_project(
             Path(args.project),

@@ -11,8 +11,8 @@ from literate_ai.contracts import ContentIdentity, StandardProjectLifecycleDrive
 from literate_ai.contracts.flavors import FlavorAxis
 from literate_ai.projects import discover_project
 
+from ._parsers import add_retained_project_package_parser
 from .errors import CliFailure
-from .execution_workers import add_execution_worker_arguments
 from .retained_project import retained_project_from_args
 
 
@@ -100,22 +100,7 @@ def retained_project_package_from_args(args):
         raise CliFailure("retained.package.execution_failed", str(exc)) from exc
 
 
-def add_retained_project_package_parser(commands):
-    parser = commands.add_parser(
-        "retained-project",
-        help="run the complete retained lifecycle and verify its selected ZIP",
-    )
-    parser.add_argument("--project", default=".")
-    parser.add_argument("--target", default="host")
-    parser.add_argument("--retained-project", required=True)
-    parser.add_argument("--retained-project-profile", required=True)
-    parser.add_argument(
-        "--provider-lock", required=True, help="current ZIP Component lock identity"
-    )
-    parser.add_argument("--retained-project-plan", action="store_true")
-    parser.add_argument("--authorize-retained-project")
-    parser.add_argument("--allow-host-execution", action="store_true")
-    parser.add_argument("--build-dir")
-    parser.add_argument("--obj-dir")
-    add_execution_worker_arguments(parser)
-    parser.set_defaults(specification=".", force_regeneration=False)
+__all__ = [
+    "add_retained_project_package_parser",
+    "retained_project_package_from_args",
+]

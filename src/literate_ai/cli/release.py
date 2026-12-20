@@ -4,38 +4,17 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from literate_ai.diagnostics import report_progress
-from literate_ai.evidence_ledger import (
-    EvidenceRun,
-    explain_run,
-    latest_run,
-    load_run,
-    prune_runs,
-)
-from literate_ai.project_releases import (
-    RELEASE_TARGETS,
-    ProjectReleaseError,
-    advance_default_branch_version,
-    backport_commits,
-    backport_status,
-    check_release,
-    create_release_candidate,
-    create_release_plan,
-    current_release_version,
-    load_release_policy,
-    merge_release_pull_request,
-    prepare_release,
-    publish_release,
-    qualify_release,
-    release_state,
-    set_release_state,
-    verify_published_release,
-)
+if TYPE_CHECKING:
+    from literate_ai.evidence_ledger import EvidenceRun
+
+_RELEASE_TARGETS = ("github", "gitlab", "local", "tiered")
 
 
 def _evidence_run(args: argparse.Namespace) -> EvidenceRun:
+    from literate_ai.evidence_ledger import latest_run, load_run
+
     from .errors import CliFailure
 
     project = Path(args.project)
@@ -56,6 +35,27 @@ def release_from_args(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 
 def _release_from_args_body(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    from literate_ai.diagnostics import report_progress
+    from literate_ai.evidence_ledger import explain_run, latest_run, prune_runs
+    from literate_ai.project_releases import (
+        ProjectReleaseError,
+        advance_default_branch_version,
+        backport_commits,
+        backport_status,
+        check_release,
+        create_release_candidate,
+        create_release_plan,
+        current_release_version,
+        load_release_policy,
+        merge_release_pull_request,
+        prepare_release,
+        publish_release,
+        qualify_release,
+        release_state,
+        set_release_state,
+        verify_published_release,
+    )
+
     try:
         if args.release_command == "contributions":
             from literate_ai.release_contributions import (
@@ -451,7 +451,7 @@ def add_release_parser(commands: argparse._SubParsersAction) -> None:
     check.add_argument("--break-glass-reason", default=None)
     check.add_argument(
         "--target",
-        choices=sorted(RELEASE_TARGETS),
+        choices=list(_RELEASE_TARGETS),
         default=None,
         help=(
             "explicit release-gate execution target; overrides the default, "

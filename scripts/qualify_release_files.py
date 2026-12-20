@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import os
+import platform
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from literate_ai.contracts import canonical_identity
 from literate_ai.release_files import (
@@ -17,9 +22,71 @@ from literate_ai.release_files import (
 from literate_ai.version import DISTRIBUTION_VERSION
 from scripts.build_plugin_bundle import build_release_plugins
 
+REQUIRED_ROLES = ("wheel", "codex-plugin", "claude-plugin")
+HOST_STAMP_SCHEMA = "literate-ai/qualified-release-host-stamp@1"
 
-def main() -> int:
-    root = Path(__file__).resolve().parents[1]
+
+def _host_stamp(revision: str, version: str) -> dict[str, str]:
+    return {
+        "schema": HOST_STAMP_SCHEMA,
+        "revision": revision,
+        "version": version,
+        "python": sys.version.split()[0],
+        "platform": sys.platform,
+        "machine": platform.machine(),
+    }
+
+
+def _atomic_write_json(destination: Path, payload: dict[str, Any]) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f"{destination.name}.tmp")
+    temporary.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    temporary.replace(destination)
+
+
+def _try_reuse_qualified_revision(
+    root: Path,
+    *,
+    revision: str,
+    version: str,
+    revision_dir: Path,
+) -> dict[str, Any] | None:
+    """Reuse an already-qualified revision only when every byte and stamp matches.
+
+    Fail-closed: any missing file, schema mismatch, host/Python mismatch, or
+    SHA-256 byte discrepancy returns ``None`` so a fresh build and smoke run.
+    """
+
+    cached_manifest_path = revision_dir / "manifest.json"
+    stamp_path = revision_dir / ".host-stamp.json"
+    if not (cached_manifest_path.is_file() and stamp_path.is_file()):
+        return None
+    if cached_manifest_path.is_symlink() or stamp_path.is_symlink():
+        return None
+    try:
+        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+        if stamp != _host_stamp(revision, version):
+            return None
+        cached = json.loads(cached_manifest_path.read_text(encoding="utf-8"))
+        return validate_release_files(
+            root,
+            cached,
+            revision=revision,
+            version=version,
+            required_roles=REQUIRED_ROLES,
+            check_bytes=True,
+        )
+    except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
+        return None
+
+
+def qualify_release_files(
+    root: Path,
+    *,
+    force: bool = False,
+) -> dict[str, Any]:
     revision = subprocess.run(
         ["git", "rev-parse", "HEAD"],
         cwd=root,
@@ -35,10 +102,22 @@ def main() -> int:
         text=True,
     ).stdout:
         raise RuntimeError("artifact qualification requires a clean prepared revision")
-    output = release_file_path(root, f"_build/qualified-release/{revision}")
-    output.mkdir(parents=True, exist_ok=True)
-    import shutil
 
+    output = release_file_path(root, f"_build/qualified-release/{revision}")
+    destination = release_file_path(root, "_build/qualified-release/manifest.json")
+
+    if not force:
+        reused = _try_reuse_qualified_revision(
+            root,
+            revision=revision,
+            version=DISTRIBUTION_VERSION,
+            revision_dir=output,
+        )
+        if reused is not None:
+            _atomic_write_json(destination, reused)
+            return reused
+
+    output.mkdir(parents=True, exist_ok=True)
     from literate_ai.project_releases import _build_wheel
 
     built = _build_wheel(root)
@@ -66,7 +145,7 @@ def main() -> int:
     ]
     for item in files:
         item["path"] = Path(item["path"]).relative_to(root).as_posix()
-    value = {
+    value: dict[str, Any] = {
         "schema": SCHEMA,
         "revision": revision,
         "version": DISTRIBUTION_VERSION,
@@ -78,14 +157,29 @@ def main() -> int:
         value,
         revision=revision,
         version=DISTRIBUTION_VERSION,
-        required_roles=("wheel", "codex-plugin", "claude-plugin"),
+        required_roles=REQUIRED_ROLES,
     )
-    destination = release_file_path(root, "_build/qualified-release/manifest.json")
-    temporary = release_file_path(root, "_build/qualified-release/manifest.tmp")
-    temporary.write_text(
-        json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    _atomic_write_json(output / "manifest.json", value)
+    _atomic_write_json(
+        output / ".host-stamp.json", _host_stamp(revision, DISTRIBUTION_VERSION)
     )
-    temporary.replace(destination)
+    _atomic_write_json(destination, value)
+    return value
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Build, qualify, and retain wheel and plugin release artifacts."
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="ignore any cached content-addressed qualification for HEAD and rebuild",
+    )
+    args = parser.parse_args(argv)
+    force = bool(args.force) or os.environ.get("LITAI_FORCE_RELEASE_ARTIFACTS") == "1"
+    root = Path(__file__).resolve().parents[1]
+    value = qualify_release_files(root, force=force)
     print(json.dumps(value, sort_keys=True))
     return 0
 

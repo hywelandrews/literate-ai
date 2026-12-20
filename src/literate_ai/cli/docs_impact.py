@@ -6,12 +6,6 @@ from argparse import Namespace
 from pathlib import Path
 from typing import Any
 
-from literate_ai.documentation_impact import (
-    DocumentationImpactError,
-    check_project_documentation,
-    compute_documentation_impact,
-)
-
 from .errors import CliFailure
 
 
@@ -88,6 +82,11 @@ def add_docs_parser(commands) -> None:
 
 def docs_from_args(args: Namespace) -> tuple[dict[str, Any], int]:
     """Execute ``litai docs impact`` or ``litai docs check``."""
+    from literate_ai.documentation_impact import (
+        DocumentationImpactError,
+        check_project_documentation,
+        compute_documentation_impact,
+    )
 
     target = Path(getattr(args, "path", ".") or ".")
     subcommand = getattr(args, "docs_command", None)

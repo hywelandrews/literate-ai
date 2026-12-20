@@ -42,6 +42,9 @@ from literate_ai.security.isolation.contracts import (
 )
 from literate_ai.security.isolation.evaluation import evaluate_isolation_policy
 
+from ._parsers import (
+    add_shadow_lifecycle_parsers as add_shadow_lifecycle_parsers,
+)
 from .errors import CliFailure
 
 _MAX_MANIFEST_BYTES = 64 * 1024
@@ -4078,116 +4081,6 @@ def read_lifecycle_summary(shadow: Path) -> dict[str, object]:
         },
         "live_admission_restored": False,
     }
-
-
-def add_shadow_lifecycle_parsers(actions: argparse._SubParsersAction) -> None:
-    qualify = actions.add_parser(
-        "qualify",
-        help="plan or execute mapped upstream operations in isolated attempts",
-    )
-    qualify_actions = qualify.add_subparsers(dest="qualify_command", required=True)
-    for name in ("plan", "apply"):
-        sub = qualify_actions.add_parser(name)
-        sub.add_argument("--shadow", required=True)
-        target = sub.add_mutually_exclusive_group(required=True)
-        target.add_argument("--branch", help="tracked shadow branch name")
-        target.add_argument(
-            "--pr-plan", metavar="SHA256", help="captured PR plan identity"
-        )
-        sub.add_argument(
-            "--base-branch",
-            help="optional tracked base branch for head-vs-base attribution",
-        )
-        sub.add_argument("--manifest", required=True)
-        sub.add_argument("--replays", type=int, default=2)
-        sub.add_argument(
-            "--timeout-seconds", type=float, default=_DEFAULT_TIMEOUT_SECONDS
-        )
-        sub.add_argument(
-            "--require-isolation",
-            choices=("process-limited", "os-sandboxed"),
-            default="process-limited",
-        )
-        if name == "apply":
-            sub.add_argument("--expect-plan", required=True, metavar="SHA256")
-            sub.add_argument("--acknowledge", action="store_true")
-
-    repair = actions.add_parser(
-        "repair",
-        help="plan, test in shadow lanes, and export/rebase targeted upstream repairs",
-    )
-    repair_actions = repair.add_subparsers(dest="repair_command", required=True)
-    for name in ("plan", "apply"):
-        sub = repair_actions.add_parser(name)
-        sub.add_argument("--shadow", required=True)
-        sub.add_argument("--finding", required=True, metavar="SHA256")
-        sub.add_argument("--patch", required=True)
-        sub.add_argument("--manifest", required=True)
-        sub.add_argument("--allow-after-rejection", action="store_true")
-        sub.add_argument(
-            "--require-isolation",
-            choices=("process-limited", "os-sandboxed"),
-            default="process-limited",
-        )
-        if name == "apply":
-            sub.add_argument("--replays", type=int, default=2)
-            sub.add_argument("--expect-plan", required=True, metavar="SHA256")
-            sub.add_argument("--acknowledge", action="store_true")
-
-    for name in ("export-plan", "export"):
-        sub = repair_actions.add_parser(name)
-        sub.add_argument("--shadow", required=True)
-        sub.add_argument("--repair", required=True, metavar="SHA256")
-        sub.add_argument("--target-branch", required=True)
-        sub.add_argument("--manifest", required=True)
-        sub.add_argument(
-            "--require-isolation",
-            choices=("process-limited", "os-sandboxed"),
-            default="process-limited",
-        )
-        if name == "export":
-            sub.add_argument("--replays", type=int, default=1)
-            sub.add_argument("--destination")
-            sub.add_argument("--expect-plan", required=True, metavar="SHA256")
-            sub.add_argument("--acknowledge", action="store_true")
-
-    reconcile = actions.add_parser(
-        "reconcile",
-        help="reconcile accepted upstream merges or retain rejected outcomes",
-    )
-    rec_actions = reconcile.add_subparsers(dest="reconcile_command", required=True)
-    rec_accept = rec_actions.add_parser("accept")
-    rec_accept.add_argument("--shadow", required=True)
-    rec_accept.add_argument("--repair", required=True, metavar="SHA256")
-    rec_accept.add_argument("--branch", required=True)
-    rec_accept.add_argument("--manifest", required=True)
-    rec_accept.add_argument("--replays", type=int, default=1)
-    rec_accept.add_argument("--upstream-link")
-    rec_accept.add_argument(
-        "--require-isolation",
-        choices=("process-limited", "os-sandboxed"),
-        default="process-limited",
-    )
-    rec_accept.add_argument("--acknowledge", action="store_true")
-
-    rec_reject = rec_actions.add_parser("reject")
-    rec_reject.add_argument("--shadow", required=True)
-    rec_reject.add_argument("--finding", required=True, metavar="SHA256")
-    rec_reject.add_argument("--repair", metavar="SHA256")
-    rec_reject.add_argument("--rationale", required=True)
-    rec_reject.add_argument("--upstream-ref")
-    rec_reject.add_argument("--upstream-link")
-    rec_reject.add_argument("--branch")
-    rec_reject.add_argument("--upstream-claims-green", action="store_true")
-    rec_reject.add_argument("--manifest")
-    rec_reject.add_argument("--upstream-test-manifest")
-    rec_reject.add_argument("--retain-shadow-divergence", action="store_true")
-    rec_reject.add_argument(
-        "--require-isolation",
-        choices=("process-limited", "os-sandboxed"),
-        default="process-limited",
-    )
-    rec_reject.add_argument("--acknowledge", action="store_true")
 
 
 def shadow_lifecycle_from_args(args: argparse.Namespace) -> dict[str, object]:

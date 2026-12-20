@@ -15,27 +15,6 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from literate_ai._lazy import load_symbol
-from literate_ai.adapters.cache import SourceCacheError
-from literate_ai.adapters.host_self_update import maybe_host_self_update
-from literate_ai.adapters.lifecycle import LocalStandardLifecycleError
-from literate_ai.adapters.mcp_runtime import (
-    active_mcp_transport,
-    discover_catalog_mcps,
-    fan_out_author_event,
-    load_project_channels,
-    report_discovery,
-)
-from literate_ai.adapters.models import CodingCliError
-from literate_ai.adapters.project_update_work_items import DEFAULT_QUEUE_PATH
-from literate_ai.adapters.shared_cache_config import SharedCacheConfigurationError
-from literate_ai.adapters.standard_project import StandardCommandProjectionError
-from literate_ai.adapters.user_config import (
-    UserConfigError,
-    ensure_user_mcp_catalog,
-    journal_mutagenic_event,
-    load_user_mcp_catalog,
-)
-from literate_ai.contracts import PROJECT_TYPES
 from literate_ai.diagnostics import (
     debug_diagnostics,
     debug_stage,
@@ -43,9 +22,7 @@ from literate_ai.diagnostics import (
     verbose_diagnostics,
 )
 from literate_ai.perf import PerformanceRecorder
-from literate_ai.source_to_specification import SourceToSpecificationError
 
-from .docs_impact import add_docs_parser, docs_from_args
 from .errors import (
     CLI_ERROR_MESSAGE_CHARS,
     CLI_ERROR_SCHEMA,
@@ -55,7 +32,61 @@ from .errors import (
     JsonArgumentParser,
     _json_text,
 )
-from .source_to_specification import add_spec_parser, spec_from_args
+
+_KNOWN_CLI_ERRORS: tuple[tuple[str, str], ...] = (
+    ("literate_ai.adapters.models.coding_cli", "CodingCliError"),
+    (
+        "literate_ai.adapters.lifecycle.standard_local_types",
+        "LocalStandardLifecycleError",
+    ),
+    ("literate_ai.adapters.cache.filesystem", "SourceCacheError"),
+    ("literate_ai.adapters.shared_cache_config", "SharedCacheConfigurationError"),
+    ("literate_ai.source_to_specification.errors", "SourceToSpecificationError"),
+    ("literate_ai.adapters.standard_project", "StandardCommandProjectionError"),
+    ("literate_ai.adapters.user_config", "UserConfigError"),
+)
+
+
+def _is_loaded_exception(exc: BaseException, module_name: str, attr_name: str) -> bool:
+    module = sys.modules.get(module_name)
+    if module is None:
+        return False
+    cls = getattr(module, attr_name, None)
+    return isinstance(cls, type) and isinstance(exc, cls)
+
+
+def _is_known_cli_error(exc: BaseException) -> bool:
+    if isinstance(exc, CliFailure):
+        return True
+    return any(
+        _is_loaded_exception(exc, module_name, attr_name)
+        for module_name, attr_name in _KNOWN_CLI_ERRORS
+    )
+
+
+def maybe_host_self_update(*args: Any, **kwargs: Any) -> Any:
+    from literate_ai.adapters.host_self_update import (
+        maybe_host_self_update as _maybe_host_self_update,
+    )
+
+    return _maybe_host_self_update(*args, **kwargs)
+
+
+def ensure_user_mcp_catalog(*args: Any, **kwargs: Any) -> Any:
+    from literate_ai.adapters.user_config import (
+        ensure_user_mcp_catalog as _ensure_user_mcp_catalog,
+    )
+
+    return _ensure_user_mcp_catalog(*args, **kwargs)
+
+
+def journal_mutagenic_event(*args: Any, **kwargs: Any) -> Any:
+    from literate_ai.adapters.user_config import (
+        journal_mutagenic_event as _journal_mutagenic_event,
+    )
+
+    return _journal_mutagenic_event(*args, **kwargs)
+
 
 _GLOBAL_BOOL_FLAGS = frozenset({"--json", "-v", "--verbose", "--discover-mcps"})
 
@@ -644,7 +675,11 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
         return profile_from_args(args), 0
     if args.command == "docs":
+        from .docs_impact import docs_from_args
+
         return docs_from_args(args)
+    from .source_to_specification import spec_from_args
+
     return spec_from_args(args)
 
 
@@ -728,12 +763,27 @@ def _add_retained_project_arguments(parser, *, execution_options=False) -> None:
 def _parser() -> JsonArgumentParser:
     from literate_ai.contracts.known_test_failures import KnownTestFailureCause
 
+    from ._parsers import (
+        add_execution_worker_arguments,
+        add_package_parser,
+        add_shadow_parser,
+        add_spec_parser,
+    )
     from .design import add_design_parser
-    from .execution_workers import add_execution_worker_arguments
+    from .docs_impact import add_docs_parser
     from .flavor import add_flavor_parser
-    from .package import add_package_parser
     from .release import add_release_parser
-    from .shadow import add_shadow_parser
+
+    default_queue_path = "docs/roadmap/active-work.md"
+    project_types = (
+        "application",
+        "component-only",
+        "document-generator",
+        "firmware",
+        "full-stack",
+        "library",
+        "open-ended",
+    )
 
     parser = JsonArgumentParser(
         prog="litai",
@@ -934,7 +984,7 @@ def _parser() -> JsonArgumentParser:
         )
     onboard_create.add_argument("--empty", action="store_true")
     onboard_create.add_argument(
-        "--type", dest="project_type", choices=sorted(PROJECT_TYPES)
+        "--type", dest="project_type", choices=list(project_types)
     )
     onboard_create.add_argument(
         "--refine", metavar="REQUEST", help="refine this mission Markdown before apply"
@@ -1474,7 +1524,7 @@ def _parser() -> JsonArgumentParser:
     initialize.add_argument(
         "--type",
         dest="project_type",
-        choices=sorted(PROJECT_TYPES),
+        choices=list(project_types),
         metavar="TYPE",
         help=(
             "project shape before scaffolding (default: application). "
@@ -2456,8 +2506,8 @@ def _parser() -> JsonArgumentParser:
     )
     update.add_argument(
         "--queue",
-        default=DEFAULT_QUEUE_PATH,
-        help=f"project-relative queue to append to (default: {DEFAULT_QUEUE_PATH})",
+        default=default_queue_path,
+        help=f"project-relative queue to append to (default: {default_queue_path})",
     )
     update.add_argument(
         "--unpin",
@@ -3470,7 +3520,7 @@ def _parser() -> JsonArgumentParser:
     receipt_promote.add_argument("--plan", help="expected current plan identity")
     receipt_promote.add_argument("--target", default="host")
     receipt_promote.add_argument("--dry-run", action="store_true")
-    from .execution_workers import add_execution_worker_arguments as _worker_args
+    from ._parsers import add_execution_worker_arguments as _worker_args
 
     _worker_args(receipt_promote)
     receipt_current = project_receipt_commands.add_parser("require-current")
@@ -4430,6 +4480,15 @@ def _perf_build_root(args: argparse.Namespace) -> Path | None:
 def _run_operator_mcp_discovery(args: Namespace, errors: TextIO) -> None:
     if not getattr(args, "discover_mcps", False):
         return
+    from literate_ai.adapters.mcp_runtime import (
+        active_mcp_transport,
+        discover_catalog_mcps,
+        report_discovery,
+    )
+    from literate_ai.adapters.user_config import (
+        UserConfigError,
+        load_user_mcp_catalog,
+    )
     from literate_ai.contracts.user_mcp import EMPTY_USER_MCP_CATALOG
 
     try:
@@ -4447,6 +4506,15 @@ def _run_operator_mcp_discovery(args: Namespace, errors: TextIO) -> None:
 def _fan_out_operator_mcp_event(journal_path: Path | None, errors: TextIO) -> None:
     if journal_path is None:
         return
+    from literate_ai.adapters.mcp_runtime import (
+        active_mcp_transport,
+        fan_out_author_event,
+        load_project_channels,
+    )
+    from literate_ai.adapters.user_config import (
+        UserConfigError,
+        load_user_mcp_catalog,
+    )
     from literate_ai.contracts.channel_events import ChannelEvent
 
     try:
@@ -4622,8 +4690,12 @@ def main(
                     stdin=sys.stdin,
                     stderr=errors,
                 )
-            except UserConfigError as exc:
-                raise CliFailure(exc.code, exc.message) from exc
+            except Exception as exc:
+                if _is_loaded_exception(
+                    exc, "literate_ai.adapters.user_config", "UserConfigError"
+                ):
+                    raise CliFailure(exc.code, exc.message) from exc
+                raise
         if not scoped_orchestration and args.command != "shadow":
             _run_operator_mcp_discovery(args, errors)
         if args.command == "help":
@@ -4750,25 +4822,19 @@ def main(
             )
             _fan_out_operator_mcp_event(journal_path, errors)
         return status
-    except (
-        CliFailure,
-        CodingCliError,
-        LocalStandardLifecycleError,
-        SourceCacheError,
-        SharedCacheConfigurationError,
-        SourceToSpecificationError,
-        StandardCommandProjectionError,
-        UserConfigError,
-    ) as exc:
-        code = exc.code
-        message = exc.message
-        message_limit = getattr(exc, "message_limit", CLI_ERROR_MESSAGE_CHARS)
-        details = getattr(exc, "details", None)
-    except (KeyError, TypeError, ValueError, OSError) as exc:
-        code = "cli.invalid_input"
-        message = str(exc) or "invalid CLI input"
-        message_limit = CLI_ERROR_MESSAGE_CHARS
-        details = None
+    except Exception as exc:
+        if _is_known_cli_error(exc):
+            code = exc.code
+            message = exc.message
+            message_limit = getattr(exc, "message_limit", CLI_ERROR_MESSAGE_CHARS)
+            details = getattr(exc, "details", None)
+        elif isinstance(exc, (KeyError, TypeError, ValueError, OSError)):
+            code = "cli.invalid_input"
+            message = str(exc) or "invalid CLI input"
+            message_limit = CLI_ERROR_MESSAGE_CHARS
+            details = None
+        else:
+            raise
     if "--json" not in arguments and _interactive(errors):
         errors.write(
             f"Literate AI {command} failed: {code}\n{message[:message_limit]}\n"

@@ -5,18 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from literate_ai.application.intent_refinement import (
-    IntentRefinementError,
-    IntentRefinementService,
-)
-from literate_ai.contracts.intent_refinement import (
-    DesignAcceptRequest,
-    DesignDraft,
-    DesignStatus,
-    IntentRefinementRequest,
-)
+if TYPE_CHECKING:
+    from literate_ai.contracts.intent_refinement import DesignDraft
 
 
 def design_from_args(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -27,6 +19,16 @@ def design_from_args(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 
 def _design_from_args_body(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    from literate_ai.application.intent_refinement import (
+        IntentRefinementError,
+        IntentRefinementService,
+    )
+    from literate_ai.contracts.intent_refinement import (
+        DesignAcceptRequest,
+        DesignStatus,
+        IntentRefinementRequest,
+    )
+
     service = IntentRefinementService()
     try:
         if args.design_command == "refine":
@@ -106,4 +108,6 @@ def add_design_parser(commands: argparse._SubParsersAction) -> None:
 
 
 def _load_draft(path: Path) -> DesignDraft:
+    from literate_ai.contracts.intent_refinement import DesignDraft
+
     return DesignDraft.from_dict(json.loads(path.read_text(encoding="utf-8")))

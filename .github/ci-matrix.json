@@ -151,24 +151,48 @@
   },
   {
     "task": "conformance",
-    "name": "ubuntu-latest / Python 3.14 (shard 1 of 2)",
+    "name": "ubuntu-latest / Python 3.14 (shard 1 of 4)",
     "os": "ubuntu-latest",
     "python": "3.14",
     "group": 1,
     "tier": 3,
-    "shard": "1/2",
-    "budget_minutes": 45,
+    "shard": "1/4",
+    "budget_minutes": 25,
     "pr": false
   },
   {
     "task": "conformance",
-    "name": "ubuntu-latest / Python 3.14 (shard 2 of 2)",
+    "name": "ubuntu-latest / Python 3.14 (shard 2 of 4)",
     "os": "ubuntu-latest",
     "python": "3.14",
     "group": 2,
     "tier": 3,
-    "shard": "2/2",
-    "budget_minutes": 45,
+    "shard": "2/4",
+    "budget_minutes": 25,
+    "gates": "tests",
+    "pr": false
+  },
+  {
+    "task": "conformance",
+    "name": "ubuntu-latest / Python 3.14 (shard 3 of 4)",
+    "os": "ubuntu-latest",
+    "python": "3.14",
+    "group": 3,
+    "tier": 3,
+    "shard": "3/4",
+    "budget_minutes": 25,
+    "gates": "tests",
+    "pr": false
+  },
+  {
+    "task": "conformance",
+    "name": "ubuntu-latest / Python 3.14 (shard 4 of 4)",
+    "os": "ubuntu-latest",
+    "python": "3.14",
+    "group": 4,
+    "tier": 3,
+    "shard": "4/4",
+    "budget_minutes": 25,
     "gates": "tests",
     "pr": false
   },
@@ -193,7 +217,7 @@
   },
   {
     "task": "windows-tests",
-    "name": "Windows / Python 3.12 / tests (1 of 3)",
+    "name": "Windows / Python 3.12 / tests (1 of 6)",
     "os": "windows-latest",
     "python": "3.12",
     "group": 1,
@@ -202,7 +226,7 @@
   },
   {
     "task": "windows-tests",
-    "name": "Windows / Python 3.12 / tests (2 of 3)",
+    "name": "Windows / Python 3.12 / tests (2 of 6)",
     "os": "windows-latest",
     "python": "3.12",
     "group": 2,
@@ -211,10 +235,37 @@
   },
   {
     "task": "windows-tests",
-    "name": "Windows / Python 3.12 / tests (3 of 3)",
+    "name": "Windows / Python 3.12 / tests (3 of 6)",
     "os": "windows-latest",
     "python": "3.12",
     "group": 3,
+    "tier": 3,
+    "pr": false
+  },
+  {
+    "task": "windows-tests",
+    "name": "Windows / Python 3.12 / tests (4 of 6)",
+    "os": "windows-latest",
+    "python": "3.12",
+    "group": 4,
+    "tier": 3,
+    "pr": false
+  },
+  {
+    "task": "windows-tests",
+    "name": "Windows / Python 3.12 / tests (5 of 6)",
+    "os": "windows-latest",
+    "python": "3.12",
+    "group": 5,
+    "tier": 3,
+    "pr": false
+  },
+  {
+    "task": "windows-tests",
+    "name": "Windows / Python 3.12 / tests (6 of 6)",
+    "os": "windows-latest",
+    "python": "3.12",
+    "group": 6,
     "tier": 3,
     "pr": false
   },

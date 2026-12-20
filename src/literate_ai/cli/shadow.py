@@ -36,6 +36,7 @@ from literate_ai.adapters.exclusive_directory import (
 )
 from literate_ai.adapters.retained_native_file_custody import native_file_digest
 
+from ._parsers import add_shadow_parser
 from .errors import CliFailure
 
 _MAX_BRANCHES = 32
@@ -3079,110 +3080,6 @@ def _apply_shadow_sync_locked(args: argparse.Namespace) -> dict[str, object]:
         except FileExistsError as exc:
             raise CliFailure("shadow.pending_sync", "Another sync is pending") from exc
         return _finish_pending_sync(shadow, args.expect_plan)
-
-
-def add_shadow_parser(commands: argparse._SubParsersAction) -> None:
-    shadow = commands.add_parser(
-        "shadow", help="plan a separate upstream shadow repository"
-    )
-    actions = shadow.add_subparsers(dest="shadow_command", required=True)
-    plan = actions.add_parser(
-        "plan", help="inspect exact local Git refs without fetching or writing"
-    )
-    plan.add_argument(
-        "--upstream", required=True, help="local upstream Git repository root"
-    )
-    plan.add_argument("--shadow", required=True, help="new separate shadow destination")
-    plan.add_argument(
-        "--branch", action="append", help="selected upstream branch; defaults to main"
-    )
-    create = actions.add_parser(
-        "create", help="create a separate Git shadow with exact initial source custody"
-    )
-    create.add_argument("--upstream", required=True)
-    create.add_argument("--shadow", required=True)
-    create.add_argument("--branch", action="append")
-    create.add_argument("--expect-plan", required=True, metavar="SHA256")
-    create.add_argument("--acknowledge", action="store_true")
-    status = actions.add_parser(
-        "status",
-        help="reverify shadow custody and current upstream refs without writing",
-    )
-    status.add_argument("--shadow", required=True)
-    sync = actions.add_parser(
-        "sync", help="plan exact selected-branch changes without fetching or writing"
-    )
-    sync_actions = sync.add_subparsers(dest="sync_command", required=True)
-    sync_plan = sync_actions.add_parser("plan")
-    sync_plan.add_argument("--shadow", required=True)
-    sync_plan.add_argument("--add-branch", action="append")
-    sync_plan.add_argument("--remote", action="store_true")
-    sync_apply = sync_actions.add_parser("apply")
-    sync_apply.add_argument("--shadow", required=True)
-    sync_apply.add_argument("--add-branch", action="append")
-    sync_apply.add_argument("--remote", action="store_true")
-    sync_apply.add_argument("--expect-plan", required=True, metavar="SHA256")
-    sync_apply.add_argument("--acknowledge", action="store_true")
-    sync_apply.add_argument("--resume", action="store_true")
-    pr = actions.add_parser(
-        "pr-plan", help="bind a GitHub PR base and head without fetching or writing"
-    )
-    pr_location = pr.add_mutually_exclusive_group(required=True)
-    pr_location.add_argument("--upstream", help="local upstream Git repository root")
-    pr_location.add_argument("--shadow", help="created shadow Git repository root")
-    pr.add_argument(
-        "--number", required=True, type=int, help="positive pull request number"
-    )
-    pr_capture = actions.add_parser(
-        "pr-capture", help="custody an exact PR base and head in an isolated bare lane"
-    )
-    pr_capture.add_argument("--shadow", required=True)
-    pr_capture.add_argument("--number", required=True, type=int)
-    pr_capture.add_argument("--expect-plan", required=True, metavar="SHA256")
-    pr_capture.add_argument("--acknowledge", action="store_true")
-    pr_status = actions.add_parser(
-        "pr-status", help="reverify captured PR source custody without writing"
-    )
-    pr_status.add_argument("--shadow", required=True)
-    pr_status.add_argument("--plan-identity", required=True, metavar="SHA256")
-    pr_operations = actions.add_parser(
-        "pr-operations", help="bind declared PR operations and report execution gaps"
-    )
-    pr_operations.add_argument("--shadow", required=True)
-    pr_operations.add_argument("--plan-identity", required=True, metavar="SHA256")
-    pr_operations.add_argument("--manifest", required=True)
-    pr_operations.add_argument(
-        "--source-stage",
-        help="reverify staged PR-head blobs and bind their exact inventory",
-    )
-    pr_operations.add_argument(
-        "--check-forge",
-        action="store_true",
-        help="recheck the live PR and remote target branch during planning",
-    )
-    pr_source_plan = actions.add_parser(
-        "pr-source-plan", help="plan exact PR blob staging without executing source"
-    )
-    pr_source_plan.add_argument("--shadow", required=True)
-    pr_source_plan.add_argument("--plan-identity", required=True, metavar="SHA256")
-    pr_source_plan.add_argument("--destination", required=True)
-    pr_source_stage = actions.add_parser(
-        "pr-source-stage", help="stage exact PR blobs in a separate directory"
-    )
-    pr_source_stage.add_argument("--shadow", required=True)
-    pr_source_stage.add_argument("--plan-identity", required=True, metavar="SHA256")
-    pr_source_stage.add_argument("--destination", required=True)
-    pr_source_stage.add_argument("--expect-plan", required=True, metavar="SHA256")
-    pr_source_stage.add_argument("--acknowledge", action="store_true")
-    pr_source_status = actions.add_parser(
-        "pr-source-status", help="reverify staged PR source against captured Git"
-    )
-    pr_source_status.add_argument("--shadow", required=True)
-    pr_source_status.add_argument("--plan-identity", required=True, metavar="SHA256")
-    pr_source_status.add_argument("--destination", required=True)
-    from .shadow_lifecycle import add_shadow_lifecycle_parsers
-
-    add_shadow_lifecycle_parsers(actions)
 
 
 def shadow_from_args(args: argparse.Namespace) -> dict[str, object]:
