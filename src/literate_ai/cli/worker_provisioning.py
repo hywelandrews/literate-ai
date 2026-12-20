@@ -6,30 +6,8 @@ import os
 import time
 from pathlib import Path
 
-from literate_ai._cache_lock import CacheLockError
-from literate_ai.adapters.execution_dispatch import ExecutionDispatchAdapterError
-from literate_ai.adapters.user_assets import (
-    UserAssetPathError,
-    resolve_worker_config_path,
-)
 from literate_ai.adapters.user_paths import UserPathError, resolve_user_paths
-from literate_ai.adapters.worker_lease_management import (
-    MAX_RECONCILE_FILES,
-    manage_lease,
-    reconcile_leases,
-)
-from literate_ai.adapters.worker_provisioning import (
-    configure,
-    discover_help,
-    operation_path,
-    provision,
-    read_private,
-    read_record,
-    recover,
-    remove_configuration,
-)
-from literate_ai.contracts import ContractValidationError, ExecutionRequirements
-from literate_ai.contracts.worker_provisioning import WorkerProvisioner
+from literate_ai.contracts.worker_provisioning import MAX_RECONCILE_FILES
 
 from .errors import CliFailure
 
@@ -130,6 +108,29 @@ def add_provisioning_arguments(commands):
 
 
 def provisioning_from_args(args):
+    from literate_ai._cache_lock import CacheLockError
+    from literate_ai.adapters.execution_dispatch import ExecutionDispatchAdapterError
+    from literate_ai.adapters.user_assets import (
+        UserAssetPathError,
+        resolve_worker_config_path,
+    )
+    from literate_ai.adapters.worker_lease_management import (
+        manage_lease,
+        reconcile_leases,
+    )
+    from literate_ai.adapters.worker_provisioning import (
+        configure,
+        discover_help,
+        operation_path,
+        provision,
+        read_private,
+        read_record,
+        recover,
+        remove_configuration,
+    )
+    from literate_ai.contracts import ContractValidationError, ExecutionRequirements
+    from literate_ai.contracts.worker_provisioning import WorkerProvisioner
+
     try:
         paths = resolve_user_paths()
         config_path = Path(paths.worker_provisioner)

@@ -8,13 +8,8 @@ import json
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from literate_ai.adapters.project_tasks import (
-    ProjectTaskService,
-    create_tracker_task_adapter,
-)
-from literate_ai.application.project_tasks import TaskError
 from literate_ai.contracts.project_tasks import (
     TaskActor,
     TaskActorKind,
@@ -24,9 +19,11 @@ from literate_ai.contracts.project_tasks import (
     TaskSourceReference,
     format_utc_timestamp,
 )
-from literate_ai.ports.tasks import ExternalIssueRecord
 
 from .errors import CliFailure
+
+if TYPE_CHECKING:
+    from literate_ai.ports.tasks import ExternalIssueRecord
 
 
 def _actor_from_args(args: Any) -> TaskActor:
@@ -97,6 +94,8 @@ def _parse_running_jobs(values: list[str]) -> tuple[TaskRunningJob, ...]:
 
 
 def _load_issues_from_file(path: Path) -> tuple[ExternalIssueRecord, ...]:
+    from literate_ai.ports.tasks import ExternalIssueRecord
+
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -386,6 +385,12 @@ def register_task_parser(
 
 def task_from_args(args: Any) -> tuple[dict[str, object], int]:
     """Execute one ``litai task`` subcommand and return a versioned JSON payload."""
+
+    from literate_ai.adapters.project_tasks import (
+        ProjectTaskService,
+        create_tracker_task_adapter,
+    )
+    from literate_ai.application.project_tasks import TaskError
 
     project_path = Path(args.project)
     use_tracker = bool(

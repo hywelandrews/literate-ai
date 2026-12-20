@@ -5,23 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from literate_ai._cache_lock import CacheLockError
-from literate_ai.adapters.execution_dispatch import ExecutionDispatchAdapterError
-from literate_ai.adapters.user_assets import (
-    UserAssetPathError,
-    resolve_worker_config_path,
-)
-from literate_ai.adapters.worker_connectivity import test_worker_connections
-from literate_ai.adapters.worker_registry import change_registry, read_registry
-from literate_ai.contracts import (
-    ContractValidationError,
-    ExecutionRequirements,
-    ExecutionWorker,
-    ExecutionWorkerCatalog,
-    ExecutionWorkerKind,
-)
-from literate_ai.diagnostics import redact_secrets
-
 from .errors import CliFailure
 
 
@@ -79,6 +62,12 @@ def add_registry_arguments(commands):
 
 
 def _worker(args, previous=None):
+    from literate_ai.contracts import (
+        ExecutionRequirements,
+        ExecutionWorker,
+        ExecutionWorkerKind,
+    )
+
     flags = (
         "kind",
         "endpoint",
@@ -137,6 +126,17 @@ def _worker(args, previous=None):
 
 
 def registry_from_args(args):
+    from literate_ai._cache_lock import CacheLockError
+    from literate_ai.adapters.execution_dispatch import ExecutionDispatchAdapterError
+    from literate_ai.adapters.user_assets import (
+        UserAssetPathError,
+        resolve_worker_config_path,
+    )
+    from literate_ai.adapters.worker_connectivity import test_worker_connections
+    from literate_ai.adapters.worker_registry import change_registry, read_registry
+    from literate_ai.contracts import ContractValidationError, ExecutionWorkerCatalog
+    from literate_ai.diagnostics import redact_secrets
+
     try:
         path = resolve_worker_config_path(explicit=args.worker_config)
         command = args.worker_command

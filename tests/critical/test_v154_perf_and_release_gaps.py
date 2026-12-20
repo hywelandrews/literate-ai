@@ -4,11 +4,14 @@ content-addressed release artifact reuse."""
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 from literate_ai.contracts import canonical_identity
@@ -35,6 +38,10 @@ except SystemExit as exc:
     assert exc.code == 0, exc.code
 
 forbidden = (
+    "literate_ai.adapters.execution_dispatch",
+    "literate_ai.adapters.project_tasks",
+    "literate_ai.adapters.worker_registry",
+    "literate_ai.adapters.worker_lease_management",
     "literate_ai.adapters.standard_project",
     "literate_ai.adapters.flavor_add",
     "literate_ai.adapters.retained_project_unit_packages",
@@ -47,7 +54,7 @@ assert not loaded, f"heavy modules eagerly loaded on --help: {loaded}"
         completed = subprocess.run(
             [sys.executable, "-c", script],
             cwd=ROOT,
-            env={"PYTHONPATH": str(ROOT / "src")},
+            env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
             capture_output=True,
             text=True,
             check=False,
@@ -105,10 +112,35 @@ assert not loaded, f"heavy modules eagerly loaded on --help: {loaded}"
                 plan = analyzer.plan_test_impact([rel], use_pin_cache=False)
                 self.assertFalse(plan.escalated, plan.escalation_reason)
                 skip_ratio = 1.0 - (len(plan.modules_to_run) / plan.total_test_modules)
-                self.assertGreater(skip_ratio, 0.65)
+                self.assertGreater(skip_ratio, 0.75)
 
 
 class ContentAddressedReleaseArtifactReuseTests(unittest.TestCase):
+    def test_overlapping_manifest_writes_publish_complete_json(self) -> None:
+        replace = Path.replace
+        barrier = Barrier(2)
+
+        def overlapping_replace(temporary: Path, destination: Path) -> Path:
+            barrier.wait(timeout=10)
+            return replace(temporary, destination)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "manifest.json"
+            payloads = ({"result": "first"}, {"result": "second"})
+            with (
+                patch.object(Path, "replace", overlapping_replace),
+                ThreadPoolExecutor(max_workers=2) as pool,
+            ):
+                writes = [
+                    pool.submit(qrf._atomic_write_json, destination, payload)
+                    for payload in payloads
+                ]
+                for write in writes:
+                    write.result(timeout=15)
+
+            self.assertIn(json.loads(destination.read_text(encoding="utf-8")), payloads)
+            self.assertEqual(list(destination.parent.iterdir()), [destination])
+
     def _seed_valid_cache(
         self, root: Path, *, revision: str, version: str
     ) -> tuple[Path, dict[str, object]]:

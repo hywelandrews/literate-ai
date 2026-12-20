@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from ._validation import bool_value, contract_fields, fail, int_value, string_tuple
 from .execution_dispatch import ExecutionWorkerEnvironment
 
+MAX_RECONCILE_FILES = 256
+
 
 @dataclass(frozen=True, slots=True)
 class WorkerProvisioner:

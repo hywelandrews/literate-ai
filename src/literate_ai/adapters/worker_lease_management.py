@@ -27,7 +27,10 @@ from literate_ai.contracts import ContractValidationError, ExecutionWorkerCatalo
 from literate_ai.contracts._validation import contract_fields, string_value
 from literate_ai.contracts.execution_dispatch import _identifier
 from literate_ai.contracts.identity import canonical_identity
-from literate_ai.contracts.worker_provisioning import WorkerProvisioner
+from literate_ai.contracts.worker_provisioning import (
+    MAX_RECONCILE_FILES,
+    WorkerProvisioner,
+)
 
 from .execution_dispatch import ExecutionDispatchAdapterError
 from .worker_provisioning import (
@@ -48,7 +51,6 @@ REQUEST_SCHEMA = "urn:literate-ai:schema:v1:worker-lease-request"
 RESPONSE_SCHEMA = "urn:literate-ai:schema:v1:worker-lease-response"
 JOURNAL_SCHEMA = "literate-ai/worker-lease-management@1"
 RECONCILIATION_SCHEMA = "literate-ai/worker-lease-reconciliation@1"
-MAX_RECONCILE_FILES = 256
 MAX_RECONCILE_ENTRIES = 1024
 MAX_RECORD_BYTES = 3 * LIMIT
 DEFAULT_LOCK_TIMEOUT_SECONDS = 5.0
