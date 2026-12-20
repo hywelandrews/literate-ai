@@ -45,6 +45,7 @@ forbidden = (
     "literate_ai.adapters.standard_project",
     "literate_ai.adapters.flavor_add",
     "literate_ai.adapters.retained_project_unit_packages",
+    "literate_ai.project_releases",
     "literate_ai.source_to_specification",
     "literate_ai.security.evidence.ed25519",
 )

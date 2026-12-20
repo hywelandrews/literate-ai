@@ -8,8 +8,32 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from literate_ai.evidence_ledger import EvidenceRun
+    from literate_ai.project_releases import ReleasePolicy
 
 _RELEASE_TARGETS = ("github", "gitlab", "local", "tiered")
+
+
+def create_release_plan(
+    project: Path,
+    *,
+    transition: str,
+    explicit_version: str | None,
+    dry_run: bool = False,
+) -> dict[str, object]:
+    from literate_ai.project_releases import create_release_plan as build_plan
+
+    return build_plan(
+        project,
+        transition=transition,
+        explicit_version=explicit_version,
+        dry_run=dry_run,
+    )
+
+
+def load_release_policy(project: Path) -> tuple[Path, ReleasePolicy]:
+    from literate_ai.project_releases import load_release_policy as read_policy
+
+    return read_policy(project)
 
 
 def _evidence_run(args: argparse.Namespace) -> EvidenceRun:
@@ -44,9 +68,7 @@ def _release_from_args_body(args: argparse.Namespace) -> tuple[dict[str, Any], i
         backport_status,
         check_release,
         create_release_candidate,
-        create_release_plan,
         current_release_version,
-        load_release_policy,
         merge_release_pull_request,
         prepare_release,
         publish_release,
