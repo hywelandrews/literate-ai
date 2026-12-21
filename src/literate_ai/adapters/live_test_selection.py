@@ -152,7 +152,7 @@ def configured_test_coding_cli(
     if coding_cli is not None and coding_cli not in CODING_CLIS:
         raise CodingCliError(
             "coding_cli.unsupported",
-            "CODING_CLI must be codex, claude, cursor-agent, or opencode",
+            "CODING_CLI must be codex, claude, cursor-agent, opencode, or pi",
         )
     return coding_cli
 
@@ -225,7 +225,7 @@ def resolve_live_test_selection(
     if selected_cli not in CODING_CLIS:
         raise CodingCliError(
             "coding_cli.unsupported",
-            "CODING_CLI must be codex, claude, cursor-agent, or opencode",
+            "CODING_CLI must be codex, claude, cursor-agent, opencode, or pi",
         )
     # A model names a model for one coding CLI. A higher-precedence CLI pin
     # (often an ambient CODING_CLI) never borrows the test config's model when

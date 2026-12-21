@@ -38,6 +38,7 @@ from literate_ai.adapters.models import (
     select_coding_cli,
     selected_coding_provider,
 )
+from literate_ai.adapters.models.coding_cli import coding_cli_priority_order
 from literate_ai.adapters.source_verification_workspace import (
     SourceVerificationWorkspaceError,
     source_verification_workspace,
@@ -283,7 +284,10 @@ def _plan_from_args_body(args, *, _prepared=None) -> dict[str, Any]:
     except CodingCliError as exc:
         if exc.code != "coding_cli.unavailable":
             raise
-        logical_coding_cli = os.environ.get("CODING_CLI", "").strip() or CODING_CLIS[0]
+        logical_coding_cli = (
+            os.environ.get("CODING_CLI", "").strip()
+            or coding_cli_priority_order(os.environ)[0]
+        )
         if logical_coding_cli not in CODING_CLIS:
             raise
         standard_execution = planner.plan_for_coding_cli(
@@ -408,7 +412,9 @@ def _plan_from_args_body(args, *, _prepared=None) -> dict[str, Any]:
         "required_entrypoints": list(recipe.all_required_entrypoints),
         "coding_cli_selection": {
             "environment": "CODING_CLI",
-            "path_order": list(CODING_CLIS),
+            "path_order": list(coding_cli_priority_order(os.environ))
+            if not os.environ.get("CODING_CLI", "").strip()
+            else list(CODING_CLIS),
             "selected": (
                 {
                     **selected_coding_cli,

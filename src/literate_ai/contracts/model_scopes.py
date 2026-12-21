@@ -24,7 +24,7 @@ MODEL_SCOPE_BINDING_SCHEMA = "urn:literate-ai:schema:v2:model-scope-binding"
 RETAINED_SOURCE_PROVIDER = "operator-retained-source"
 RETAINED_SOURCE_NO_MODEL_SELECTOR = "retained-source-no-model"
 _GENERATION_PROVIDERS = frozenset(
-    {"codex", "claude", "cursor-agent", "opencode", "inherited-session"}
+    {"codex", "claude", "cursor-agent", "opencode", "pi", "inherited-session"}
 )
 
 

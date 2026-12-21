@@ -62,7 +62,7 @@ not patch the base spec with target-specific details.
 ## Sample generation cannot find a coding CLI
 
 Install and authenticate one supported command, then confirm it is on `PATH`: `codex`,
-`claude`, `cursor-agent`, or `opencode`. Set `CODING_CLI` when you need an exact selection. If that
+`claude`, `cursor-agent`, `opencode`, or `pi`. Set `CODING_CLI` when you need an exact selection. If that
 selection is missing, generation fails deliberately rather than falling through to a
 different provider. A sample build also needs a C++17 compiler; set `CXX` to a compiler
 command when normal `PATH` discovery is insufficient.
@@ -73,7 +73,8 @@ command when normal `PATH` discovery is insufficient.
 usable machine-local login or supplied credential. Check the selected user profile with
 `codex login status`, `claude auth status`, `cursor-agent status`, or
 `opencode auth list`; authenticate that same profile on this machine with `codex login`,
-`claude auth login`, `cursor-agent login`, or `opencode auth login`. For headless use,
+`claude auth login`, `cursor-agent login`, `opencode auth login`, or `pi auth login <provider>`.
+For headless use,
 pass a supported credential in the environment
 of the `litai` process:
 `OPENAI_API_KEY` through `codex login --with-api-key` or `CODEX_ACCESS_TOKEN` through

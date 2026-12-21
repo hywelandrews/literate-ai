@@ -67,12 +67,12 @@ def _freeze_mapping(value: Mapping[str, str]) -> Mapping[str, str]:
 
 
 def _freeze_models(value: Mapping[str, str]) -> Mapping[str, str]:
-    providers = {"codex", "claude", "cursor-agent", "opencode"}
+    providers = {"codex", "claude", "cursor-agent", "opencode", "pi"}
     normalized = _freeze_mapping(value)
     if any(provider not in providers for provider in normalized):
         raise SourceToSpecificationError(
             "skill.model_provider_unsupported",
-            "skill models may select only codex, claude, cursor-agent, or opencode",
+            "skill models may select only codex, claude, cursor-agent, opencode, or pi",
         )
     if any(selector == "cli-configured-default" for selector in normalized.values()):
         raise SourceToSpecificationError(

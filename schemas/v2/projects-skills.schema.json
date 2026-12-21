@@ -577,7 +577,8 @@
             "codex": {"$ref": "urn:literate-ai:schema:v2:project-skill-contracts#/$defs/text"},
             "claude": {"$ref": "urn:literate-ai:schema:v2:project-skill-contracts#/$defs/text"},
             "cursor-agent": {"$ref": "urn:literate-ai:schema:v2:project-skill-contracts#/$defs/text"},
-            "opencode": {"$ref": "urn:literate-ai:schema:v2:project-skill-contracts#/$defs/text"}
+            "opencode": {"$ref": "urn:literate-ai:schema:v2:project-skill-contracts#/$defs/text"},
+            "pi": {"$ref": "urn:literate-ai:schema:v2:project-skill-contracts#/$defs/text"}
           },
           "minProperties": 1
         },

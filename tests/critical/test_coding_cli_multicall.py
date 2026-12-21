@@ -27,7 +27,8 @@ class CodingCliMulticallTests(unittest.TestCase):
             "#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\n"
             "int main(int argc, char **argv) {\n"
             ' if (strcmp(argv[0], "codex") && strcmp(argv[0], "claude") &&\n'
-            '     strcmp(argv[0], "cursor-agent") && strcmp(argv[0], "opencode"))\n'
+            '     strcmp(argv[0], "cursor-agent") && strcmp(argv[0], "opencode") &&\n'
+            '     strcmp(argv[0], "pi"))\n'
             "  return 79;\n"
             ' if (argc == 3 && !strcmp(argv[1], "--helper")) {\n'
             "  int ready[2]; char started;\n"
