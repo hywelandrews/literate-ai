@@ -307,7 +307,7 @@
     "group": 0,
     "tier": 2,
     "pack": "rust",
-    "test_patterns": "test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_native_candidate_repair.py",
+    "test_patterns": "test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_authored_diamond_retained_admit_e2e.py test_native_candidate_repair.py",
     "pr": false
   },
   {
@@ -318,7 +318,7 @@
     "group": 0,
     "tier": 2,
     "pack": "rust",
-    "test_patterns": "test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_native_candidate_repair.py",
+    "test_patterns": "test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_authored_diamond_retained_admit_e2e.py test_native_candidate_repair.py",
     "pr": false
   },
   {

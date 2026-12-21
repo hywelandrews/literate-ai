@@ -5804,3 +5804,4 @@ but is not a universally hardened operating-system sandbox.
 - [2026-12-19T05:00:38Z] Preserve inherited-project update compatibility when planning tracked skill mixins. (task:01a28c8a, by:Software Engineer/software_engineer)
 - [2026-12-20T13:25:00Z] Embed exact distribution provenance without checkout mutations and gate the macOS Python 3.14 smoke cell on preflight. (task:01a291a5, by:Software Engineer/software_engineer)
 - [2026-12-20T17:30:02Z] Defer CLI imports, restore targeted test selection, expand Tier-3 shards, and reuse verified release artifacts. (task:01a2947c, by:Software Engineer/software_engineer)
+- [2026-12-21T06:24:35Z] Separate macOS CI gates, refresh Windows test deadlines, and balance the two authored diamond E2E tests. (task:01a29739, by:Software Engineer/software_engineer)

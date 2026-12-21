@@ -73,7 +73,6 @@ from literate_ai.contracts.authored_qualification_reference import (
     AuthoredQualificationReference,
 )
 from literate_ai.contracts.authored_retained_cargo import (
-    AuthoredRetainedCargoAdmissionReceipt,
     AuthoredRetainedCargoBinding,
 )
 from literate_ai.contracts.blobs import BlobRef
@@ -1149,7 +1148,7 @@ def _create_retained_cargo_consumer(
     }
 
 
-class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
+class AuthoredDiamondE2ETestBase(unittest.TestCase):
     def setUp(self) -> None:
         if shutil.which("cargo") is None or shutil.which("rustc") is None:
             self.skipTest("Cargo/rustc unavailable")
@@ -1254,11 +1253,8 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
             args.extend(["--provider-flavor", f])
         return args
 
-    def test_genuine_diamond_plan_apply_replay_retained_cargo_and_refusals(
-        self,
-    ) -> None:
-        # 1. Public `litai project qualify plan` is read-only.
-        plan_argv = [
+    def _plan_argv(self) -> list[str]:
+        return [
             "project",
             "qualify",
             "plan",
@@ -1269,7 +1265,134 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
             "host",
             *self._provider_flavor_args(),
         ]
-        code, plan_res = _invoke_cli(plan_argv, env=self.producer_env)
+
+    def _qualify_and_relocate_diamond(
+        self,
+    ) -> tuple[AuthoredQualificationReference, bytes, Path, Path]:
+        code, plan_res = _invoke_cli(self._plan_argv(), env=self.producer_env)
+        self.assertEqual(code, 0, plan_res)
+        plan_identity = plan_res["plan_identity"]
+        code, apply_res = _invoke_cli(
+            [
+                "project",
+                "qualify",
+                "apply",
+                "litai/components/gamma",
+                "--project",
+                str(self.provider_root),
+                "--target",
+                "host",
+                *self._provider_flavor_args(),
+                "--acknowledge-plan",
+                plan_identity,
+                "--allow-host-execution",
+                "--scratch-parent",
+                str(self.scratch_parent),
+            ],
+            env=self.producer_env,
+        )
+        self.assertEqual(code, 0, apply_res)
+        self.assertTrue(apply_res["qualified"])
+        self.assertEqual(apply_res["origin"], "authored")
+        self.assertEqual(
+            self.cli.executions,
+            6,
+            f"expected 6 node generations, got {self.cli.calls()}",
+        )
+        reference = AuthoredQualificationReference.from_dict(apply_res["reference"])
+        attempt_dir = self.provider_root / apply_res["archive_store_path"]
+        self.assertTrue((attempt_dir / "reference.json").is_file())
+        self.assertTrue((attempt_dir / "retirement.json").is_file())
+        retirement_doc = json.loads(
+            (attempt_dir / "retirement.json").read_text(encoding="utf-8")
+        )
+        self.assertFalse(Path(retirement_doc["scratch_root"]).exists())
+
+        archive_src = (
+            attempt_dir
+            / "blobs/sha256"
+            / reference.archive.digest[:2]
+            / reference.archive.digest
+        )
+        relocated_dir = self.base / "relocated-archive"
+        relocated_dir.mkdir()
+        relocated_archive = relocated_dir / "diamond-qualified.zip"
+        archive_bytes = archive_src.read_bytes()
+        relocated_archive.write_bytes(archive_bytes)
+        return reference, archive_bytes, relocated_dir, relocated_archive
+
+    def _retained_argv(
+        self,
+        operation: str,
+        project_dir: Path,
+        archive_file: Path,
+        consumer_meta: dict[str, object],
+    ) -> list[str]:
+        argv = [
+            "project",
+            "retained-cargo",
+            operation,
+            "--project",
+            str(project_dir),
+            "--binding",
+            "review/binding.json",
+            "--plan",
+            "review/plan.json",
+            "--gates",
+            "review/policy.json",
+            "--tests",
+            "review/tests.json",
+            "--reviewed-binding",
+            consumer_meta["binding_ref"].identity,
+            "--binding-size",
+            str(consumer_meta["binding_ref"].size),
+            "--reviewed-gates",
+            consumer_meta["policy_ref"].identity,
+            "--gate-size",
+            str(consumer_meta["policy_ref"].size),
+            "--reviewed-tests",
+            consumer_meta["inv_ref"].identity,
+            "--tests-size",
+            str(consumer_meta["inv_ref"].size),
+            "--provider-project",
+            str(self.provider_root),
+            "--provider-component",
+            "litai/components/gamma",
+            "--provider-profile",
+            "litai/qualification.json",
+            "--provider-id",
+            "claude",
+            *self._retained_flavor_args(),
+            "--store-id",
+            consumer_meta["store_id"],
+            "--archive",
+            str(archive_file),
+            "--offline",
+        ]
+        if operation == "admit":
+            argv.extend(
+                [
+                    "--retirement",
+                    "review/retirement.json",
+                    "--reviewed-retirement",
+                    consumer_meta["retirement_ref"].identity,
+                    "--retirement-size",
+                    str(consumer_meta["retirement_ref"].size),
+                    "--allow-host-execution",
+                    "--acknowledge-source-retirement",
+                    "--timeout-seconds",
+                    "1800",
+                ]
+            )
+        return argv
+
+
+class AuthoredDiamondQualificationE2ETests(AuthoredDiamondE2ETestBase):
+    def test_plan_is_read_only_and_apply_refuses_without_ack_or_host_execution(
+        self,
+    ) -> None:
+        # 1. Public `litai project qualify plan` is read-only.
+        code, plan_res = _invoke_cli(self._plan_argv(), env=self.producer_env)
         self.assertEqual(code, 0, plan_res)
         plan_identity = plan_res["plan_identity"]
         self.assertFalse((self.provider_root / "litai/qualification").exists())
@@ -1318,56 +1441,15 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
         self.assertNotEqual(code_no_exec, 0)
         self.assertEqual(self.cli.executions, 0)
 
+    def test_genuine_diamond_plan_apply_replay_materialize_and_refusals(
+        self,
+    ) -> None:
         # 3. Genuine `litai project qualify apply`: 2 clean runs (3 nodes x 2 = 6).
-        code, apply_res = _invoke_cli(
-            [
-                "project",
-                "qualify",
-                "apply",
-                "litai/components/gamma",
-                "--project",
-                str(self.provider_root),
-                "--target",
-                "host",
-                *self._provider_flavor_args(),
-                "--acknowledge-plan",
-                plan_identity,
-                "--allow-host-execution",
-                "--scratch-parent",
-                str(self.scratch_parent),
-            ],
-            env=self.producer_env,
+        reference, archive_bytes, relocated_dir, relocated_archive = (
+            self._qualify_and_relocate_diamond()
         )
-        self.assertEqual(code, 0, apply_res)
-        self.assertTrue(apply_res["qualified"])
-        self.assertEqual(apply_res["origin"], "authored")
-        self.assertEqual(
-            self.cli.executions,
-            6,
-            f"expected 6 node generations, got {self.cli.calls()}",
-        )
-        reference = AuthoredQualificationReference.from_dict(apply_res["reference"])
-        attempt_dir = self.provider_root / apply_res["archive_store_path"]
-        self.assertTrue((attempt_dir / "reference.json").is_file())
-        self.assertTrue((attempt_dir / "retirement.json").is_file())
-        retirement_doc = json.loads(
-            (attempt_dir / "retirement.json").read_text(encoding="utf-8")
-        )
-        self.assertFalse(Path(retirement_doc["scratch_root"]).exists())
 
         # 4. Relocate closed archive and run model-free replay (no coding CLI).
-        archive_src = (
-            attempt_dir
-            / "blobs/sha256"
-            / reference.archive.digest[:2]
-            / reference.archive.digest
-        )
-        relocated_dir = self.base / "relocated-archive"
-        relocated_dir.mkdir()
-        relocated_archive = relocated_dir / "diamond-qualified.zip"
-        archive_bytes = archive_src.read_bytes()
-        relocated_archive.write_bytes(archive_bytes)
-
         provider_project = discover_project(self.provider_root)
         assert provider_project is not None
         provider_selection = GenerationPreparationRequest(
@@ -1391,7 +1473,7 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
             self.assertEqual(receiving.plan.identity, reference.plan_identity)
         self.assertEqual(self.cli.executions, 6)
 
-        # 5. Real retained Cargo consumer: check -> materialize -> check -> admit.
+        # 5. Real retained Cargo consumer: check -> materialize -> check.
         consumer_check = self.base / "consumer-check"
         consumer_check.mkdir()
         meta = _create_retained_cargo_consumer(
@@ -1402,73 +1484,9 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
             env=self.model_free_env,
         )
 
-        def retained_argv(
-            operation: str,
-            project_dir: Path,
-            archive_file: Path,
-            consumer_meta: dict[str, object] = meta,
-        ) -> list[str]:
-            argv = [
-                "project",
-                "retained-cargo",
-                operation,
-                "--project",
-                str(project_dir),
-                "--binding",
-                "review/binding.json",
-                "--plan",
-                "review/plan.json",
-                "--gates",
-                "review/policy.json",
-                "--tests",
-                "review/tests.json",
-                "--reviewed-binding",
-                consumer_meta["binding_ref"].identity,
-                "--binding-size",
-                str(consumer_meta["binding_ref"].size),
-                "--reviewed-gates",
-                consumer_meta["policy_ref"].identity,
-                "--gate-size",
-                str(consumer_meta["policy_ref"].size),
-                "--reviewed-tests",
-                consumer_meta["inv_ref"].identity,
-                "--tests-size",
-                str(consumer_meta["inv_ref"].size),
-                "--provider-project",
-                str(self.provider_root),
-                "--provider-component",
-                "litai/components/gamma",
-                "--provider-profile",
-                "litai/qualification.json",
-                "--provider-id",
-                "claude",
-                *self._retained_flavor_args(),
-                "--store-id",
-                consumer_meta["store_id"],
-                "--archive",
-                str(archive_file),
-                "--offline",
-            ]
-            if operation == "admit":
-                argv.extend(
-                    [
-                        "--retirement",
-                        "review/retirement.json",
-                        "--reviewed-retirement",
-                        consumer_meta["retirement_ref"].identity,
-                        "--retirement-size",
-                        str(consumer_meta["retirement_ref"].size),
-                        "--allow-host-execution",
-                        "--acknowledge-source-retirement",
-                        "--timeout-seconds",
-                        "1800",
-                    ]
-                )
-            return argv
-
         # 5a. check before materialize -> 0 present, 3 missing (model-free!).
         code, res = _invoke_cli(
-            retained_argv("check", consumer_check, relocated_archive),
+            self._retained_argv("check", consumer_check, relocated_archive, meta),
             env=self.model_free_env,
         )
         self.assertEqual(code, 0, res)
@@ -1479,7 +1497,7 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
 
         # 5b. materialize -> publishes all 3 shared-sibling diamond crates exclusively.
         code, res = _invoke_cli(
-            retained_argv("materialize", consumer_check, relocated_archive),
+            self._retained_argv("materialize", consumer_check, relocated_archive, meta),
             env=self.model_free_env,
         )
         self.assertEqual(code, 0, res)
@@ -1490,77 +1508,12 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
 
         # 5c. check after materialize -> 3 verified present, 0 missing.
         code, res = _invoke_cli(
-            retained_argv("check", consumer_check, relocated_archive),
+            self._retained_argv("check", consumer_check, relocated_archive, meta),
             env=self.model_free_env,
         )
         self.assertEqual(code, 0, res)
         self.assertEqual(res["verified_present_packages"], 3)
         self.assertEqual(res["missing_packages"], 0)
-
-        # 5d. admit on a clean consumer: metadata, patches, gates, libtest, retirement.
-        consumer_admit = self.base / "consumer-admit"
-        consumer_admit.mkdir()
-        admit_meta = _create_retained_cargo_consumer(
-            consumer_admit,
-            reference=reference,
-            archive_bytes=archive_bytes,
-            cargo_home=self.cargo_home,
-            env=self.model_free_env,
-        )
-
-        # Refuse admit without --allow-host-execution or retirement ack.
-        for drop_flag in ("--allow-host-execution", "--acknowledge-source-retirement"):
-            bad_argv = [
-                a
-                for a in retained_argv(
-                    "admit", consumer_admit, relocated_archive, admit_meta
-                )
-                if a != drop_flag
-            ]
-            bad_code, _ = _invoke_cli(bad_argv, env=self.model_free_env)
-            self.assertNotEqual(bad_code, 0)
-
-        # Refuse admit if the retired legacy source root still exists!
-        legacy_root = consumer_admit / "retired/old_diamond_crate"
-        legacy_root.mkdir(parents=True)
-        (legacy_root / "lib.rs").write_text("// still here\n", encoding="utf-8")
-        bad_code, _ = _invoke_cli(
-            retained_argv("admit", consumer_admit, relocated_archive, admit_meta),
-            env=self.model_free_env,
-        )
-        self.assertNotEqual(bad_code, 0)
-        shutil.rmtree(consumer_admit / "retired")
-        # Reset consumer_admit cleanly (scratch was reserved before refusal).
-        shutil.rmtree(consumer_admit)
-        consumer_admit.mkdir()
-        admit_meta = _create_retained_cargo_consumer(
-            consumer_admit,
-            reference=reference,
-            archive_bytes=archive_bytes,
-            cargo_home=self.cargo_home,
-            env=self.model_free_env,
-        )
-
-        code, admit_res = _invoke_cli(
-            retained_argv("admit", consumer_admit, relocated_archive, admit_meta),
-            env=self.model_free_env,
-        )
-        self.assertEqual(code, 0, admit_res)
-        self.assertEqual(admit_res["origin"], "authored")
-        self.assertTrue(admit_res["consumer_gates_executed"])
-        self.assertTrue(admit_res["importer_admission"])
-        self.assertTrue(admit_res["source_retirement"])
-        receipt = AuthoredRetainedCargoAdmissionReceipt.from_dict(
-            admit_res["admission_receipt"]
-        )
-        receipt.require_declarations(
-            admit_meta["binding"],
-            admit_meta["plan"],
-            admit_meta["policy"],
-            admit_meta["inventory"],
-        )
-        self.assertGreaterEqual(receipt.coverage_counts["passed_cases"], 7)
-        self.assertEqual(self.cli.executions, 6)
 
         # 6. Negative refusals: tampered/missing archive, stale inputs, origin.
         # 6a. Substituted/tampered archive bytes refused.
@@ -1569,14 +1522,16 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
             archive_bytes[:-1] + bytes([archive_bytes[-1] ^ 0xFF])
         )
         code_bad, _ = _invoke_cli(
-            retained_argv("check", consumer_check, tampered_archive),
+            self._retained_argv("check", consumer_check, tampered_archive, meta),
             env=self.model_free_env,
         )
         self.assertNotEqual(code_bad, 0)
 
         # 6b. Missing archive refused.
         code_missing, _ = _invoke_cli(
-            retained_argv("check", consumer_check, relocated_dir / "absent.zip"),
+            self._retained_argv(
+                "check", consumer_check, relocated_dir / "absent.zip", meta
+            ),
             env=self.model_free_env,
         )
         self.assertNotEqual(code_missing, 0)
@@ -1589,7 +1544,7 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
         try:
             alpha_oracle.write_bytes(original_oracle.replace(b"42", b"99"))
             code_oracle, _ = _invoke_cli(
-                retained_argv("check", consumer_check, relocated_archive),
+                self._retained_argv("check", consumer_check, relocated_archive, meta),
                 env=self.model_free_env,
             )
             self.assertNotEqual(code_oracle, 0)
@@ -1602,7 +1557,7 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
         try:
             beta_spec.write_bytes(original_spec + b"\nDrift after qualification.\n")
             code_stale, _ = _invoke_cli(
-                retained_argv("check", consumer_check, relocated_archive),
+                self._retained_argv("check", consumer_check, relocated_archive, meta),
                 env=self.model_free_env,
             )
             self.assertNotEqual(code_stale, 0)
@@ -1621,10 +1576,10 @@ class AuthoredDiamondQualificationE2ETests(unittest.TestCase):
                 evidence_identities=(canonical_identity({"ev": "legacy-beta"}),),
             )
         )
-        code_origin_plan, _ = _invoke_cli(plan_argv, env=self.producer_env)
+        code_origin_plan, _ = _invoke_cli(self._plan_argv(), env=self.producer_env)
         self.assertNotEqual(code_origin_plan, 0)
         code_origin_check, _ = _invoke_cli(
-            retained_argv("check", consumer_check, relocated_archive),
+            self._retained_argv("check", consumer_check, relocated_archive, meta),
             env=self.model_free_env,
         )
         self.assertNotEqual(code_origin_check, 0)

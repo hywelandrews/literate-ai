@@ -657,9 +657,10 @@ class CiActionPinTests(unittest.TestCase):
         ]
         self.assertEqual(
             full_gate_rows,
-            ["macos-latest / Python 3.11 (1 of 4)"],
-            "only macOS Python 3.11 shard 1 should run full validate + wheel-check; "
-            "Python 3.14 smoke must run gates='tests' to avoid macOS runner starvation",
+            ["macos-latest / Python 3.11 (validate, wheel)"],
+            "only the dedicated macOS Python 3.11 (validate, wheel) row should run "
+            "repository validation gates and wheel-check, keeping all 4 LPT test "
+            "shards balanced at gates='tests'",
         )
         steps = workflow["jobs"]["checks"]["steps"]
         documentation_steps = [
@@ -731,13 +732,26 @@ class CiActionPinTests(unittest.TestCase):
         macos = workflow["jobs"]["macos-qualification"]
         macos_rows = macos["strategy"]["matrix"]["include"]
         py311_rows = [row for row in macos_rows if str(row["python"]) == "3.11"]
+        py311_test_shards = [row for row in py311_rows if row.get("gates") == "tests"]
+        py311_gate_rows = [
+            row for row in py311_rows if row.get("gates") == "gates-only"
+        ]
         self.assertEqual(
-            [row.get("shard") for row in py311_rows], ["1/4", "2/4", "3/4", "4/4"]
+            [row.get("shard") for row in py311_test_shards],
+            ["1/4", "2/4", "3/4", "4/4"],
         )
-        for row in py311_rows:
+        self.assertEqual(
+            [row["name"] for row in py311_gate_rows],
+            ["macos-latest / Python 3.11 (validate, wheel)"],
+        )
+        for row in py311_test_shards:
             self.assertEqual(
                 row.get("durations_path"), ".github/ci-macos-module-durations.json"
             )
+            self.assertNotIn("test_patterns", row)
+            self.assertGreater(int(row.get("budget_minutes", 0)), 0)
+        for row in py311_gate_rows:
+            self.assertNotIn("shard", row)
             self.assertNotIn("test_patterns", row)
             self.assertGreater(int(row.get("budget_minutes", 0)), 0)
 
@@ -756,10 +770,17 @@ class CiActionPinTests(unittest.TestCase):
         self.assertGreaterEqual(len(windows_durations), 5000)
 
         selector = self.selector()
-        ci_only = selector.select_matrix(
-            "pull_request", "main", (".github/ci-macos-module-durations.json",)
-        )["include"]
-        self.assertEqual({row["task"] for row in ci_only}, {"ci-policy", "wheel-smoke"})
+        for path in (
+            ".github/ci-macos-module-durations.json",
+            ".github/receipt-evidence-steps.json",
+        ):
+            with self.subTest(path=path):
+                ci_only = selector.select_matrix("pull_request", "main", (path,))[
+                    "include"
+                ]
+                self.assertEqual(
+                    {row["task"] for row in ci_only}, {"ci-policy", "wheel-smoke"}
+                )
 
     def test_all_external_actions_use_full_commit_ids(self) -> None:
         references = []
@@ -1169,6 +1190,9 @@ class CiActionPinTests(unittest.TestCase):
         self.assertEqual(set(by_pack), set(selector.TIER2_EXCLUDABLE_PACKS))
         self.assertIn(
             "tests.critical.test_authored_diamond_qualification_e2e", by_pack["rust"]
+        )
+        self.assertIn(
+            "tests.critical.test_authored_diamond_retained_admit_e2e", by_pack["rust"]
         )
         self.assertIn(
             "tests.smoke.test_retained_cargo_receiving_native_v2", by_pack["rust"]

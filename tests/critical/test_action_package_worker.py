@@ -165,7 +165,7 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                 "  ready=barrier.with_suffix('.ready')\n"
                 "  if not ready.exists():\n"
                 "   ready.write_text('checked')\n"
-                "   end=time.monotonic()+10\n"
+                "   end=time.monotonic()+30\n"
                 "   while not barrier.exists():\n"
                 "    if time.monotonic()>end:raise RuntimeError('barrier expired')\n"
                 "    time.sleep(.01)\n"
@@ -205,15 +205,21 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                 **os.environ,
                 "LITAI_ACTION_WORKER_IDENTITY": worker.identity.uri,
             }
-            deadline = ActionDispatchDeadline(datetime.now(UTC) + timedelta(seconds=60))
-            challenge = canonical_json_bytes(
-                {
-                    "schema": CAPABILITY_REQUEST_SCHEMA,
-                    "worker_identity": worker.identity.uri,
-                    "nonce": secrets.token_hex(16),
-                    "deadline": deadline.to_dict(),
-                }
-            )
+
+            def fresh_deadline() -> ActionDispatchDeadline:
+                return ActionDispatchDeadline(datetime.now(UTC) + timedelta(seconds=60))
+
+            def fresh_challenge() -> bytes:
+                return canonical_json_bytes(
+                    {
+                        "schema": CAPABILITY_REQUEST_SCHEMA,
+                        "worker_identity": worker.identity.uri,
+                        "nonce": secrets.token_hex(16),
+                        "deadline": fresh_deadline().to_dict(),
+                    }
+                )
+
+            challenge = fresh_challenge()
             described = subprocess.run(
                 [*command, "--describe"],
                 input=challenge,
@@ -235,6 +241,7 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                     private = json.loads(original_settings)
                     private["describe_barrier"] = str(barrier)
                     settings.write_text(json.dumps(private))
+                    mutation_challenge = fresh_challenge()
                     process = subprocess.Popen(
                         [*command, "--describe"],
                         stdin=subprocess.PIPE,
@@ -243,10 +250,10 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                         env=environment,
                     )
                     try:
-                        process.stdin.write(challenge)
+                        process.stdin.write(mutation_challenge)
                         process.stdin.close()
                         process.stdin = None
-                        end = time.monotonic() + 10
+                        end = time.monotonic() + 30
                         while not barrier.with_suffix(".ready").exists():
                             if process.poll() is not None or time.monotonic() >= end:
                                 self.fail(
@@ -255,7 +262,7 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                             time.sleep(0.01)
                         changed_path.write_bytes(changed_path.read_bytes() + b" ")
                         barrier.write_text("continue")
-                        stdout, stderr = process.communicate(timeout=15)
+                        stdout, stderr = process.communicate(timeout=30)
                         self.assertEqual(process.returncode, 2, stderr)
                         self.assertEqual(
                             json.loads(stdout)["schema"],
@@ -263,7 +270,7 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                         )
                         with self.assertRaises(ActionWireError):
                             decode_capability_response(
-                                stdout, challenge, receiver_code_identity()
+                                stdout, mutation_challenge, receiver_code_identity()
                             )
                         self.assertFalse(touched.exists())
                     finally:
@@ -283,14 +290,21 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                 replace(node, action_id="unregistered-package-action"),
             ):
                 with self.subTest(kind=changed.kind, action=changed.action_id):
+                    request_deadline = fresh_deadline()
                     request = LifecycleActionDispatchRequest(
-                        identity, changed, route, 0, (), deadline.identity, (payload,)
+                        identity,
+                        changed,
+                        route,
+                        0,
+                        (),
+                        request_deadline.identity,
+                        (payload,),
                     )
                     result = subprocess.run(
                         command,
                         input=encode_action_request(
                             request,
-                            deadline,
+                            request_deadline,
                             {payload: intent},
                             capability=observed.capability_identity,
                         ),
@@ -314,14 +328,21 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                     authority.write_bytes(b"approved")
                     if touched.exists():
                         touched.unlink()
+                    request_deadline = fresh_deadline()
                     request = LifecycleActionDispatchRequest(
-                        identity, node, route, 0, (), deadline.identity, (payload,)
+                        identity,
+                        node,
+                        route,
+                        0,
+                        (),
+                        request_deadline.identity,
+                        (payload,),
                     )
                     result = subprocess.run(
                         command,
                         input=encode_action_request(
                             request,
-                            deadline,
+                            request_deadline,
                             {payload: intent},
                             capability=observed.capability_identity,
                         ),
@@ -391,16 +412,17 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
             authority.write_bytes(b"approved")
             if touched.exists():
                 touched.unlink()
+            verification_challenge = fresh_challenge()
             described = subprocess.run(
                 [*command, "--describe"],
-                input=challenge,
+                input=verification_challenge,
                 capture_output=True,
                 env=environment,
                 timeout=30,
             )
             self.assertEqual(described.returncode, 0, described.stderr)
             measured = decode_capability_response(
-                described.stdout, challenge, receiver_code_identity()
+                described.stdout, verification_challenge, receiver_code_identity()
             )
             self.assertNotEqual(
                 measured.capability_identity, observed.capability_identity
@@ -417,6 +439,7 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                 retained_unit_verification_input(changed_index),
             ):
                 substituted_identity = record_identity(substituted)
+                request_deadline = fresh_deadline()
                 request = LifecycleActionDispatchRequest(
                     identity,
                     retained_unit_package_action(
@@ -425,14 +448,14 @@ class RetainedPackageReceiverScopeTests(unittest.TestCase):
                     verification_route,
                     0,
                     (),
-                    deadline.identity,
+                    request_deadline.identity,
                     (substituted_identity,),
                 )
                 result = subprocess.run(
                     command,
                     input=encode_action_request(
                         request,
-                        deadline,
+                        request_deadline,
                         {substituted_identity: substituted},
                         capability=measured.capability_identity,
                     ),

@@ -1220,7 +1220,7 @@ jobs:
         timeout-minutes: 90
         env:
           PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
-          TEST_PATTERNS: ${{ matrix.test_patterns || 'test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_native_candidate_repair.py' }}
+          TEST_PATTERNS: ${{ matrix.test_patterns || 'test_rust*.py test_*cargo*.py test_guarded_rust*.py test_generated_rust*.py test_authored_diamond_qualification_e2e.py test_authored_diamond_retained_admit_e2e.py test_native_candidate_repair.py' }}
         run: |
           set -euo pipefail
           DURATIONS_FILE="$PWD/.github/ci-module-durations.json"
@@ -1471,8 +1471,10 @@ jobs:
       fail-fast: false
       matrix:
         # 3.11 runs the full suite in 4 LPT shards balanced by measured macOS
-        # module time (.github/ci-macos-module-durations.json); only shard 1
-        # runs every repository gate and the wheel check. 3.14 runs a smoke
+        # module time (.github/ci-macos-module-durations.json); repository
+        # validation gates and the installed wheel check run in their own
+        # parallel job so shard 1 is never burdened with ~40m of serial gate
+        # overhead on top of a full 25% test partition. 3.14 runs a smoke
         # subset; Ubuntu qualifies all of 3.14.
         include:
           - name: "macos-latest / Python 3.11 (1 of 4)"
@@ -1480,7 +1482,8 @@ jobs:
             group: 1
             shard: "1/4"
             durations_path: ".github/ci-macos-module-durations.json"
-            budget_minutes: 75
+            budget_minutes: 60
+            gates: "tests"
           - name: "macos-latest / Python 3.11 (2 of 4)"
             python: "3.11"
             group: 2
@@ -1502,6 +1505,11 @@ jobs:
             durations_path: ".github/ci-macos-module-durations.json"
             budget_minutes: 60
             gates: "tests"
+          - name: "macos-latest / Python 3.11 (validate, wheel)"
+            python: "3.11"
+            group: 5
+            budget_minutes: 55
+            gates: "gates-only"
           - name: "macos-latest / Python 3.14 (smoke)"
             python: "3.14"
             group: 0
@@ -1553,7 +1561,21 @@ jobs:
           set -euo pipefail
           go version
           python -c 'from literate_ai.adapters.builders.go import discover_go_toolchain; discover_go_toolchain(); print("Go toolchain preflight passed")'
+      - name: Run macOS repository validation gates
+        if: matrix.gates == 'gates-only'
+        timeout-minutes: 60
+        env:
+          LITAI_DOCS_CHECK_ALL: "1"
+        run: |
+          make repository-layout-check PYTHON=python
+          make lint PYTHON=python RUFF=ruff
+          make openspec-check PYTHON=python
+          make documentation-check PYTHON=python
+          make installed-e2e PYTHON=python
+          make driver-review PYTHON=python
+          make runner-review PYTHON=python
       - name: Run full macOS conformance partition
+        if: matrix.gates != 'gates-only'
         timeout-minutes: 120
         env:
           PYTHON_TEST_WORKER_TIMEOUT: "3600"

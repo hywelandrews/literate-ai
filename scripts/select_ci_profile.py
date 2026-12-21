@@ -58,6 +58,7 @@ _CI_POLICY_FILES = frozenset(
         ".github/ci-matrix.json",
         ".github/ci-module-durations.json",
         ".github/dependabot.yml",
+        ".github/receipt-evidence-steps.json",
         ".github/workflows/ci.yml",
         "scripts/select_ci_profile.py",
         "tests/critical/test_ci_action_pins.py",
@@ -161,6 +162,7 @@ TIER2_ECOSYSTEM_PACKS: dict[str, dict[str, object]] = {
         "files": frozenset(
             {
                 "tests/critical/test_authored_diamond_qualification_e2e.py",
+                "tests/critical/test_authored_diamond_retained_admit_e2e.py",
                 "tests/e2e/test_native_candidate_repair.py",
                 "tests/smoke/test_provider_material_intents.py",
                 "tests/support/installed_rust_harness_journey.py",
@@ -1083,6 +1085,7 @@ _NATIVE_TEST_PATTERNS = {
         "test_guarded_rust*.py",
         "test_generated_rust*.py",
         "test_authored_diamond_qualification_e2e.py",
+        "test_authored_diamond_retained_admit_e2e.py",
         "test_native_candidate_repair.py",
     ),
     "elixir": ("test_elixir*.py",),

@@ -1,0 +1,12 @@
+{
+  "schema": "literate-ai/receipt-evidence-reviewed-steps@1",
+  "steps": [
+    {
+      "job": "macos-qualification",
+      "name": "Require native Go toolchain before collection",
+      "sha256": "ebda12662faa38e80e6793137332636591fe83b1bfde261eaf40c424341a5138",
+      "kind": "provisioning",
+      "reason": "Check that the runner exposes the provisioned native Go toolchain before running repository gates."
+    }
+  ]
+}

@@ -16,6 +16,7 @@ from literate_ai.application.receipt_evidence_inventory import (
     E2_JUNIT,
     E3_WHEEL,
     E4_RELEASE_GATE,
+    E5_COMMAND,
     UNBOUND,
     ReceiptEvidenceInventoryError,
     derive_release_inventory,
@@ -76,9 +77,22 @@ class ReleaseInventoryTests(unittest.TestCase):
                 pattern,
             )
             for row in include
+            if row.get("gates") != "gates-only"
             for pattern in (shlex.split(row.get("test_patterns") or "") or ["test*.py"])
         }
         self.assertEqual(required, expected)
+        gate_only_jobs = {
+            f"macos-qualification/macos-latest/{row['python']}/g{row['group']}"
+            for row in include
+            if row.get("gates") == "gates-only"
+        }
+        self.assertTrue(gate_only_jobs)
+        e5_macos_jobs = {
+            step.job
+            for step in self.steps(inventory, E5_COMMAND)
+            if step.job.startswith("macos-qualification/")
+        }
+        self.assertEqual(e5_macos_jobs, gate_only_jobs)
 
     def test_the_matrix_is_read_not_hardcoded(self):
         workflow = copy.deepcopy(self.workflow)
@@ -144,18 +158,10 @@ class ReleaseInventoryTests(unittest.TestCase):
             for row in macos["strategy"]["matrix"]["include"]
             if row.get("shard") == "3/4"
         )
-        macos_partition_spec = {
-            **macos,
-            "steps": [
-                step
-                for step in macos["steps"]
-                if step.get("name") == "Run full macOS conformance partition"
-            ],
-        }
         macos_plan = plan_job(
             "macos-qualification",
             {"os": macos["runs-on"], **macos_shard},
-            macos_partition_spec,
+            macos,
             root=ROOT,
         )
         [macos_step] = [
@@ -166,6 +172,43 @@ class ReleaseInventoryTests(unittest.TestCase):
             macos_step.durations_path, ".github/ci-macos-module-durations.json"
         )
         self.assertEqual(macos_step.report, "python-test-report-shard-3-of-4.json")
+
+        macos_gates = next(
+            row
+            for row in macos["strategy"]["matrix"]["include"]
+            if row.get("gates") == "gates-only"
+        )
+        macos_gates_plan = plan_job(
+            "macos-qualification",
+            {"os": macos["runs-on"], **macos_gates},
+            macos,
+            root=ROOT,
+        )
+        self.assertEqual(
+            [
+                step.ledger_step
+                for step in macos_gates_plan.steps
+                if step.evidence == E5_COMMAND
+            ],
+            [
+                "repository-layout-check",
+                "lint",
+                "openspec-dependencies",
+                "openspec-check",
+                "documentation-check",
+                "installed-e2e",
+                "driver-review",
+                "runner-review",
+            ],
+        )
+        self.assertEqual(
+            [
+                step.ledger_step
+                for step in macos_gates_plan.steps
+                if step.evidence == E3_WHEEL
+            ],
+            ["wheel-check"],
+        )
 
     def test_wheel_checks_belong_to_the_jobs_whose_conditions_select_them(self):
         owners = sorted(step.job for step in self.steps(self.derive(), E3_WHEEL))

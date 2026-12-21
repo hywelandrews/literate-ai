@@ -6,6 +6,7 @@ from pathlib import Path
 from literate_ai.application.agent_skill_catalog import (
     AgentSkillCatalog,
     AgentSkillCatalogError,
+    _parse_valid_manifest_metadata,
 )
 
 
@@ -14,6 +15,26 @@ def _skill(name: str, body: str = "# Skill\n\nDo the bounded work.") -> bytes:
 
 
 class AgentSkillCatalogTests(unittest.TestCase):
+    def test_manifest_cache_keeps_only_successful_parses(self) -> None:
+        cache = _parse_valid_manifest_metadata
+        cache.cache_clear()
+        self.addCleanup(cache.cache_clear)
+
+        valid = _skill("cache-test")
+        invalid = valid.replace(b"name: cache-test", b"name: 42")
+        for directory in ("first", "second"):
+            manifest = f"skills/{directory}/SKILL.md"
+            catalog = AgentSkillCatalog.from_documents({manifest: valid})
+            self.assertEqual(catalog.by_name("cache-test").name, "cache-test")
+            with self.assertRaises(AgentSkillCatalogError) as caught:
+                AgentSkillCatalog.from_documents({manifest: invalid})
+            self.assertEqual(caught.exception.code, "agent_skill.name_invalid")
+            self.assertIn(manifest, caught.exception.message)
+
+        self.assertEqual(cache.cache_info().hits, 1)
+        self.assertEqual(cache.cache_info().misses, 3)
+        self.assertEqual(cache.cache_info().currsize, 1)
+
     def test_stale_typed_dependency_and_unresolved_reference_fail_closed(self) -> None:
         stale = (
             "---\nname: dependent\nskill_id: dependent\nversion: 1.0.0\n"
