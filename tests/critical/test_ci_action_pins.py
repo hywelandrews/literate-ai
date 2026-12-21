@@ -702,7 +702,11 @@ class CiActionPinTests(unittest.TestCase):
             "test_actual_admitted_receiver_supplies_discovery_and_live_profile_guard"
         )
         self.assertIn(f"--deselect={test_id}", shard["run"])
-        self.assertIn("--splits 6 --group ${{ matrix.group }}", shard["run"])
+        self.assertIn(
+            "--splits 6 --group ${{ matrix.group }} "
+            "--splitting-algorithm least_duration --durations-path=.test_durations",
+            shard["run"],
+        )
         self.assertEqual(
             receiver["if"], "matrix.task == 'windows-tests' && matrix.group == 6"
         )
@@ -714,6 +718,48 @@ class CiActionPinTests(unittest.TestCase):
         )
         self.assertLess(steps.index(shard), steps.index(receiver))
         self.assertLess(steps.index(receiver), steps.index(upload))
+
+    def test_macos_python311_uses_lpt_shards_and_windows_durations_are_populated(
+        self,
+    ) -> None:
+        from literate_ai.parallel_unittests import (
+            load_module_durations,
+            partition_modules_lpt,
+        )
+
+        workflow = load_yaml_subset((ROOT / ".github/workflows/ci.yml").read_text())
+        macos = workflow["jobs"]["macos-qualification"]
+        macos_rows = macos["strategy"]["matrix"]["include"]
+        py311_rows = [row for row in macos_rows if str(row["python"]) == "3.11"]
+        self.assertEqual(
+            [row.get("shard") for row in py311_rows], ["1/4", "2/4", "3/4", "4/4"]
+        )
+        for row in py311_rows:
+            self.assertEqual(
+                row.get("durations_path"), ".github/ci-macos-module-durations.json"
+            )
+            self.assertNotIn("test_patterns", row)
+            self.assertGreater(int(row.get("budget_minutes", 0)), 0)
+
+        macos_durations_path = ROOT / ".github/ci-macos-module-durations.json"
+        self.assertTrue(macos_durations_path.is_file())
+        macos_durations = load_module_durations(macos_durations_path)
+        self.assertGreaterEqual(len(macos_durations), 900)
+        shards = partition_modules_lpt(sorted(macos_durations), 4, macos_durations)
+        shard_totals = [sum(macos_durations[m] for m in shard) for shard in shards]
+        self.assertLess(max(shard_totals) / min(shard_totals), 1.05)
+
+        windows_durations_path = ROOT / ".test_durations"
+        windows_durations = json.loads(
+            windows_durations_path.read_text(encoding="utf-8")
+        )
+        self.assertGreaterEqual(len(windows_durations), 5000)
+
+        selector = self.selector()
+        ci_only = selector.select_matrix(
+            "pull_request", "main", (".github/ci-macos-module-durations.json",)
+        )["include"]
+        self.assertEqual({row["task"] for row in ci_only}, {"ci-policy", "wheel-smoke"})
 
     def test_all_external_actions_use_full_commit_ids(self) -> None:
         references = []

@@ -54,6 +54,7 @@ _DOCUMENTATION_FILES = frozenset(
 _DOCUMENTATION_PREFIXES = ("docs/", "media/", "preserve/")
 _CI_POLICY_FILES = frozenset(
     {
+        ".github/ci-macos-module-durations.json",
         ".github/ci-matrix.json",
         ".github/ci-module-durations.json",
         ".github/dependabot.yml",

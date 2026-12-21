@@ -76,7 +76,7 @@ class ReleaseInventoryTests(unittest.TestCase):
                 pattern,
             )
             for row in include
-            for pattern in shlex.split(row["test_patterns"])
+            for pattern in (shlex.split(row.get("test_patterns") or "") or ["test*.py"])
         }
         self.assertEqual(required, expected)
 
@@ -135,7 +135,37 @@ class ReleaseInventoryTests(unittest.TestCase):
         shard_plan = plan_job("checks", shard, checks, root=ROOT)
         [step] = [step for step in shard_plan.steps if step.evidence == E1_UNITTEST]
         self.assertEqual(step.shard, "2/4")
+        self.assertEqual(step.durations_path, ".github/ci-module-durations.json")
         self.assertEqual(step.report, "python-test-report-shard-2-of-4.json")
+
+        macos = self.workflow["jobs"]["macos-qualification"]
+        macos_shard = next(
+            row
+            for row in macos["strategy"]["matrix"]["include"]
+            if row.get("shard") == "3/4"
+        )
+        macos_partition_spec = {
+            **macos,
+            "steps": [
+                step
+                for step in macos["steps"]
+                if step.get("name") == "Run full macOS conformance partition"
+            ],
+        }
+        macos_plan = plan_job(
+            "macos-qualification",
+            {"os": macos["runs-on"], **macos_shard},
+            macos_partition_spec,
+            root=ROOT,
+        )
+        [macos_step] = [
+            step for step in macos_plan.steps if step.evidence == E1_UNITTEST
+        ]
+        self.assertEqual(macos_step.shard, "3/4")
+        self.assertEqual(
+            macos_step.durations_path, ".github/ci-macos-module-durations.json"
+        )
+        self.assertEqual(macos_step.report, "python-test-report-shard-3-of-4.json")
 
     def test_wheel_checks_belong_to_the_jobs_whose_conditions_select_them(self):
         owners = sorted(step.job for step in self.steps(self.derive(), E3_WHEEL))

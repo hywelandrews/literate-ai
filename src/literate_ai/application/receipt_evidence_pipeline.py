@@ -89,6 +89,7 @@ class PlannedStep:
     source: str
     pattern: str = ""
     shard: str = ""
+    durations_path: str = ""
     report: str = ""
     junit_file: str = ""
     junit_run: str = ""
@@ -342,12 +343,18 @@ def plan_job(
                 shard = (
                     str(row.get("shard") or "") if "PYTHON_TEST_SHARD=" in run else ""
                 )
+                durations_path = (
+                    str(row.get("durations_path") or ".github/ci-module-durations.json")
+                    if shard
+                    else ""
+                )
                 index = counters.get(E1_UNITTEST, 0)
                 add(
                     E1_UNITTEST,
                     source,
                     pattern=selector,
                     shard=shard,
+                    durations_path=durations_path,
                     report=(
                         f"python-test-report-shard-{shard.replace('/', '-of-')}.json"
                         if shard
@@ -600,11 +607,12 @@ def discover_job(planned: PlannedJob, *, root, out, python: str) -> list[str]:
                     "sys.stdout.buffer.write(canonical_json_bytes(unittest_selection("
                     "Path.cwd(), start_directory=sys.argv[1], pattern=sys.argv[2], "
                     "shard=sys.argv[3] or None, "
-                    "durations_path=Path('.github/ci-module-durations.json') "
-                    "if sys.argv[3] else None)))",
+                    "durations_path=Path(sys.argv[4]) "
+                    "if sys.argv[3] and sys.argv[4] else None)))",
                     E1_START,
                     step.pattern,
                     step.shard,
+                    step.durations_path or ".github/ci-module-durations.json",
                 ],
                 cwd=root,
                 capture_output=True,

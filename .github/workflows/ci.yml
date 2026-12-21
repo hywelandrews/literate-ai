@@ -980,7 +980,7 @@ jobs:
         if: matrix.task == 'windows-tests'
         shell: pwsh
         run: |
-          python scripts/profile_pytest.py logs/profile-${{ matrix.group }}.ndjson logs/profile-report-${{ matrix.group }}.json -- --junitxml=logs/test-results-${{ matrix.group }}.xml --deselect=tests/smoke/test_remote_standard_toolchains.py::RemoteStandardToolchainTests::test_actual_admitted_receiver_supplies_discovery_and_live_profile_guard --splits 6 --group ${{ matrix.group }} --durations-path=.test_durations tests/e2e tests/smoke tests/critical tests/conformance
+          python scripts/profile_pytest.py logs/profile-${{ matrix.group }}.ndjson logs/profile-report-${{ matrix.group }}.json -- --junitxml=logs/test-results-${{ matrix.group }}.xml --deselect=tests/smoke/test_remote_standard_toolchains.py::RemoteStandardToolchainTests::test_actual_admitted_receiver_supplies_discovery_and_live_profile_guard --splits 6 --group ${{ matrix.group }} --splitting-algorithm least_duration --durations-path=.test_durations tests/e2e tests/smoke tests/critical tests/conformance
       - name: Qualify the native receiver without xdist contention
         if: matrix.task == 'windows-tests' && matrix.group == 6
         timeout-minutes: 45
@@ -1470,29 +1470,38 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.11 runs the full suite in shards balanced by measured macOS module time
-        # (#13); only shard 1 runs every repository gate and the wheel check. 3.14
-        # runs a smoke subset; Ubuntu qualifies all of 3.14.
+        # 3.11 runs the full suite in 4 LPT shards balanced by measured macOS
+        # module time (.github/ci-macos-module-durations.json); only shard 1
+        # runs every repository gate and the wheel check. 3.14 runs a smoke
+        # subset; Ubuntu qualifies all of 3.14.
         include:
           - name: "macos-latest / Python 3.11 (1 of 4)"
             python: "3.11"
             group: 1
-            test_patterns: "test_[a-g]*.py test_[i-m]*.py"
+            shard: "1/4"
+            durations_path: ".github/ci-macos-module-durations.json"
+            budget_minutes: 75
           - name: "macos-latest / Python 3.11 (2 of 4)"
             python: "3.11"
             group: 2
+            shard: "2/4"
+            durations_path: ".github/ci-macos-module-durations.json"
+            budget_minutes: 60
             gates: "tests"
-            test_patterns: "test_h*.py test_n*.py test_p*.py"
           - name: "macos-latest / Python 3.11 (3 of 4)"
             python: "3.11"
             group: 3
+            shard: "3/4"
+            durations_path: ".github/ci-macos-module-durations.json"
+            budget_minutes: 60
             gates: "tests"
-            test_patterns: "test_re[!p]*.py test_repository_[!r]*.py"
           - name: "macos-latest / Python 3.11 (4 of 4)"
             python: "3.11"
             group: 4
+            shard: "4/4"
+            durations_path: ".github/ci-macos-module-durations.json"
+            budget_minutes: 60
             gates: "tests"
-            test_patterns: "test_o*.py test_q*.py test_r[!e]*.py test_repository_r*.py test_[s-z]*.py"
           - name: "macos-latest / Python 3.14 (smoke)"
             python: "3.14"
             group: 0
@@ -1525,6 +1534,7 @@ jobs:
           go-version: "1.27.3"
           cache: false
       - name: Install isolated OpenSpec tooling
+        if: matrix.gates != 'tests'
         timeout-minutes: 15
         run: make tools-install
       - name: Restore and save Mermaid render cache
@@ -1550,22 +1560,47 @@ jobs:
           # Inactive: fresh release-evidence reports only when receipt evidence is
           # enabled (unset today), otherwise the unchanged default.
           PYTHON_TEST_RELEASE_EVIDENCE: ${{ needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled' && '1' || '0' }}
-          TEST_PATTERNS: ${{ matrix.test_patterns }}
+          TEST_PATTERNS: ${{ matrix.test_patterns || 'test*.py' }}
+          TEST_SHARD: ${{ matrix.shard || '' }}
+          DURATIONS_PATH: ${{ matrix.durations_path || '.github/ci-macos-module-durations.json' }}
+          SHARD_BUDGET_MINUTES: ${{ matrix.budget_minutes || 0 }}
+          MATRIX_NAME: ${{ matrix.name }}
           GATES: ${{ matrix.gates || 'validate' }}
           LITAI_DOCS_CHECK_ALL: "1"
         run: |
           set -euo pipefail
-          read -r -a patterns <<< "$TEST_PATTERNS"
-          if [ "$GATES" = tests ]; then
-            make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}"
+          SHARD_START=$(date +%s)
+          warn_shard_budget() {
+            ELAPSED=$(( $(date +%s) - SHARD_START ))
+            if [ "${SHARD_BUDGET_MINUTES:-0}" -gt 0 ] && [ "$ELAPSED" -gt $(( SHARD_BUDGET_MINUTES * 60 )) ]; then
+              ELAPSED_MIN=$(( (ELAPSED + 59) / 60 ))
+              echo "::warning title=Shard duration budget exceeded::${MATRIX_NAME} took ${ELAPSED_MIN}m (${ELAPSED}s), exceeding budget_minutes=${SHARD_BUDGET_MINUTES}m"
+            fi
+          }
+          trap warn_shard_budget EXIT
+          if [ -n "$TEST_SHARD" ]; then
+            if [ "$GATES" = tests ]; then
+              make python-check PYTHON=python \
+                PYTHON_TEST_SHARD="$TEST_SHARD" \
+                PYTHON_TEST_DURATIONS_PATH="$PWD/$DURATIONS_PATH"
+            else
+              make validate PYTHON=python RUFF=ruff \
+                PYTHON_TEST_SHARD="$TEST_SHARD" \
+                PYTHON_TEST_DURATIONS_PATH="$PWD/$DURATIONS_PATH"
+            fi
           else
-            make validate PYTHON=python RUFF=ruff PYTHON_TEST_PATTERN="${patterns[0]}"
+            read -r -a patterns <<< "$TEST_PATTERNS"
+            if [ "$GATES" = tests ]; then
+              make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[0]}"
+            else
+              make validate PYTHON=python RUFF=ruff PYTHON_TEST_PATTERN="${patterns[0]}"
+            fi
+            for index in "${!patterns[@]}"; do
+              [ "$index" -eq 0 ] && continue
+              make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[$index]}" \
+                PYTHON_TEST_CHECKPOINT="$PWD/_build/python-test-checkpoint-$index.json"
+            done
           fi
-          for index in "${!patterns[@]}"; do
-            [ "$index" -eq 0 ] && continue
-            make python-check PYTHON=python PYTHON_TEST_PATTERN="${patterns[$index]}" \
-              PYTHON_TEST_CHECKPOINT="$PWD/_build/python-test-checkpoint-$index.json"
-          done
       - name: Verify the installed wheel outside the checkout
         if: matrix.gates != 'tests'
         timeout-minutes: 75
@@ -1584,7 +1619,7 @@ jobs:
           name: macos-qualification-${{ matrix.python }}-${{ matrix.group }}
           path: |
             _build/evidence
-            _build/python-test-checkpoint.json
+            _build/python-test-checkpoint*.json
           if-no-files-found: warn
       - name: Download receipt-evidence discovery
         if: needs.profile.outputs.full_qualification == 'true' && vars.LITAI_RECEIPT_EVIDENCE == 'enabled'
