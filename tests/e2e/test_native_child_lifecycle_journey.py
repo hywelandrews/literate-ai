@@ -86,8 +86,8 @@ def _host_os_target() -> str:
     name = platform.system().lower()
     if name == "darwin":
         return "macos"
-    if name == "windows":
-        return "windows"
+    if name in {"windows", "freebsd"}:
+        return name
     return "linux"
 
 

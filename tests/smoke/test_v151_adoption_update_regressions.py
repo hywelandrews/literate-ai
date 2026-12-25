@@ -1843,6 +1843,30 @@ class Bug13UnreferencedDocumentationAssetTests(unittest.TestCase):
 class Bug14LegacyInitBaselineCatalogUpgradeTests(unittest.TestCase):
     """Bug 14: 1.0/1.1 initialization-baseline catalog recovery + conflict safety."""
 
+    def setUp(self) -> None:
+        from dataclasses import replace
+
+        from literate_ai.adapters.project_initialization import (
+            discover_installed_initialization_origin,
+        )
+        from literate_ai.adapters.project_updates import (
+            FilesystemProjectUpdateAdapter,
+        )
+
+        # The fixtures record the canonical repository as the project's origin.
+        # The installed origin follows the checkout's Git remote, so state it
+        # explicitly: otherwise `update` refuses when run from a fork.
+        self.installed_origin = replace(
+            discover_installed_initialization_origin(),
+            repository_url="https://github.com/jordanhubbard/literate-ai",
+        )
+        provider = patch.dict(
+            FilesystemProjectUpdateAdapter.__init__.__kwdefaults__,
+            {"origin_provider": lambda: self.installed_origin},
+        )
+        provider.start()
+        self.addCleanup(provider.stop)
+
     def _make_skill(
         self,
         name: str,
@@ -2134,7 +2158,6 @@ class Bug14LegacyInitBaselineCatalogUpgradeTests(unittest.TestCase):
         from literate_ai.adapters import project_updates
         from literate_ai.adapters.project_initialization import (
             FilesystemProjectInitializationAdapter,
-            discover_installed_initialization_origin,
         )
         from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
         from literate_ai.adapters.project_validation import validate_project
@@ -2263,7 +2286,7 @@ class Bug14LegacyInitBaselineCatalogUpgradeTests(unittest.TestCase):
             # Part B: Framework-template addition when depended-on skill is locally
             # customized (no parent lineage) holds back dependent skill cleanly.
             fw_root = temp / "customized_framework"
-            installed_origin = discover_installed_initialization_origin()
+            installed_origin = self.installed_origin
             FilesystemProjectInitializationAdapter(
                 standard_binding_provider=lambda: None,
                 initialization_origin_provider=lambda: installed_origin,
