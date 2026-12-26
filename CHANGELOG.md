@@ -5806,3 +5806,4 @@ but is not a universally hardened operating-system sandbox.
 - [2026-12-20T17:30:02Z] Defer CLI imports, restore targeted test selection, expand Tier-3 shards, and reuse verified release artifacts. (task:01a2947c, by:Software Engineer/software_engineer)
 - [2026-12-21T06:24:35Z] Separate macOS CI gates, refresh Windows test deadlines, and balance the two authored diamond E2E tests. (task:01a29739, by:Software Engineer/software_engineer)
 - [2026-12-26T17:11:23Z] Record the v1.5.5 maintenance goal for the Darwin retained-root repair (task:01a2b352, by:Software Engineer/software_engineer)
+- [2026-12-26T18:43:44Z] Apply the audited documentation lock to the 1.5.5 maintenance scope (task:01a2b352, by:Software Engineer/software_engineer)
