@@ -2305,3 +2305,17 @@ the active queue.
 - **Evidence:**
   - [x] On Linux, `test_darwin_inspector_uses_retained_selection_and_still_refuses_scripts` verifies explicit and default selection under a conflicting caller environment, uncached system lookup, inspector environment, selection-scoped fact reuse, and script refusal.
   - [ ] Qualify inspection against a native Xcode installation with a conflicting caller developer directory.
+
+### [ ] RETAINED-AUTHORING-001 — Refresh retained input manifests incrementally
+
+- **Priority:** P2
+- **Owner:** framework core
+- **Direction:** Support refresh after narrow edits without streaming unchanged retained inputs, including documentation ([GitHub #768](https://github.com/jordanhubbard/literate-ai/issues/768)).
+- **Conclusion:** Use a separately reviewed authoring checkpoint and kernel-backed immutable content identities while retaining the existing full-strength custody and admission operations.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Expose baseline and incremental retained manifest authoring with fail-closed checkpoint validation and live inventory.
+- **Evidence:**
+  - [x] Match full discovery across edits, additions, removals, modes, roles and link topology. After a documentation edit in an 89,420-file fixture with controlled fs-verity measurements, the refresh reused 89,419 files and made three content stream observations. Full discovery made 268,260 observations and produced the same manifest identity.
+  - [ ] Run the native fs-verity reuse test on a supported Linux filesystem during qualification. The local workspace exercised full fallback.

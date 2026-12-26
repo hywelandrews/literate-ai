@@ -548,6 +548,10 @@ def _handle(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             return component_authoring_from_args(args)
         raise CliFailure("cli.usage", "a component command is required")
     if args.command == "project":
+        if args.project_command == "retained-inputs":
+            from .retained_project import author_retained_inputs_from_args
+
+            return author_retained_inputs_from_args(args), 0
         if args.project_command == "qualify":
             from .authored_qualification import authored_qualification_from_args
 
@@ -3375,6 +3379,25 @@ def _parser() -> JsonArgumentParser:
         action="store_true",
         help="execute stale refined Component harnesses in disposable source copies",
     )
+    retained_inputs = project_commands.add_parser(
+        "retained-inputs", help="author a reviewed retained-project input manifest"
+    )
+    retained_inputs.add_argument("source", help="retained source root")
+    retained_inputs.add_argument(
+        "--root", nargs=2, action="append", required=True, metavar=("PATH", "ROLE")
+    )
+    for bound in ("max-entries", "max-file-bytes", "max-total-bytes"):
+        retained_inputs.add_argument("--" + bound, type=int, required=True)
+    retained_inputs.add_argument("--allow-internal-symlinks", action="store_true")
+    retained_inputs.add_argument(
+        "--tree-policy", choices=("faithful", "case-sensitive")
+    )
+    retained_inputs.add_argument(
+        "--executable", action="append", default=[], metavar="PATH"
+    )
+    retained_inputs.add_argument("--prior", metavar="CHECKPOINT")
+    retained_inputs.add_argument("--expected-prior-identity", metavar="SHA256")
+    retained_inputs.add_argument("--output", required=True, metavar="NEW_CHECKPOINT")
     project_retained_harness = project_commands.add_parser(
         "retained-harness",
         help="review and replace an unqualified converted harness",
