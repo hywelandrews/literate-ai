@@ -17,6 +17,7 @@ from literate_ai.adapters.exclusive_file import (
     file_observation_stamp,
     publish_file_between_owned_parents_exclusive,
 )
+from tests.support.second_filesystem import second_filesystem
 
 
 @unittest.skipIf(os.name == "nt", "Native source-entry moves require POSIX")
@@ -152,9 +153,7 @@ class ExclusiveSourceEntryTests(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), b"foreign")
 
     def test_native_cross_device_refuses_before_effect(self):
-        other = Path("/dev/shm")
-        if not other.is_dir() or other.stat().st_dev == self.a.stat().st_dev:
-            self.skipTest("No distinct writable native filesystem")
+        other = second_filesystem(self.a)
         with tempfile.TemporaryDirectory(dir=other) as directory:
             target = Path(directory).resolve() / "file"
             with self.assertRaises(OSError) as raised:

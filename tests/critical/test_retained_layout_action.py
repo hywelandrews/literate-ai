@@ -26,6 +26,7 @@ from literate_ai.adapters.retained_layout_recovery import (
 )
 from literate_ai.contracts.identity import canonical_identity, canonical_json_bytes
 from literate_ai.contracts.retained_project import RetainedProjectLimits
+from tests.support.second_filesystem import second_filesystem
 
 
 @unittest.skipIf(
@@ -657,13 +658,7 @@ with _project_lifecycle_custody(
         self.assertEqual(self.source.read_bytes(), b"original\0")
 
     def test_actual_cross_device_store_refuses_before_project_publication(self):
-        candidate = Path("/dev/shm")
-        if not candidate.is_dir() or candidate.stat().st_dev == self.root.stat().st_dev:
-            self.skipTest("Actual separate writable filesystem is unavailable")
-        try:
-            temporary = tempfile.TemporaryDirectory(dir=candidate)
-        except OSError:
-            self.skipTest("Actual separate filesystem is not writable")
+        temporary = tempfile.TemporaryDirectory(dir=second_filesystem(self.root))
         self.addCleanup(temporary.cleanup)
         self.store = Path(temporary.name).resolve()
         self.metadata = (RetainedLayoutMetadataIntent("new/data", b"new"),)
