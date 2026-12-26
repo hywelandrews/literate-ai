@@ -145,6 +145,24 @@ class RetainedDarwinToolchainTests(TestCase):
         self.assertNotIn(str(self.script), argv[2])
         self.assertNotIn("/usr/bin/true", argv[2])
 
+    def test_native_inspector_uses_the_resolved_image_and_action_environment(self):
+        image = self.bin / "dyld_info"
+        observer = darwin.RetainedDarwinDependencyObserver(
+            self.binding, self.environment, toolchain_commands=(), artifact_files=None
+        )
+        self.assertEqual(
+            observer._run_tool(Path("/usr/bin/xcrun"), ("--find", "dyld_info")),
+            str(image),
+        )
+        with patch.object(
+            darwin,
+            "run_bounded_process",
+            return_value=BoundedProcessResult(0, b"summary", b""),
+        ) as inspect:
+            self.assertEqual(observer._run_tool(image, ("-summary",)), "summary")
+        self.assertEqual(inspect.call_args.args[0], (str(image), "-summary"))
+        self.assertEqual(inspect.call_args.kwargs["environment"], self.environment)
+
     def test_refuses_environment_and_xcrun_resolution_drift(self):
         guard = self.guard()
         with self.assertRaisesRegex(ValueError, "command-context-changed"):

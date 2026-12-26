@@ -25,6 +25,9 @@ from literate_ai.adapters.lifecycle.standard_local import (
 )
 from literate_ai.adapters.linux_loader_paths import LinuxLoaderPaths
 from literate_ai.adapters.macos_loader_paths import MacOsLoaderPaths
+from literate_ai.adapters.retained_darwin_toolchain import (
+    RetainedDarwinDependencyObserver,
+)
 from literate_ai.adapters.retained_project_inputs import verify_retained_project_inputs
 from literate_ai.contracts import (
     ContentIdentity,
@@ -38,10 +41,16 @@ from literate_ai.contracts.sbom import retained_project_bom_ref
 _MAX_OBSERVATION_BYTES = 16 * 1024 * 1024
 
 
-def _observer(commands, environment, *, artifact_files=None, darwin_bound=False):
+def _observer(commands, environment, *, artifact_files=None, darwin_toolchain=None):
+    if darwin_toolchain is not None:
+        return RetainedDarwinDependencyObserver(
+            darwin_toolchain,
+            environment,
+            toolchain_commands=commands,
+            artifact_files=artifact_files,
+        )
     return PortableHostDependencyObserver(
         toolchain_commands=commands,
-        **({"macos_inspection_environment": environment} if darwin_bound else {}),
         lifecycle_commands=(),
         windows_environment=environment,
         macos_loader_paths=MacOsLoaderPaths.from_environment(environment),
@@ -187,7 +196,7 @@ class RetainedProjectDependencyGuard:
                 if darwin is not None
                 else tuple(binding.command for binding in self._tools),
                 execution_environment,
-                **({"darwin_bound": True} if darwin is not None else {}),
+                **({"darwin_toolchain": darwin.binding} if darwin is not None else {}),
                 artifact_files=(
                     tuple(
                         self._inputs / member.path
@@ -317,7 +326,11 @@ def observe_retained_export_dependencies(
     observation = _observer(
         (),
         environment,
-        **({"darwin_bound": True} if plan.profile.darwin_toolchain is not None else {}),
+        **(
+            {"darwin_toolchain": plan.profile.darwin_toolchain}
+            if plan.profile.darwin_toolchain is not None
+            else {}
+        ),
         artifact_files=(
             tuple(
                 Path(root) / member.path

@@ -10,9 +10,13 @@ from pathlib import Path
 
 from literate_ai.adapters.builders import BuildError, run_bounded_process
 from literate_ai.adapters.dependencies.observation_common import (
+    _MAX_TOOL_OUTPUT,
     _file_digest,
     _is_macho,
     _stable_file_bytes,
+)
+from literate_ai.adapters.dependencies.observation_macos import (
+    MacOsMachODependencyObserver,
 )
 from literate_ai.adapters.dependencies.types import DependencyObservationError
 from literate_ai.contracts import canonical_identity
@@ -56,6 +60,66 @@ def _path_filter(path, *, operation="literal"):
     if any(not 32 <= ord(character) <= 126 for character in value):
         raise ValueError("retained.darwin.invalid-sandbox-path")
     return f"({operation} {json.dumps(value)})"
+
+
+class RetainedDarwinDependencyObserver(MacOsMachODependencyObserver):
+    """Use the same pinned inspectors and environment as retained selection."""
+
+    def __init__(self, binding, environment, *, toolchain_commands, artifact_files):
+        super().__init__(
+            xcrun_command=(_XCRUN,),
+            toolchain_commands=toolchain_commands,
+            artifact_files=artifact_files,
+        )
+        if any(
+            environment.get(key) != value
+            for key, value in darwin_toolchain_environment(binding).items()
+        ):
+            raise ValueError("retained.darwin.inspector-selection-mismatch")
+        self._environment = dict(environment)
+        self._selection_identity = canonical_identity(
+            darwin_toolchain_environment(binding)
+        )
+        tools = {tool.name: tool.file for tool in binding.tools}
+        self._xcrun_file = tools["xcrun"]
+        self._dyld_file = tools["dyld_info"]
+
+    def _run_tool(self, tool, arguments):
+        if str(tool) == _XCRUN:
+            # The live selection guard already resolved this lookup under the
+            # action environment. Inspect the resolved, digest-bound image.
+            _file(tool, self._xcrun_file.identity, executable=True)
+            return self._dyld_file.path
+        if str(tool) != self._dyld_file.path:
+            raise ValueError("retained.darwin.inspector-path-mismatch")
+        _file(tool, self._dyld_file.identity, executable=True)
+        try:
+            result = run_bounded_process(
+                (str(tool), *arguments),
+                cwd=None,
+                environment=self._environment,
+                timeout_seconds=30,
+                stdout_limit_bytes=_MAX_TOOL_OUTPUT,
+                stderr_limit_bytes=_MAX_TOOL_OUTPUT,
+                error_prefix="retained.darwin.inspector",
+                terminate_descendants=True,
+                trace=False,
+            )
+        except (BuildError, OSError) as exc:
+            raise ValueError("retained.darwin.inspector-failed") from exc
+        _file(tool, self._dyld_file.identity, executable=True)
+        output = result.stdout + result.stderr
+        if result.returncode or len(output) > _MAX_TOOL_OUTPUT:
+            raise ValueError("retained.darwin.inspector-failed")
+        return output.decode("utf-8")
+
+    def _dyld_fact_key(self, kind, path, binding):
+        key = super()._dyld_fact_key(kind, path, binding)
+        if key is None:
+            return None
+        kind, digest, path, image = key
+        context = canonical_identity([digest, self._selection_identity.uri]).uri
+        return kind, context, path, image
 
 
 class RetainedDarwinToolchainGuard:
