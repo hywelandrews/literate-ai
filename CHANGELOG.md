@@ -5814,4 +5814,7 @@ but is not a universally hardened operating-system sandbox.
 - [2026-12-26T17:11:40Z] Align retained Darwin dependency inspection with the action Xcode selection and verify inspector cache isolation. (task:01a2b352, by:Software Engineer/software_engineer)
 - [2026-12-26T17:18:05Z] Add reviewed incremental retained-project manifest authoring backed by Linux fs-verity measurements. (task:01a2b352, by:Software Engineer/software_engineer)
 - [2026-12-26T18:59:54Z] Record the open v1.5.5 maintenance goal and verification for the Darwin retained-root repair. (task:01a2b38c, by:Software Engineer/software_engineer)
-- [2026-12-26T19:11:40Z] Reconcile the PR #767 Darwin retained-root backport with the vteam work branch (task:01a2b352, by:Software Engineer/software_engineer)
+- [2026-12-26T17:16:51Z] Bind reviewed Darwin Xcode tools and SDK inputs to retained command and receipt evidence (task:01a2b352, by:Software Engineer/software_engineer)
+- [2026-12-26T18:45:28Z] Qualify in-build Darwin bootstrap executables and seal the Xcode Make product directly. (task:01a2b352, by:Software Engineer/software_engineer)
+- [2026-12-26T19:12:09Z] Bind the effective Xcode SDK and sealed Make bootstrap images in retained Darwin receipts (task:01a2b352, by:Software Engineer/software_engineer)
+- [2026-12-26T19:42:19Z] Reconcile Darwin toolchain binding branch with vteam/literate-ai-work and refresh lifecycle driver pin (task:01a2b352, by:Software Engineer/software_engineer)

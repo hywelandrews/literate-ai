@@ -661,6 +661,14 @@ jobs:
           tests.e2e.test_native_bootstrap_publication
           tests.critical.test_cpp_guarded_builder.GuardedCppBuilderTests
           tests.smoke.test_bootstrap_litai.GeneratedBootstrapTests
+      - name: Qualify the retained Darwin Make toolchain
+        if: matrix.task == 'platform-smoke' && runner.os == 'macOS'
+        timeout-minutes: 25
+        env:
+          LITAI_REQUIRE_DARWIN_TOOLCHAIN_FIXTURE: "1"
+        run: >-
+          python -m unittest -v
+          tests.e2e.test_retained_project_mixed_asset_lifecycle.RetainedProjectMixedAssetLifecycleTests.test_installed_darwin_make_toolchain_receipt_and_refusals
       - name: Upload smoke diagnostics (not release evidence)
         if: matrix.task == 'platform-smoke' && (always())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

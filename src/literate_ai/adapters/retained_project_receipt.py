@@ -162,6 +162,8 @@ class AdmittedRetainedProject:
             self.store.verify(item)
         if self.receipt.root("completed-run").identity != self.run.identity.uri:
             raise ValueError("retained.receipt.completed-run-changed")
+        if plan.profile.darwin_toolchain is not None:
+            self._require_darwin_toolchain_evidence(plan)
         secondary = self.run.secondary_access_identity
         if plan.profile.secondary_access is not None:
             from literate_ai.contracts.retained_secondary_evidence import (
@@ -186,6 +188,58 @@ class AdmittedRetainedProject:
                 self.store.verify(_file_reference(member))
         if self.current_plan() != plan:
             raise ValueError("retained.receipt.plan-changed")
+
+    def _require_darwin_toolchain_evidence(self, plan):
+        observation = self.run.observations[0]
+        generated = dict(plan.profile.darwin_toolchain.generated_executables)
+        retained_images = {}
+        records = {record.identity: record for record in self.receipt.records}
+        for item in self.run.observations:
+            bootstrap_inputs = tuple(
+                sorted(
+                    (
+                        member
+                        for action in item.action.requires
+                        for member in retained_images.get(action, ())
+                    ),
+                    key=lambda member: member.path,
+                )
+            )
+            if (
+                item.dependency_identity != observation.dependency_identity
+                or item.environment_identity != observation.environment_identity
+                or tuple(member.path for member in item.darwin_generated_executables)
+                != generated.get(item.action.action_id, ())
+                or item.darwin_bootstrap_inputs != bootstrap_inputs
+            ):
+                raise ValueError("retained.darwin.command-evidence-mismatch")
+            retained_images[item.action.action_id] = item.darwin_generated_executables
+            for member in item.darwin_generated_executables:
+                if (
+                    member.identity.uri not in records
+                    or f"objects/{member.path}" not in dict(item.darwin_linked_sdks)
+                ):
+                    raise ValueError("retained.darwin.bootstrap-evidence-not-retained")
+        reference = _metadata_reference(self.store, observation.dependency_identity)
+        if reference not in self.receipt.records:
+            raise ValueError("retained.darwin.evidence-not-retained")
+        evidence = self.store.get_manifest(reference)
+        darwin = evidence.get("darwin_toolchain", {})
+        if (
+            darwin.get("schema")
+            != "literate-ai/retained-darwin-toolchain-observation@1"
+            or darwin.get("binding") != plan.profile.darwin_toolchain.to_dict()
+            or darwin.get("plan_identity") != plan.identity.uri
+            or darwin.get("environment_identity")
+            != observation.environment_identity.uri
+            or evidence.get("plan_identity") != plan.identity.uri
+            or evidence.get("manifest_identity") != plan.manifest_identity.uri
+            or evidence.get("environment_identity")
+            != observation.environment_identity.uri
+            or canonical_json_bytes(evidence.get("observation"))
+            != self.run.resolved_bom.tool_observation
+        ):
+            raise ValueError("retained.darwin.receipt-evidence-mismatch")
 
     def relocated(self, store):
         if not isinstance(store, FileSystemCAS):
@@ -388,6 +442,18 @@ def _admit_retained_project(workspace, store, *, worker_evidence=None):
         document(observation.to_dict(), observation.identity)
         remember(observation.result.stdout, media_type="application/octet-stream")
         remember(observation.result.stderr, media_type="application/octet-stream")
+    if plan.profile.darwin_toolchain is not None:
+        document(workspace.dependency_document, run.observations[0].dependency_identity)
+        for observation in run.observations:
+            for member in observation.darwin_generated_executables:
+                ref = store.put_file(workspace.objects / member.path)
+                if ref.identity != member.identity.uri:
+                    raise ValueError("retained.darwin.bootstrap-retention-mismatch")
+                if ref.identity not in records:
+                    retained_bytes += ref.size
+                    if retained_bytes > _METADATA_BYTES:
+                        raise ValueError("retained.receipt.metadata-budget")
+                    records[ref.identity] = ref
     for report in run.test_reports:
         document(report.to_dict(), report.identity)
     current = workspace.completed_run()
