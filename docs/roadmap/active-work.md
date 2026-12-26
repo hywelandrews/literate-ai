@@ -2170,3 +2170,23 @@ the active queue.
   - [x] Add fail-closed content-addressed revision reuse and atomic temp-file writes in `scripts/qualify_release_files.py` (`tests/critical/test_v154_perf_and_release_gaps.py`)
 - **Evidence:**
   - [x] `tests/critical/test_v154_perf_and_release_gaps.py`, `tests/critical/test_ci_action_pins.py`, `tests/smoke/test_wheel_smoke.py`, `make validate-preflight`, and green CI on `#746` and `#747`
+
+### [ ] RETAINED-DARWIN-155 — Backport the retained Darwin root identity repair for 1.5.5
+
+- **GitHub issue:** [#769](https://github.com/jordanhubbard/literate-ai/issues/769)
+- **Release target:** 1.5.5
+- **Scope approval:** [Issue #769](https://github.com/jordanhubbard/literate-ai/issues/769), vteam task `01a2b352-a465-7ffe-98d9-532b0a41458e`.
+- **Priority:** P1
+- **Owner:** Retained input custody and release engineering
+- **Direction:** Unblock NanoLang's retained lifecycle when Darwin reports different device IDs for the sealed root and Data volume.
+- **Conclusion:** Authorize v1.5.5 on release/1.5.x for the retained-root identity repair and its regression coverage. Verify the first named ancestor against the held identity when Darwin reports a device-only root discrepancy. Preserve exact checks for named ancestors and targets and strict root checks when no named component exists.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [ ] Land the qualified backport [PR #767](https://github.com/jordanhubbard/literate-ai/pull/767) on `release/1.5.x`, including its documentation lock refresh.
+- **Evidence:**
+  - [x] Confirm that the adapter and regression test files at [`2e8ba2de`](https://github.com/jordanhubbard/literate-ai/commit/2e8ba2de41c8a518e28d229eddd6fecf5cf65a4c) are byte-identical to those from PR #765. The [native ARM64 APFS verification on main](https://github.com/jordanhubbard/literate-ai/blob/ffbfb7176cd2202259e9b8459cf1e293452616b5/docs/roadmap/active-work.md#L2292) recorded 16 retained-input tests and 50 unmocked discovery and verification cycles.
+  - [x] Run `make python-check PYTHON_TEST_START_DIRECTORY=tests/critical PYTHON_TEST_PATTERN=test_retained_input_walk.py PYTHON_TEST_WORKERS=1` on Linux at `2e8ba2de`. All 16 tests passed, including both simulated device directions and refusal controls.
+  - [ ] Qualify the exact maintenance revision.
+
+After this goal closes, run the release plan and publication gates on `release/1.5.x`. Verify the published wheel's SHA-256 and embedded source revision against the tag for [NanoLang #1056](https://github.com/jordanhubbard/nanolang/issues/1056).
