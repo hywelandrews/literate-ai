@@ -20,6 +20,7 @@ from literate_ai.adapters.retained_layout_inventory import (
     observe_original_retained_namespace,
 )
 from literate_ai.contracts.retained_project import RetainedProjectLimits
+from tests.support.second_filesystem import second_filesystem
 
 
 @unittest.skipIf(os.name == "nt", "Native POSIX initial runtime publication")
@@ -341,12 +342,8 @@ class InitialRuntimePublicationTests(unittest.TestCase):
         self,
     ):
         self.fixture()
-        if not Path("/dev/shm").is_dir():
-            self.skipTest("No second native filesystem available")
-        with tempfile.TemporaryDirectory(dir="/dev/shm") as other:
+        with tempfile.TemporaryDirectory(dir=second_filesystem(self.root)) as other:
             store = Path(other)
-            if store.stat().st_dev == self.root.stat().st_dev:
-                self.skipTest("Temporary roots use the same filesystem")
             with self.assertRaises(OSError):
                 with self.acquire(recovery_root=store):
                     self.fail("Cross-device publication yielded")

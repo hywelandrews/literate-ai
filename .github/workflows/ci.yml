@@ -204,6 +204,20 @@ jobs:
               LITAI_FREEBSD_POSIX_ACL_ENABLED_ROOT="$enabled_root" \
               PYTHONPATH=src python3.11 -m unittest -v \
                 tests.critical.test_retained_posix_acl.FreeBsdPosixAclPreflightAcceptanceTests
+            # The remaining ACL custody tests use their temporary directory, so
+            # place it on the ACL-enabled mount and require ACL support there.
+            mkdir -p "$enabled_root/tmp"
+            TMPDIR="$enabled_root/tmp" LITAI_REQUIRE_FREEBSD_POSIX_ACL=1 \
+              PYTHONPATH=src python3.11 -m unittest -v \
+                tests.critical.test_retained_posix_acl
+            # Cross-device refusals need a second filesystem: the other mount.
+            TMPDIR="$enabled_root/tmp" \
+              LITAI_TEST_SECOND_FILESYSTEM="$disabled_root" \
+              PYTHONPATH=src python3.11 -m unittest -v \
+                tests.critical.test_exclusive_file \
+                tests.critical.test_exclusive_source_entry \
+                tests.critical.test_retained_layout_action \
+                tests.critical.test_retained_layout_runtime_action
       - name: Record FreeBSD Tier-2 patch-id verdict
         if: needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.freebsd_verdict_token != 'none' && steps.freebsd-verdict.outputs.reuse != 'true'
         shell: bash

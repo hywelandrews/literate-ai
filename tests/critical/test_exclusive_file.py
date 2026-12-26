@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from literate_ai.adapters import exclusive_file as publication
 from literate_ai.adapters.exclusive_directory import directory_node
+from tests.support.second_filesystem import second_filesystem
 
 
 @unittest.skipIf(
@@ -281,9 +282,7 @@ class ExclusiveFilePublicationTests(unittest.TestCase):
         self.assertFalse(self.source.exists())
 
     def test_actual_cross_device_move_refuses_before_mutation(self):
-        mount = Path("/dev/shm")
-        if not mount.is_dir() or mount.stat().st_dev == self.before.stat().st_dev:
-            self.skipTest("No separate writable native test filesystem")
+        mount = second_filesystem(self.source.parent)
         with tempfile.TemporaryDirectory(dir=mount) as directory:
             self.destination = Path(directory).resolve() / "metadata"
             with self.assertRaises(OSError) as raised:
