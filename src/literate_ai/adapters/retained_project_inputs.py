@@ -451,6 +451,24 @@ def _stream(
     access=None,
     windows_executable: bool = False,
 ) -> tuple[int, int, str]:
+    """Read the live bytes on every call, including reads for snapshot custody."""
+    return _observe_input(
+        root, name, limit, output, access=access, windows_executable=windows_executable
+    )
+
+
+def _observe_input(
+    root: Path,
+    name: str,
+    limit: int,
+    output: BinaryIO | None = None,
+    *,
+    access=None,
+    windows_executable: bool = False,
+    authoring=None,
+) -> tuple[int, int, str]:
+    if authoring is not None and output is not None:
+        raise ValueError("Retained authoring cannot write captured bytes")
     path = root / name
     if access is None:
         require_safe_directory(path.parent)
@@ -458,6 +476,8 @@ def _stream(
     else:
         metadata = access.metadata(path)
     if stat.S_ISLNK(metadata.st_mode):
+        if authoring is not None:
+            authoring.stream_observations += 1
         data = _link_bytes(root, name, limit, access)
         if output is not None:
             output.write(data)
@@ -470,8 +490,6 @@ def _stream(
     if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
         raise RetainedProjectInputError("Retained input type or size is inadmissible")
     descriptor = _open_file(path, access)
-    digest = hashlib.sha256()
-    count = 0
     with os.fdopen(descriptor, "rb") as stream:
         if not _same_open_file(before, os.fstat(stream.fileno())) or _stamp(
             before
@@ -479,23 +497,16 @@ def _stream(
             _safe(root, name).lstat() if access is None else access.metadata(path)
         ):
             raise RetainedProjectInputError("Retained input changed before read")
-        while data := stream.read(min(_CHUNK, limit - count + 1)):
-            count += len(data)
-            if count > limit:
-                raise RetainedProjectInputError("Retained input exceeds byte bound")
-            digest.update(data)
-            if output is not None:
-                output.write(data)
-        stream.seek(0)
-        closing_digest = hashlib.sha256()
-        closing_count = 0
-        while data := stream.read(min(_CHUNK, limit - closing_count + 1)):
-            closing_count += len(data)
-            if closing_count > limit:
-                raise RetainedProjectInputError("Retained input exceeds byte bound")
-            closing_digest.update(data)
-        if closing_count != count or closing_digest.digest() != digest.digest():
-            raise RetainedProjectInputError("Retained input bytes changed during read")
+        key, digest = None, None
+        if authoring is not None:
+            key, digest = authoring.observe(name, descriptor, before.st_size)
+        streamed = digest is None
+        if streamed:
+            if authoring is not None:
+                authoring.stream_observations += 1
+            count, digest = _stream_file_bytes(stream, limit, output)
+        else:
+            count = before.st_size
         after = os.fstat(stream.fileno())
     if (
         not _same_open_file(before, after)
@@ -511,7 +522,32 @@ def _stream(
         # NTFS has no POSIX execute bit. Discovery supplies reviewed intent;
         # verification reuses only the sealed manifest selection.
         executable = windows_executable
-    return count, 0o755 if executable else 0o644, digest.hexdigest()
+    if key is not None and streamed:
+        authoring.record(key, count, digest)
+    return count, 0o755 if executable else 0o644, digest
+
+
+def _stream_file_bytes(stream, limit, output):
+    digest = hashlib.sha256()
+    count = 0
+    while data := stream.read(min(_CHUNK, limit - count + 1)):
+        count += len(data)
+        if count > limit:
+            raise RetainedProjectInputError("Retained input exceeds byte bound")
+        digest.update(data)
+        if output is not None:
+            output.write(data)
+    stream.seek(0)
+    closing_digest = hashlib.sha256()
+    closing_count = 0
+    while data := stream.read(min(_CHUNK, limit - closing_count + 1)):
+        closing_count += len(data)
+        if closing_count > limit:
+            raise RetainedProjectInputError("Retained input exceeds byte bound")
+        closing_digest.update(data)
+    if closing_count != count or closing_digest.digest() != digest.digest():
+        raise RetainedProjectInputError("Retained input bytes changed during read")
+    return count, digest.hexdigest()
 
 
 def _inventory(
@@ -713,6 +749,20 @@ def discover_retained_project_inputs(
     executable_paths: tuple[str, ...] = (),
 ) -> RetainedProjectManifest:
     """Read a complete declared closure; the caller must review the result."""
+    return _discover_inputs(
+        root,
+        roots,
+        limits,
+        allow_internal_symlinks,
+        tree_policy,
+        executable_paths,
+        _stream,
+    )
+
+
+def _discover_inputs(
+    root, roots, limits, allow_internal_symlinks, tree_policy, executable_paths, read
+):
     root = _root(root)
     if tree_policy is not None and not isinstance(
         tree_policy, RetainedProjectTreePolicy
@@ -763,7 +813,7 @@ def discover_retained_project_inputs(
                 if size > min(limits.max_file_bytes, limits.max_total_bytes - total):
                     raise RetainedProjectInputError("Retained inputs exceed byte bound")
             else:
-                size, mode, digest = _stream(
+                size, mode, digest = read(
                     root,
                     name,
                     min(limits.max_file_bytes, limits.max_total_bytes - total),
@@ -806,7 +856,7 @@ def discover_retained_project_inputs(
         manifest = RetainedProjectManifest(
             selected, tuple(members), limits, directories, tree_policy=tree_policy
         )
-        _verify_inputs(root, manifest, access)
+        _revalidate_inputs(root, manifest, access, read)
         return manifest
 
 
@@ -823,6 +873,10 @@ def verify_retained_project_inputs(
 
 
 def _verify_inputs(root, manifest, access):
+    _revalidate_inputs(root, manifest, access, _stream)
+
+
+def _revalidate_inputs(root, manifest, access, read):
     allow_links = any(m.symlink_target is not None for m in manifest.members)
     opening = _HardlinkObservation() if manifest.tree_policy is not None else None
     names, directories = _inventory(
@@ -853,7 +907,7 @@ def _verify_inputs(root, manifest, access):
         if member.hardlink_target is not None:
             # The complete inode group shares its verified representative bytes.
             continue
-        if _stream(
+        if read(
             root,
             member.path,
             member.size,
@@ -888,7 +942,7 @@ def _verify_inputs(root, manifest, access):
     for member in manifest.members:
         if member.hardlink_target is not None:
             continue
-        if _stream(
+        if read(
             root,
             member.path,
             member.size,

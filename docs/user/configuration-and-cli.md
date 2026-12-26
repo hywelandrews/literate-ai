@@ -138,6 +138,7 @@ litai project native-child apply
 litai project native-child status
 litai project native-child recover
 litai project retained-scope refresh
+litai project retained-inputs
 litai project retained-harness readmit
 litai project relocate-implementation
 litai project retained-cargo check
@@ -658,6 +659,7 @@ root-integration acceptance still remain.
 | `project convert-stage advance --to retained\|drafted\|qualified [--project PATH]` | Advance exactly one adjacent stage after independently verifying the current receipt or Component-promotion evidence. No command silently promotes a tree. |
 | `project retained-scope refresh [--project PATH] [--apply --acknowledge --expected-plan-identity SHA256]` | Review exact added/removed retained-source paths and input identities, then revalidate and rebind scope and receipt policy without changing source or historical conversion evidence. |
 | `project identity migrate --from-project-id OLD [--project PATH] [--apply --acknowledge --expected-plan-identity SHA256]` | Reconcile an explicitly authored new project ID with original-source conversion authority, preserving hash-linked rename history and requiring fresh qualification. |
+| `project retained-inputs SOURCE --root PATH ROLE ... --max-entries N --max-file-bytes N --max-total-bytes N --output NEW_CHECKPOINT [--prior CHECKPOINT --expected-prior-identity SHA256] [--allow-internal-symlinks] [--tree-policy faithful\|case-sensitive] [--executable PATH ...]` | Author a retained-project input manifest and save a reviewable checkpoint. Include every declared source, documentation, policy and build root. See [retained-project manifest authoring](#retained-project-manifest-authoring). |
 | `project retained-harness readmit [--project PATH] [--retain-stage STAGE_ID ...] [--command-selection FILE \| --renew-command PHASE=COMMAND ...] [--apply --acknowledge --expected-plan-identity SHA256 [--allow-host-execution]] [--worker-id ID] [--worker-config PATH] [--timeout-seconds N]` | Re-inspect a retained implementation while original source still owns release authority, including at the `retained` conversion stage. A repeated `--retain-stage` carries the exact named stage from the current admitted inventory when inspection cannot rediscover it; the stage IDs and complete records are part of the reviewed plan and must be repeated unchanged on apply. Without a command selection, existing v1 readmission behavior and identities (`literate-ai/retained-harness-readmission-plan@1`) remain unchanged. Passing `--command-selection FILE` (versioned `literate-ai/retained-command-renewal-selection@1`) or repeatable `--renew-command PHASE=COMMAND` (`build`, `test`, `run`, `package`, `ci`) enters the ADR 0070 reviewed v2 command-renewal flow (`literate-ai/retained-harness-readmission-plan@2`): planning performs no target invocation or mutation, binds exact old/proposed commands, detected origins, supporting build files, source bytes, layout/ownership, locks, policies, worker bounds, and prior receipts that will cease to be current, retains every unselected admitted phase, and refuses phase removal, help-only defaults, provisioning targets, indirect paths, and foreign evidence. Applying a v2 command renewal additionally requires `--allow-host-execution`; changed command identities invalidate prior receipts for current admission while preserving their original bytes verbatim. The command qualifies the corrected direct commands and generated wrapper locally or on one exact POSIX SSH worker before atomically updating inventory, baseline, parity, generated delegation wrapper, Component lock, and receipt policy. Existing authored shim authority is preserved byte-for-byte except for one recognized generated baseline-summary paragraph; the reviewed plan exposes that paragraph's before/after facts and all shim identities. Missing or ambiguous ownership, including a summary present only in a quoted example, refuses before qualification. The plan also pins referenced authored inputs; drift after review or during qualification/publication refuses without adopting or overwriting the changed inputs. Rollback restores only still-owned exact bytes/nodes and reports unresolved recovery precisely if concurrent edits or foreign nodes are encountered. Prior lift-and-shift and conversion evidence and the current conversion stage remain immutable. Specification-authoritative projects fail closed. |
 | `project relocate-implementation [NEW_DIR] [--implementation-directory DIR] [--wrapper-component COMPONENT_DIR] [--project PATH] [--apply --acknowledge --expected-plan-identity SHA256] [--recover]` | Review, apply, or explicitly recover a transactional relocation of an adopted project's retained implementation directory (including subdirectory-to-root, root-to-subdirectory, and wrapper-only moves under ADR 0057). Planning is read-only and binds exact source bytes, move geometry, occupancy checks, and framework ownership partitions. Applying requires exact `--expected-plan-identity` acknowledgement, preserves file modes, symlinks, hardlinks, and `.git`, invalidates prior qualification evidence until fresh readmission passes, and rolls back or retains explicit `--recover` custody on interruption without discarding foreign changes. |
 | `project retained-cargo check --binding PATH --plan PATH --gates PATH ...` | Verify reviewed Cargo bindings, current provider authority, an explicit local or HTTPS archive, and any present packages. Report missing packages without provisioning them. See [retained Cargo provisioning](retained-cargo.md) for required review and delivery inputs. |
@@ -3618,3 +3620,41 @@ and produces ordinary pass/fail outcomes. An ignored-only suite still has zero
 selected tests and cannot qualify. Failed selected tests and runtime-skipped or
 known-failure outcomes remain blocking; excluded cases are never claimed as
 passed. See [Rust test selection](https://doc.rust-lang.org/book/ch11-02-running-tests.html#ignoring-tests-unless-specifically-requested).
+
+
+## Retained-project manifest authoring
+
+`litai project retained-inputs` inventories the source roots and writes a new
+authoring checkpoint containing a candidate `retained-project-manifest@1`. For
+a refresh, supply the checkpoint and the checkpoint identity recorded during
+review. After reviewing the new candidate, extract its `manifest` object for
+use with retained planning. Planning, verification, and snapshot custody
+perform their independent full live checks on that manifest.
+
+Unchanged bytes can be reused on Linux from SHA-256 fs-verity files backed by
+ext4, F2FS or Btrfs with fs-verity enabled. Enable fs-verity on stable files
+before the baseline using the filesystem's tooling, for example
+`fsverity enable FILE`. A sealed file is immutable. To update it, replace the
+file, then optionally seal the replacement. Mutable files and files without
+a supported measurement are streamed in full. Both paths inventory the
+selected roots and recompute modes, roles, and link topology. Keep documentation
+roots in the selection, including when the only edit is to a document.
+
+For a source tree at `./tree` with `src` and `docs` directories:
+
+```bash
+selection=(--root src source --root docs documentation
+  --max-entries 10000 --max-file-bytes 1048576 --max-total-bytes 1073741824)
+litai --json project retained-inputs ./tree "${selection[@]}" --output ./first.json
+# Review .manifest in first.json and record result.checkpoint_identity.
+# Edit tree/docs/guide.md and set reviewed_identity to the recorded sha256 URI.
+litai --json project retained-inputs ./tree "${selection[@]}" --output ./next.json \
+  --prior ./first.json --expected-prior-identity "$reviewed_identity"
+jq '.manifest' ./next.json
+```
+
+The response reports `reused_files` and `stream_observations`. One stream
+observation of an ordinary file includes a second byte pass to check stability.
+Each checkpoint goes to a new path on a filesystem supporting hard links.
+A failed refresh or an already occupied output path leaves prior checkpoints
+available.
