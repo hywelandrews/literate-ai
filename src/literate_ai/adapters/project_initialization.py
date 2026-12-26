@@ -50,7 +50,10 @@ from literate_ai.adapters.harness_workspace import (
     materialize_harness_workspace_links,
     validate_harness_workspace_links,
 )
-from literate_ai.adapters.models.coding_cli import CODING_CLIS
+from literate_ai.adapters.models.coding_cli import (
+    CODING_CLIS,
+    coding_cli_priority_order,
+)
 from literate_ai.adapters.monorepo_adoption import (
     MonorepoAdoptionError,
     build_root_candidates,
@@ -161,7 +164,9 @@ def _initialization_prerequisites() -> dict[str, object]:
     """Report mandatory and next-stage tools without invoking either toolchain."""
 
     selected_cli = os.environ.get("CODING_CLI", "").strip()
-    candidates = (selected_cli,) if selected_cli else CODING_CLIS
+    candidates = (
+        (selected_cli,) if selected_cli else coding_cli_priority_order(os.environ)
+    )
     coding_cli = next(
         (
             {"name": name, "command": command, "state": "available-path"}
@@ -2483,7 +2488,7 @@ slots share an axis, bind each role explicitly with `--flavor=+SLOT:NAME` instea
 Project defaults run first; explicit selectors run afterward, so an explicit
 build-system Flavor replaces the scaffold's `+bazel` preference and `--flavor=-bazel`
 removes it without replacement.
-`CODING_CLI` may select `codex`, `claude`, `cursor-agent`, or `opencode`;
+`CODING_CLI` may select `codex`, `claude`, `cursor-agent`, `opencode`, or `pi`;
 otherwise Literate AI chooses the first command on `PATH` in that order. A model
 declared by an exact specification or Flavor is passed to the selected CLI using
 that CLI's supported model-selection argument. Before an OpenCode model call, LitAI

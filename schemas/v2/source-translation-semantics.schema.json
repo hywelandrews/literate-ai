@@ -92,7 +92,7 @@
         "schema": { "const": "urn:literate-ai:schema:v3:source-to-specification-model-call-journal" },
         "call_id": { "$ref": "urn:literate-ai:schema:v5:source-translation-semantics-contracts#/$defs/identity" },
         "language": { "$ref": "urn:literate-ai:schema:v1:source-translation-contracts#/$defs/language" },
-        "coding_cli": { "enum": ["codex", "claude", "cursor-agent", "opencode"] },
+        "coding_cli": { "enum": ["codex", "claude", "cursor-agent", "opencode", "pi"] },
         "executable": { "$ref": "urn:literate-ai:schema:v5:source-translation-semantics-contracts#/$defs/text" },
         "executable_identity": { "$ref": "urn:literate-ai:schema:v5:source-translation-semantics-contracts#/$defs/identity" },
         "model": { "type": ["string", "null"], "minLength": 1 },

@@ -124,7 +124,22 @@ if TYPE_CHECKING:
     from literate_ai.adapters.retained_source import RetainedSourceInput
     from literate_ai.application import GenerationExecutionPlan
 
-CODING_CLIS = ("codex", "claude", "cursor-agent", "opencode")
+CODING_CLIS = ("codex", "claude", "cursor-agent", "opencode", "pi")
+_PI_RESOURCE_FLAGS = (
+    "--no-extensions",
+    "--no-mcp",
+    "--no-approve",
+    "--no-context-files",
+    "--no-skills",
+    "--no-prompt-templates",
+)
+_PI_FLAGS = ("--print", "--no-session", *_PI_RESOURCE_FLAGS)
+_PI_CREDENTIALS = (
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "OPENROUTER_API_KEY",
+)
 DEFAULT_MAXIMUM_GENERATED_FILES = 1_024
 DEFAULT_MAXIMUM_GENERATED_ENTRIES = 4_096
 DEFAULT_MAXIMUM_GENERATED_BYTES = 16 * 1024 * 1024
@@ -2546,6 +2561,17 @@ _CODING_CLI_ISOLATION = {
             "sandbox scope, network egress, and provider internals are not attested",
         ),
     ),
+    "pi": CodingCliIsolation(
+        "pi-detached-file-tools-v1",
+        False,
+        "provider-tool-policy-on-detached-workspace",
+        False,
+        (
+            "Pi user settings, models and authentication remain trusted",
+            "file tools are not an operating-system filesystem sandbox",
+            "network egress and provider internals are not attested",
+        ),
+    ),
     "opencode": CodingCliIsolation(
         "opencode-versioned-private-state-tools-v4",
         True,
@@ -3173,7 +3199,7 @@ def _is_windows_host() -> bool:
 CODING_CLI_PRIORITY_ENVIRONMENT = "LITERATE_AI_CODING_CLI_PRIORITY"
 
 
-def _coding_cli_priority_order(configured: Mapping[str, str]) -> tuple[str, ...]:
+def coding_cli_priority_order(configured: Mapping[str, str]) -> tuple[str, ...]:
     """Order candidate CLIs by host preference, defaulting to ``CODING_CLIS``.
 
     A host with more than one coding CLI on PATH always selected the
@@ -3185,12 +3211,17 @@ def _coding_cli_priority_order(configured: Mapping[str, str]) -> tuple[str, ...]
     raw = configured.get(CODING_CLI_PRIORITY_ENVIRONMENT, "").strip()
     if not raw:
         return CODING_CLIS
+    # An explicit list is exhaustive: new providers must not join it implicitly.
     order = tuple(item.strip() for item in raw.split(",") if item.strip())
-    if sorted(order) != sorted(CODING_CLIS):
+    if (
+        not order
+        or len(set(order)) != len(order)
+        or not set(order).issubset(CODING_CLIS)
+    ):
         raise CodingCliError(
             "coding_cli.priority_configuration_invalid",
-            f"{CODING_CLI_PRIORITY_ENVIRONMENT} must list each of "
-            f"{', '.join(CODING_CLIS)} exactly once, comma-separated",
+            f"{CODING_CLI_PRIORITY_ENVIRONMENT} must list unique names from "
+            f"{', '.join(CODING_CLIS)}, comma-separated",
         )
     return order
 
@@ -3218,7 +3249,7 @@ def select_coding_cli(
         if selected not in CODING_CLIS:
             raise CodingCliError(
                 "coding_cli.unsupported",
-                "CODING_CLI must be codex, claude, cursor-agent, or opencode",
+                f"CODING_CLI must be one of {', '.join(CODING_CLIS)}",
             )
         executable = shutil.which(selected, path=configured.get("PATH"))
         if executable is None:
@@ -3231,7 +3262,7 @@ def select_coding_cli(
             executable,
             codex_sandbox_mode=codex_sandbox_mode if selected == "codex" else None,
         )
-    priority_order = _coding_cli_priority_order(configured)
+    priority_order = coding_cli_priority_order(configured)
     for name in priority_order:
         executable = shutil.which(name, path=configured.get("PATH"))
         if executable is not None:
@@ -3258,7 +3289,7 @@ def _select_fallback_coding_cli(
     """
 
     configured = dict(environment)
-    for name in _coding_cli_priority_order(configured):
+    for name in coding_cli_priority_order(configured):
         if name in excluding:
             continue
         executable = shutil.which(name, path=configured.get("PATH"))
@@ -3344,7 +3375,9 @@ def _coding_cli_command(
             "--workspace",
             str(workspace),
         ]
-    else:
+    elif selection.name == "pi":
+        command = [executable, *_PI_FLAGS, "--tools", "read,write,edit"]
+    elif selection.name == "opencode":
         if opencode_interface == "v2":
             # The subprocess cwd selects the project. A private server inherits
             # this invocation's credentials/configuration and owns its log stream.
@@ -3379,6 +3412,8 @@ def _coding_cli_command(
             ]
         else:
             raise _opencode_incompatible_error()
+    else:
+        raise CodingCliError("coding_cli.unsupported", "Unsupported coding CLI")
     if model is not None:
         command.extend(("--model", model))
     command.append(prompt)
@@ -3626,9 +3661,9 @@ class CodingCliSourceGenerator:
             attempt += 1
             _require_codex_linux_workspace_write_prerequisite(self.selection)
             try:
-                if self.selection.name == "opencode":
+                if self.selection.name in {"opencode", "pi"}:
                     with tempfile.TemporaryDirectory(
-                        prefix="literate-ai-opencode-workspace-"
+                        prefix=f"literate-ai-{self.selection.name}-workspace-"
                     ) as temporary:
                         generation = self._generate_in_workspace(
                             recipe,
@@ -4271,6 +4306,7 @@ _COMMON_SUBPROCESS_ENVIRONMENT = frozenset(
     }
 )
 _CODING_CLI_AUTH_ENVIRONMENT = {
+    "pi": frozenset((*_PI_CREDENTIALS, "PI_CODING_AGENT_DIR")),
     "codex": frozenset(
         {
             "AZURE_OPENAI_API_KEY",
@@ -4415,8 +4451,10 @@ _CODING_CLI_INTERACTIVE_LOGIN = {
     "claude": "claude auth login",
     "cursor-agent": "cursor-agent login",
     "opencode": "opencode auth login",
+    "pi": "pi (then /login)",
 }
 _CODING_CLI_DIRECT_CREDENTIAL_ENVIRONMENT = {
+    "pi": _PI_CREDENTIALS,
     "codex": ("OPENAI_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_API_KEY"),
     "claude": (
         "CLAUDE_CODE_OAUTH_TOKEN",
@@ -4546,6 +4584,11 @@ _CODING_CLI_AUTHENTICATION_FAILURE_PHRASES = {
         "cursor_api_key is invalid",
         "missing cursor_api_key",
     ),
+    "pi": (
+        "use /login to log into a provider",
+        "no api key found for",
+        "no auth found for",
+    ),
     "opencode": (
         "run opencode auth login",
         "run `opencode auth login`",
@@ -4567,6 +4610,7 @@ _CODING_CLI_QUOTA_DENIAL_PHRASES = {
     "claude": ("you've hit your individual spend limit",),
     "cursor-agent": (),
     "opencode": (),
+    "pi": (),
 }
 
 
@@ -4703,9 +4747,14 @@ def _coding_cli_authentication_message(coding_cli: str) -> str:
             "OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY)."
         )
     credentials = ", ".join(_CODING_CLI_DIRECT_CREDENTIAL_ENVIRONMENT[coding_cli])
+    login = (
+        "by starting `pi` and running `/login` to select the model provider"
+        if coding_cli == "pi"
+        else f"with `{_CODING_CLI_INTERACTIVE_LOGIN[coding_cli]}`"
+    )
     return (
         f"{coding_cli} authentication is required. Log in interactively on this "
-        f"machine with `{_CODING_CLI_INTERACTIVE_LOGIN[coding_cli]}` before using "
+        f"machine {login} before using "
         "Literate AI, or pass a supported access token/API key through the "
         f"environment ({credentials})."
     )
@@ -4787,6 +4836,9 @@ def _coding_cli_environment(
         _COMMON_SUBPROCESS_ENVIRONMENT | _CODING_CLI_AUTH_ENVIRONMENT[selection.name]
     )
     scrubbed = _selected_environment(environment, allowed)
+    if selection.name == "pi":
+        # Disable automatic catalog refresh, not explicit inference requests.
+        scrubbed["PI_OFFLINE"] = "1"
     scrubbed["PWD"] = str(workspace)
     return scrubbed
 
@@ -4908,10 +4960,10 @@ def lifecycle_driver_environment(
     if selected and selected not in CODING_CLIS:
         raise CodingCliError(
             "coding_cli.unsupported",
-            "CODING_CLI must be codex, claude, cursor-agent, or opencode",
+            f"CODING_CLI must be one of {', '.join(CODING_CLIS)}",
         )
     if not selected and coding_provider != "inherited-session":
-        for name in CODING_CLIS:
+        for name in coding_cli_priority_order(environment):
             if shutil.which(name, path=environment.get("PATH")) is not None:
                 selected = name
                 break
@@ -4928,6 +4980,15 @@ def lifecycle_driver_environment(
     scrubbed = _selected_environment(environment, allowed)
     if selected and coding_provider != "inherited-session":
         scrubbed["CODING_CLI"] = selected
+    elif (
+        coding_provider != "inherited-session"
+        and environment.get(CODING_CLI_PRIORITY_ENVIRONMENT, "").strip()
+    ):
+        # No eligible executable here. A nested driver must not rediscover
+        # an excluded CLI when it receives PATH without a selection pin.
+        scrubbed[CODING_CLI_PRIORITY_ENVIRONMENT] = ",".join(
+            coding_cli_priority_order(environment)
+        )
     scrubbed["PWD"] = str(workspace)
     return scrubbed
 
@@ -5118,6 +5179,40 @@ def _run_bounded(
             selection.require_unchanged()
 
 
+def _require_pi_compatible(
+    selection: CodingCliSelection, workspace: Path, environment: Mapping[str, str]
+) -> None:
+    error = CodingCliError(
+        "coding_cli.incompatible",
+        "Selected pi lacks required file tool options; upgrade Pi Coding Agent",
+    )
+    probe = _selected_environment(environment, _COMMON_SUBPROCESS_ENVIRONMENT)
+    selection.require_unchanged()
+    try:
+        with tempfile.TemporaryDirectory(prefix="litai-pi-probe-") as directory:
+            probe["PI_CODING_AGENT_DIR"] = directory
+            probe["PI_OFFLINE"] = "1"
+            completed = _run_bounded(
+                [_coding_cli_argv0(selection), *_PI_RESOURCE_FLAGS, "--help"],
+                selection=selection,
+                cwd=workspace,
+                environment=probe,
+                timeout_seconds=15,
+                maximum_stdout_bytes=256 * 1024,
+                maximum_stderr_bytes=256 * 1024,
+            )
+    except (CodingCliError, OSError) as exc:
+        raise error from exc
+    finally:
+        selection.require_unchanged()
+    help_output = completed.stdout + b"\n" + completed.stderr
+    options = set(re.findall(rb"(?m)^[ \t]*(--[a-z-]+)(?=[ =\t,\r]|$)", help_output))
+    if completed.returncode or any(
+        flag.encode() not in options for flag in (*_PI_FLAGS, "--tools", "--model")
+    ):
+        raise error
+
+
 def _require_coding_cli_compatible(
     selection: CodingCliSelection,
     *,
@@ -5126,6 +5221,9 @@ def _require_coding_cli_compatible(
 ) -> str | None:
     """Probe the exact launcher without a prompt or provider credentials."""
 
+    if selection.name == "pi":
+        _require_pi_compatible(selection, workspace, environment)
+        return
     if selection.name != "opencode":
         return
     command = [_coding_cli_argv0(selection), *_OPENCODE_PREFLIGHT_COMMAND]
@@ -5666,6 +5764,7 @@ def apply_flavor_selectors(
 
 __all__ = [
     "CODING_CLIS",
+    "coding_cli_priority_order",
     "CodingCliError",
     "CodingCliGeneration",
     "CodingCliIsolation",

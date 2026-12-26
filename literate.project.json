@@ -112,7 +112,7 @@
     "implementation_identity": {
       "schema": "urn:literate-ai:schema:v1:content-identity",
       "algorithm": "sha256",
-      "digest": "eb40fdf68fcf603025d22478bc0a527988790b0aa1508dc9a519bc22b5da21d7"
+      "digest": "2e98b8969665ea8b0b070dc7ccdc7f46d3fa5eeb0a73514228dc16307a64b39e"
     },
     "argv": [
       "{python}",
@@ -192,7 +192,7 @@
     "runner_identity": {
       "schema": "urn:literate-ai:schema:v1:content-identity",
       "algorithm": "sha256",
-      "digest": "6813a0d8dd8f88deaa8b955383b02df0946bcc614c1d5835e3c2f794548b6627"
+      "digest": "e39c52bf48b074a07b826c1a2905f3f5bae6e656ccb9a4c9c4f85cb3203aae16"
     },
     "required_evidence_kinds": [
       "acceptance-result",

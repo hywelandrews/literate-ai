@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from literate_ai._filesystem import path_is_link_or_reparse
+from literate_ai._filesystem import path_is_link_or_reparse, require_safe_directory
+from literate_ai.adapters.retained_project_authoring import (
+    RetainedProjectAuthoringCheckpoint,
+    author_retained_project_inputs,
+)
 from literate_ai.adapters.retained_project_inputs import _stream
 from literate_ai.adapters.retained_project_planning import (
     plan_retained_project_with_graph,
@@ -16,7 +22,16 @@ from literate_ai.adapters.retained_project_planning import (
 from literate_ai.adapters.standard_lifecycle_binding import (
     scoped_installed_framework_distribution_observations,
 )
-from literate_ai.contracts.retained_project import RetainedProjectManifest
+from literate_ai.contracts.identity import (
+    ContentIdentity,
+    HashAlgorithm,
+    canonical_json_bytes,
+)
+from literate_ai.contracts.retained_project import (
+    RetainedProjectLimits,
+    RetainedProjectManifest,
+    RetainedProjectTreePolicy,
+)
 from literate_ai.contracts.retained_project_lifecycle import RetainedProjectProfile
 from literate_ai.projects import ProjectError
 
@@ -82,6 +97,79 @@ def _document(path: Path, *, maximum_bytes=64 * 1024**2) -> tuple[bytes, object]
     _stream(path.parent, path.name, maximum_bytes, output=buffer)
     content = buffer.getvalue()
     return content, json.loads(content, object_pairs_hook=_unique_object)
+
+
+def author_retained_inputs_from_args(args: Any) -> dict[str, Any]:
+    roots = {}
+    for path, role in args.root:
+        if not path or not role.strip() or path in roots:
+            raise ValueError("Retained roots require unique paths and nonempty roles")
+        roots[path] = role
+    source = Path(args.source).absolute()
+    output = Path(args.output).absolute()
+    require_safe_directory(output.parent)
+    if output.parent != output.parent.resolve(strict=True):
+        raise ValueError("Retained authoring output parent is redirected")
+    if output.exists() or output.is_symlink():
+        raise ValueError("Retained authoring requires a new checkpoint path")
+    if any(output.is_relative_to(source / path) for path in roots):
+        raise ValueError(
+            "Retained authoring output must be outside the selected inputs"
+        )
+
+    if (args.prior is None) != (args.expected_prior_identity is None):
+        raise ValueError(
+            "Retained authoring requires both prior checkpoint and identity"
+        )
+    prior = identity = None
+    if args.prior is not None:
+        identity = ContentIdentity.parse_uri(args.expected_prior_identity)
+        _, document = _document(Path(args.prior).absolute())
+        prior = RetainedProjectAuthoringCheckpoint.from_dict(document)
+
+    result = author_retained_project_inputs(
+        source,
+        roots,
+        RetainedProjectLimits(
+            args.max_entries, args.max_file_bytes, args.max_total_bytes
+        ),
+        allow_internal_symlinks=args.allow_internal_symlinks,
+        tree_policy=(
+            None
+            if args.tree_policy is None
+            else RetainedProjectTreePolicy(
+                case_sensitive=args.tree_policy == "case-sensitive"
+            )
+        ),
+        executable_paths=tuple(sorted(args.executable)),
+        prior=prior,
+        expected_prior_identity=identity,
+    )
+    checkpoint = result.checkpoint
+    data = canonical_json_bytes(checkpoint.to_dict())
+    if len(data) > 64 * 1024**2:
+        raise ValueError("Retained authoring checkpoint exceeds the document bound")
+    response = {
+        "checkpoint": str(output),
+        "checkpoint_identity": ContentIdentity(
+            HashAlgorithm.SHA256, hashlib.sha256(data).hexdigest()
+        ).uri,
+        "manifest_identity": checkpoint.manifest.identity.uri,
+        "reused_files": result.reused_files,
+        "stream_observations": result.stream_observations,
+    }
+    descriptor, staging = tempfile.mkstemp(
+        prefix=".retained-authoring-", dir=output.parent
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(staging, output, follow_symlinks=False)
+    finally:
+        Path(staging).unlink()
+    return response
 
 
 def current_retained_project_authority(project: Any, binding: Any, args: Any):

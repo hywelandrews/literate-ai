@@ -183,7 +183,7 @@ def _coding_models(
         or value.get("schema") != "literate-ai/coding-model-selection@1"
         or not isinstance(value.get("models"), dict)
         or any(
-            key not in {"codex", "claude", "cursor-agent", "opencode"}
+            key not in {"codex", "claude", "cursor-agent", "opencode", "pi"}
             for key in value["models"]
         )
     ):

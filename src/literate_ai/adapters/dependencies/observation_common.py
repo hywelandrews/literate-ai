@@ -344,8 +344,8 @@ def _resolve_command(command: Sequence[str]) -> Path:
     return path
 
 
-def _resolve_non_symlink_tool(name: str) -> Path:
-    found = shutil.which(name)
+def _resolve_non_symlink_tool(name: str, *, path: str | None = None) -> Path:
+    found = shutil.which(name, path=path)
     if found is None:
         raise DependencyObservationError(
             "dependencies.inspector-missing",

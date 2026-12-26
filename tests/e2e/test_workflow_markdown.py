@@ -106,7 +106,7 @@ class NamedWorkflowCatalogTests(unittest.TestCase):
             project = Path(directory) / "project"
             component = self._prepare_model_routing_sample(project)
             plan = self._assert_nested_plan(component)
-            output = project / "generated" / "model-routing"
+            output = project / "litai" / "generated" / "model-routing"
             status, envelope = invoke(
                 "generate", str(component), "--target=host", "--output", str(output)
             )

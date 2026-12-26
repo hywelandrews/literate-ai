@@ -2290,3 +2290,52 @@ the active queue.
 - **Evidence:**
   - [x] On Linux, verify both simulated device directions and the refusal controls. The 28 retained-input and eight dependency tests pass. The baseline rejects both simulated device changes.
   - [x] Verified on native macOS 26.7.4 ARM64 APFS system/data volume group (sealed `/` + `/System/Volumes/Data` firmlinked `/Users` and `/private/tmp`): all 16 `tests.critical.test_retained_input_walk` tests and 50/50 unmocked `discover_retained_project_inputs` + `verify_retained_project_inputs` cycles passed.
+
+### [ ] RETAINED-DARWIN-SELECTION-001 — Align retained Darwin dependency inspection with the action Xcode selection
+
+- **Priority:** P1
+- **Owner:** Retained dependency observation
+- **GitHub issue:** [#770](https://github.com/jordanhubbard/literate-ai/issues/770)
+- **Direction:** Bind retained dependency inspection to the action selection tracked in [#770](https://github.com/jordanhubbard/literate-ai/issues/770).
+- **Conclusion:** Run the system Xcode inspector with the action developer-directory selection in an isolated environment. Full compiler, SDK and child-command custody stays in #770.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Thread the retained selection to the Mach-O inspector and keep reusable facts scoped to that selection.
+- **Evidence:**
+  - [x] On Linux, `test_darwin_inspector_uses_retained_selection_and_still_refuses_scripts` verifies explicit and default selection under a conflicting caller environment, uncached system lookup, inspector environment, selection-scoped fact reuse, and script refusal.
+  - [ ] Qualify inspection against a native Xcode installation with a conflicting caller developer directory.
+
+### [ ] RETAINED-AUTHORING-001 — Refresh retained input manifests incrementally
+
+- **Priority:** P2
+- **Owner:** framework core
+- **Direction:** Support refresh after narrow edits without streaming unchanged retained inputs, including documentation ([GitHub #768](https://github.com/jordanhubbard/literate-ai/issues/768)).
+- **Conclusion:** Use a separately reviewed authoring checkpoint and kernel-backed immutable content identities while retaining the existing full-strength custody and admission operations.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Expose baseline and incremental retained manifest authoring with fail-closed checkpoint validation and live inventory.
+- **Evidence:**
+  - [x] Match full discovery across edits, additions, removals, modes, roles and link topology. After a documentation edit in an 89,420-file fixture with controlled fs-verity measurements, the refresh reused 89,419 files and made three content stream observations. Full discovery made 268,260 observations and produced the same manifest identity.
+  - [ ] Run the native fs-verity reuse test on a supported Linux filesystem during qualification. The local workspace exercised full fallback.
+
+### [ ] RETAINED-DARWIN-155 — Backport the retained Darwin root identity repair for 1.5.5
+
+- **GitHub issue:** [#769](https://github.com/jordanhubbard/literate-ai/issues/769)
+- **Release target:** 1.5.5
+- **Scope approval:** [Issue #769](https://github.com/jordanhubbard/literate-ai/issues/769), vteam task `01a2b352-a465-7ffe-98d9-532b0a41458e`.
+- **Priority:** P1
+- **Owner:** Retained input custody and release engineering
+- **Direction:** Unblock NanoLang's retained lifecycle when Darwin reports different device IDs for the sealed root and Data volume.
+- **Conclusion:** Authorize v1.5.5 on release/1.5.x for the retained-root identity repair and its regression coverage. Verify the first named ancestor against the held identity when Darwin reports a device-only root discrepancy. Preserve exact checks for named ancestors and targets and strict root checks when no named component exists.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [ ] Land the qualified backport [PR #767](https://github.com/jordanhubbard/literate-ai/pull/767) on `release/1.5.x`, including its documentation lock refresh.
+- **Evidence:**
+  - [x] Confirm that the adapter and regression test files at [`2e8ba2de`](https://github.com/jordanhubbard/literate-ai/commit/2e8ba2de41c8a518e28d229eddd6fecf5cf65a4c) are byte-identical to those from PR #765. The [native ARM64 APFS verification on main](https://github.com/jordanhubbard/literate-ai/blob/ffbfb7176cd2202259e9b8459cf1e293452616b5/docs/roadmap/active-work.md#L2292) recorded 16 retained-input tests and 50 unmocked discovery and verification cycles.
+  - [x] Run `make python-check PYTHON_TEST_START_DIRECTORY=tests/critical PYTHON_TEST_PATTERN=test_retained_input_walk.py PYTHON_TEST_WORKERS=1` on Linux at `2e8ba2de`. All 16 tests passed, including both simulated device directions and refusal controls.
+  - [ ] Qualify the exact maintenance revision.
+
+After this goal closes, run the release plan and publication gates on `release/1.5.x`. Verify the published wheel's SHA-256 and embedded source revision against the tag for [NanoLang #1056](https://github.com/jordanhubbard/nanolang/issues/1056).

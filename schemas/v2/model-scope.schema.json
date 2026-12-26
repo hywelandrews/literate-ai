@@ -24,7 +24,7 @@
         {"type": "null"}
       ]
     },
-    "provider_id": {"enum": ["codex", "claude", "cursor-agent", "opencode"]},
+    "provider_id": {"enum": ["codex", "claude", "cursor-agent", "opencode", "pi"]},
     "model_selector": {"type": "string", "minLength": 1, "maxLength": 4096},
     "resolution_trace": {
       "type": "array",

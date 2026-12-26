@@ -20,9 +20,14 @@ from pathlib import Path
 from literate_ai._filesystem import require_safe_directory
 from literate_ai.adapters.builders import run_bounded_process
 from literate_ai.adapters.builders._process import BoundedProcessResult
+from literate_ai.adapters.dependencies.observation import is_host_native_executable
 from literate_ai.adapters.lifecycle.standard_local import LocalComponentToolBinding
 from literate_ai.adapters.native_sdk_consumer import NativeSdkConsumerInputs
 from literate_ai.adapters.retained_allocation import RetainedAllocationOwner
+from literate_ai.adapters.retained_darwin_toolchain import (
+    RetainedDarwinToolchainGuard,
+    darwin_toolchain_environment,
+)
 from literate_ai.adapters.retained_posix_acl import preflight_freebsd_posix_acl
 from literate_ai.adapters.retained_project_acceptance import (
     read_retained_acceptance_policy,
@@ -61,6 +66,7 @@ from literate_ai.contracts import (
     ProjectTestReceiptPolicy,
     canonical_identity,
 )
+from literate_ai.contracts.retained_darwin_toolchain import RetainedDarwinFile
 from literate_ai.contracts.retained_project import RetainedProjectManifest
 from literate_ai.contracts.retained_project_lifecycle import (
     RetainedProjectAction,
@@ -89,6 +95,9 @@ class RetainedProjectCommandObservation:
     output_manifest: RetainedProjectManifest | None
     native_sdk_inputs_identity: ContentIdentity | None = None
     native_sdk_executions: tuple[ContentIdentity, ...] = ()
+    darwin_generated_executables: tuple[RetainedDarwinFile, ...] = ()
+    darwin_bootstrap_inputs: tuple[RetainedDarwinFile, ...] = ()
+    darwin_linked_sdks: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def __post_init__(self):
         if (
@@ -120,6 +129,34 @@ class RetainedProjectCommandObservation:
             if self.output_manifest
             else None,
             "acceptance_receipt": False,
+            **(
+                {
+                    "darwin_generated_executables": [
+                        member.to_dict() for member in self.darwin_generated_executables
+                    ],
+                }
+                if self.darwin_generated_executables
+                else {}
+            ),
+            **(
+                {
+                    "darwin_bootstrap_inputs": [
+                        member.to_dict() for member in self.darwin_bootstrap_inputs
+                    ]
+                }
+                if self.darwin_bootstrap_inputs
+                else {}
+            ),
+            **(
+                {
+                    "darwin_linked_sdks": {
+                        path: list(versions)
+                        for path, versions in self.darwin_linked_sdks
+                    }
+                }
+                if self.darwin_linked_sdks
+                else {}
+            ),
             **(
                 {
                     "native_sdk_inputs_identity": self.native_sdk_inputs_identity.uri,
@@ -186,6 +223,12 @@ class RetainedProjectExecutionWorkspace:
                 raise TypeError("retained.receiver.live-measured-context-required")
             receiver_context.require_plan(plan)
         self._receiver_context = receiver_context
+        if plan.profile.darwin_toolchain is not None and (
+            native_sdk_owners is not None or capture_promotion_evidence
+        ):
+            raise RetainedProjectExecutionError(
+                "retained.darwin.incompatible-execution-scope"
+            )
         if plan.profile.secondary_access is not None and not isinstance(
             allocation_owner, RetainedAllocationOwner
         ):
@@ -270,6 +313,7 @@ class RetainedProjectExecutionWorkspace:
         self._native_sdk_authorize = native_sdk_authorize
         self._native_sdk_record = native_sdk_record
         self._native_sdk_record_many = native_sdk_record_many
+        self._darwin_toolchain = None
         self._secondary_views = None
         self._secondary_outputs_bound = False
         self._require_current_plan()
@@ -329,12 +373,20 @@ class RetainedProjectExecutionWorkspace:
                 self._tools[name] = LocalComponentToolBinding(
                     str(self.inputs / path), authority_identity=identity
                 )
+            if plan.profile.darwin_toolchain is not None:
+                self._darwin_toolchain = RetainedDarwinToolchainGuard(
+                    plan,
+                    self._tools,
+                    self._environment(),
+                    writable=(self.objects, self.outputs, self.home, self.temporary),
+                )
             self._dependencies = RetainedProjectDependencyGuard(
                 self.inputs,
                 self.manifest,
                 self.plan,
                 tuple(self._tools[name] for name in sorted(self._tools)),
                 self._environment(),
+                darwin_toolchain=self._darwin_toolchain,
             )
             if sdk_selected:
                 self._native_sdks = RetainedProjectNativeSdkInputs(
@@ -491,6 +543,10 @@ class RetainedProjectExecutionWorkspace:
     def dependency_identity(self) -> ContentIdentity:
         return self._dependencies.identity
 
+    @property
+    def dependency_document(self):
+        return self._dependencies.to_dict()
+
     def _promotion_context(
         self,
         observation,
@@ -539,7 +595,7 @@ class RetainedProjectExecutionWorkspace:
             "observation_identity": observation.identity.uri,
             "command_identity": key.uri,
             "context": context,
-            "dependency_document": self._dependencies.to_dict()
+            "dependency_document": self.dependency_document
             if ordinary
             else dependency_document,
             "filesystem_dependency_document": filesystem_dependency_document,
@@ -789,7 +845,37 @@ class RetainedProjectExecutionWorkspace:
             "LC_ALL": "C",
             "PYTHONNOUSERSITE": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
+            **(
+                darwin_toolchain_environment(self.plan.profile.darwin_toolchain)
+                if self.plan.profile.darwin_toolchain is not None
+                else {}
+            ),
         }
+
+    def _measure_darwin_outputs(self, action, outputs):
+        darwin = self._darwin_toolchain
+        generated = darwin.seal_generated_executables(action.action_id)
+        images = [
+            (f"objects/{member.path}", self.objects / member.path, member.identity)
+            for member in generated
+        ]
+        if outputs is not None:
+            for member in outputs.members:
+                path = self.outputs / member.path
+                if (
+                    member.symlink_target is None
+                    and any(
+                        member.path == root or member.path.startswith(root + "/")
+                        for root in action.outputs
+                    )
+                    and is_host_native_executable(path)
+                ):
+                    identity = ContentIdentity.parse_uri("sha256:" + member.sha256)
+                    images.append((f"outputs/{member.path}", path, identity))
+        return generated, tuple(
+            (name, darwin.linked_sdk_versions(path, identity))
+            for name, path, identity in sorted(images)
+        )
 
     def execute_next(self) -> RetainedProjectCommandObservation:
         """Run exactly the next graph action; failed work cannot be resumed as green."""
@@ -823,11 +909,14 @@ class RetainedProjectExecutionWorkspace:
                     )
                 argv.append(argument)
             environment = self._environment()
+            darwin = self._darwin_toolchain
+            bootstraps = darwin.bootstrap_inputs(action.requires) if darwin else ()
             remaining = _TOTAL_OUTPUT_BYTES - self._output_bytes
             if remaining < 2:
                 raise RetainedProjectExecutionError("retained.execution.output-budget")
             with (
                 self._secondary_command_scope(action),
+                darwin.bootstrap_execution(bootstraps) if darwin else nullcontext(),
                 self._sdk_command_scope(
                     (*binding.command, *argv),
                     tool=binding,
@@ -841,6 +930,24 @@ class RetainedProjectExecutionWorkspace:
                 if sdk_scope is not None and sdk_scope.environment is not None:
                     command = sdk_scope.argv
                     environment = dict(sdk_scope.environment)
+                if darwin is not None:
+                    sealed = tuple(
+                        str(self.outputs / member.path)
+                        for member in (
+                            self._output_manifest.members
+                            if self._output_manifest
+                            else ()
+                        )
+                        if member.mode == 0o755
+                        and member.symlink_target is None
+                        and is_host_native_executable(self.outputs / member.path)
+                    )
+                    command = darwin.command(
+                        command,
+                        action=action.action_id,
+                        sealed=sealed,
+                        bootstrap_inputs=bootstraps,
+                    )
                 result = run_bounded_process(
                     command,
                     cwd=self.objects,
@@ -856,8 +963,13 @@ class RetainedProjectExecutionWorkspace:
             # the admitted inputs. Previously sealed exports may not be edited.
             self._require_current()
             outputs = None
+            generated = linked_sdks = ()
             if result.returncode == 0:
                 outputs = self._capture_outputs(action)
+                if darwin is not None:
+                    generated, linked_sdks = self._measure_darwin_outputs(
+                        action, outputs
+                    )
             observation = RetainedProjectCommandObservation(
                 self.plan.identity,
                 action,
@@ -868,6 +980,9 @@ class RetainedProjectExecutionWorkspace:
                 outputs,
                 self._native_sdks.identity if self._native_sdks is not None else None,
                 sdk_scope.evidence_identities if sdk_scope is not None else (),
+                generated,
+                bootstraps,
+                linked_sdks,
             )
             self._observations.append(observation)
             if self._promotion_contexts is not None:
@@ -984,6 +1099,11 @@ class RetainedProjectExecutionWorkspace:
                         command_scope=self._sdk_command_scope
                         if self._native_sdks is not None
                         else None,
+                        **(
+                            {"wrap_command": self._darwin_toolchain.acceptance_command}
+                            if self._darwin_toolchain is not None
+                            else {}
+                        ),
                         case_parent=self.objects,
                         record_context=self._promotion_context
                         if self._promotion_contexts is not None

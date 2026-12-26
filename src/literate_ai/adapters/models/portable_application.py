@@ -30,7 +30,7 @@ _SOURCE_ENTRYPOINTS = {
     "rust": "source/main.rs",
     "swift": "source/main.swift",
 }
-_CODING_CLIS = {"codex", "claude", "cursor-agent", "opencode"}
+_CODING_CLIS = {"codex", "claude", "cursor-agent", "opencode", "pi"}
 
 
 class PortableApplicationError(ValueError):

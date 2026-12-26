@@ -581,9 +581,12 @@ unique set of exact revisions and `flavor_bindings` is the slot-to-revision rela
 Consequently, binding one revision to several roles does not duplicate model context,
 specification evidence, selected skills, or effective contributions.
 
-`CODING_CLI` may be `codex`, `claude`, `cursor-agent`, or `opencode`. Attended
-`litai generate` without `CODING_CLI` still discovers those names on `PATH` in that
-order. Live qualification does not: it requires an explicit CLI and model (see
+Attended `litai generate` discovers `codex`, `claude`, `cursor-agent`, `opencode`,
+then `pi` on `PATH`. A Pi-only installation needs no selector. Set
+`LITERATE_AI_CODING_CLI_PRIORITY` to a comma-separated list of distinct names to
+restrict both discovery and fallback to that order. Existing four-name lists do
+not opt into Pi. An explicit `CODING_CLI` pin overrides discovery and disables
+fallback. Live qualification instead requires an explicit CLI and model (see
 [ADR 0017](../decisions/0017-explicit-live-test-coding-cli.md)). Each coding session
 keeps a never-empty per-agent model stack
 ([ADR 0018](../decisions/0018-never-empty-per-agent-model-stack.md)); popping the last frame is a warning that
@@ -607,6 +610,20 @@ are never copied into a `CodingCliError`, CLI JSON, generation report, or lifecy
 event because a provider can echo forwarded credentials. A non-authentication failure
 reports only the selected provider and numeric exit status and directs the operator to
 that agent's local diagnostics.
+
+Pi Coding Agent runs in a new non-interactive session, not the calling chat.
+Literate AI discovers an installed `pi` but does not install it; install Pi yourself first.
+Start `pi` interactively and run `/login` to select your provider. Use a
+`provider/model-id` model binding, or use Pi's configured default for attended
+generation. Direct credentials supported
+by the adapter are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and
+`OPENROUTER_API_KEY`. Pi's user settings, models and authentication directory
+(including `PI_CODING_AGENT_DIR` when configured) must be trusted. A bounded
+`--help` probe checks the required flags before sending the instruction.
+The child disables session persistence, extensions, MCP, project-local configuration,
+skills, prompt templates and context files. Extension-only providers are unavailable.
+Only `read`, `write` and `edit` are enabled in the detached workspace. This is **not**
+a filesystem sandbox: use an isolated account or VM for untrusted inputs.
 
 Before an OpenCode prompt can leave the workspace, the adapter runs a separate bounded
 `opencode run --help` probe against the exact pinned executable. V1 retains
@@ -637,8 +654,9 @@ Finding an executable does not imply that it is authenticated. A persisted inter
 login belongs to one machine and user profile and is normally needed once, then again
 when it expires or is revoked. Log in with `codex login`, `claude auth login`,
 `cursor-agent login`, or `opencode auth login` with an API-key login for OpenCode
-v1, or provide a credential supported by the selected provider in the
-invoking environment: Codex accepts `OPENAI_API_KEY` through
+v1. For Pi, start `pi` and run `/login` in the interactive session. You can also
+provide a credential supported by the selected provider in the invoking
+environment. Codex accepts `OPENAI_API_KEY` through
 `codex login --with-api-key` or `CODEX_ACCESS_TOKEN` through
 `codex login --with-access-token`; Claude accepts
 `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `ANTHROPIC_AUTH_TOKEN`; Cursor accepts
