@@ -196,3 +196,27 @@ class RetainedDarwinToolchainTests(TestCase):
         )
         with self.assertRaisesRegex(ValueError, "unqualified-action-script"):
             self.guard()
+
+    def test_admits_and_measures_only_declared_generated_executables(self):
+        binding = replace(
+            self.binding, generated_executables=(("build", ("bin/bootstrap",)),)
+        )
+        self.assertEqual(RetainedDarwinToolchain.from_dict(binding.to_dict()), binding)
+        self.plan.profile.darwin_toolchain = binding
+        guard = self.guard()
+        argv = (str(self.script),)
+        generated = self.script.parent / "bin/bootstrap"
+        self.assertNotIn(str(generated), guard.command(argv, action="tests")[2])
+        self.assertIn(str(generated), guard.command(argv, action="build")[2])
+        generated.parent.mkdir()
+        generated.write_bytes(b"#!/bin/sh\n")
+        generated.chmod(0o755)
+        with self.assertRaisesRegex(ValueError, "invalid-generated-executable"):
+            guard.generated_executables("build")
+        generated.write_bytes(b"\xcf\xfa\xed\xfe")
+        self.assertEqual(
+            guard.generated_executables("build"),
+            (RetainedDarwinFile("bin/bootstrap", self._file_identity(generated)),),
+        )
+        with self.assertRaisesRegex(ValueError, "generated-path-not-fresh"):
+            guard.command(argv, action="build")

@@ -20,6 +20,7 @@ from pathlib import Path
 from literate_ai._filesystem import require_safe_directory
 from literate_ai.adapters.builders import run_bounded_process
 from literate_ai.adapters.builders._process import BoundedProcessResult
+from literate_ai.adapters.dependencies.observation import is_host_native_executable
 from literate_ai.adapters.lifecycle.standard_local import LocalComponentToolBinding
 from literate_ai.adapters.native_sdk_consumer import NativeSdkConsumerInputs
 from literate_ai.adapters.retained_allocation import RetainedAllocationOwner
@@ -65,6 +66,7 @@ from literate_ai.contracts import (
     ProjectTestReceiptPolicy,
     canonical_identity,
 )
+from literate_ai.contracts.retained_darwin_toolchain import RetainedDarwinFile
 from literate_ai.contracts.retained_project import RetainedProjectManifest
 from literate_ai.contracts.retained_project_lifecycle import (
     RetainedProjectAction,
@@ -93,6 +95,7 @@ class RetainedProjectCommandObservation:
     output_manifest: RetainedProjectManifest | None
     native_sdk_inputs_identity: ContentIdentity | None = None
     native_sdk_executions: tuple[ContentIdentity, ...] = ()
+    darwin_generated_executables: tuple[RetainedDarwinFile, ...] = ()
 
     def __post_init__(self):
         if (
@@ -124,6 +127,15 @@ class RetainedProjectCommandObservation:
             if self.output_manifest
             else None,
             "acceptance_receipt": False,
+            **(
+                {
+                    "darwin_generated_executables": [
+                        member.to_dict() for member in self.darwin_generated_executables
+                    ],
+                }
+                if self.darwin_generated_executables
+                else {}
+            ),
             **(
                 {
                     "native_sdk_inputs_identity": self.native_sdk_inputs_identity.uri,
@@ -870,7 +882,20 @@ class RetainedProjectExecutionWorkspace:
                     command = sdk_scope.argv
                     environment = dict(sdk_scope.environment)
                 if self._darwin_toolchain is not None:
-                    command = self._darwin_toolchain.command(command)
+                    sealed = tuple(
+                        str(self.outputs / member.path)
+                        for member in (
+                            self._output_manifest.members
+                            if self._output_manifest
+                            else ()
+                        )
+                        if member.mode == 0o755
+                        and member.symlink_target is None
+                        and is_host_native_executable(self.outputs / member.path)
+                    )
+                    command = self._darwin_toolchain.command(
+                        command, action=action.action_id, sealed=sealed
+                    )
                 result = run_bounded_process(
                     command,
                     cwd=self.objects,
@@ -898,6 +923,9 @@ class RetainedProjectExecutionWorkspace:
                 outputs,
                 self._native_sdks.identity if self._native_sdks is not None else None,
                 sdk_scope.evidence_identities if sdk_scope is not None else (),
+                self._darwin_toolchain.generated_executables(action.action_id)
+                if self._darwin_toolchain is not None and result.returncode == 0
+                else (),
             )
             self._observations.append(observation)
             if self._promotion_contexts is not None:

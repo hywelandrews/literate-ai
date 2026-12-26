@@ -93,6 +93,7 @@ class RetainedDarwinToolchain:
     search_path: tuple[str, ...]
     tools: tuple[RetainedDarwinTool, ...]
     script_interpreters: tuple[tuple[str, str], ...] = ()
+    generated_executables: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     SCHEMA = "literate-ai/retained-darwin-toolchain@1"
 
@@ -161,6 +162,23 @@ class RetainedDarwinToolchain:
             scripts.append(script)
         if scripts != sorted(set(scripts)):
             raise ValueError("retained.darwin.noncanonical-script-interpreters")
+        if (
+            type(self.generated_executables) is not tuple
+            or len(self.generated_executables) > 128
+        ):
+            raise ValueError("retained.darwin.invalid-generated-executables")
+        actions = []
+        for action, members in self.generated_executables:
+            _name(action)
+            if type(members) is not tuple or not 1 <= len(members) <= 128:
+                raise ValueError("retained.darwin.invalid-generated-executables")
+            for member in members:
+                _path(member, absolute=False)
+            if members != tuple(sorted(set(members))):
+                raise ValueError("retained.darwin.noncanonical-generated-executables")
+            actions.append(action)
+        if actions != sorted(set(actions)):
+            raise ValueError("retained.darwin.noncanonical-generated-executables")
 
     @property
     def identity(self):
@@ -178,12 +196,31 @@ class RetainedDarwinToolchain:
             "search_path": list(self.search_path),
             "tools": [tool.to_dict() for tool in self.tools],
             "script_interpreters": dict(self.script_interpreters),
+            **(
+                {
+                    "generated_executables": {
+                        action: list(paths)
+                        for action, paths in self.generated_executables
+                    }
+                }
+                if self.generated_executables
+                else {}
+            ),
         }
 
     @classmethod
     def from_dict(cls, value):
+        if type(value) is not dict:
+            raise ValueError("retained.darwin.invalid-fields")
+        fields = dict(value)
+        generated = fields.pop("generated_executables", {})
+        if type(generated) is not dict or any(
+            type(action) is not str or type(paths) is not list
+            for action, paths in generated.items()
+        ):
+            raise ValueError("retained.darwin.invalid-generated-executables")
         fields = _fields(
-            value,
+            fields,
             "schema",
             "worker_identity",
             "target",
@@ -218,4 +255,7 @@ class RetainedDarwinToolchain:
             tuple(fields["search_path"]),
             tuple(RetainedDarwinTool.from_dict(tool) for tool in fields["tools"]),
             tuple(sorted(fields["script_interpreters"].items())),
+            tuple(
+                (action, tuple(paths)) for action, paths in sorted(generated.items())
+            ),
         )

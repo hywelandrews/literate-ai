@@ -191,6 +191,15 @@ class AdmittedRetainedProject:
 
     def _require_darwin_toolchain_evidence(self, plan):
         observation = self.run.observations[0]
+        generated = dict(plan.profile.darwin_toolchain.generated_executables)
+        for item in self.run.observations:
+            if (
+                item.dependency_identity != observation.dependency_identity
+                or item.environment_identity != observation.environment_identity
+                or tuple(member.path for member in item.darwin_generated_executables)
+                != generated.get(item.action.action_id, ())
+            ):
+                raise ValueError("retained.darwin.command-evidence-mismatch")
         reference = _metadata_reference(self.store, observation.dependency_identity)
         if reference not in self.receipt.records:
             raise ValueError("retained.darwin.evidence-not-retained")

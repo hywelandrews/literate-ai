@@ -19,7 +19,8 @@ from literate_ai.adapters.dependencies.observation_macos import (
     MacOsMachODependencyObserver,
 )
 from literate_ai.adapters.dependencies.types import DependencyObservationError
-from literate_ai.contracts import canonical_identity
+from literate_ai.contracts import ContentIdentity, canonical_identity
+from literate_ai.contracts.retained_darwin_toolchain import RetainedDarwinFile
 
 _XCRUN = "/usr/bin/xcrun"
 _SANDBOX = "/usr/bin/sandbox-exec"
@@ -179,7 +180,7 @@ class RetainedDarwinToolchainGuard:
             "sandbox_profile": self._policy,
         }
 
-    def _sandbox_policy(self, tools, writable):
+    def _sandbox_policy(self, tools, writable, *, sealed=()):
         allow_exec = " ".join(_path_filter(path) for path in sorted(tools))
         sdk = Path(self.binding.sdk_path)
         sdk_files = " ".join(
@@ -199,6 +200,7 @@ class RetainedDarwinToolchainGuard:
                 "(deny process-exec)",
                 f"(allow process-exec {allow_exec})",
                 writable_only,
+                *(f"(deny file-write* {_path_filter(path)})" for path in sealed),
                 '(deny file-read-data (require-all (regex #"[.][sS][dD][kK](/|$)") '
                 f"(require-not (require-any {sdk_files}))))",
             )
@@ -278,15 +280,54 @@ class RetainedDarwinToolchainGuard:
         ):
             raise ValueError("retained.darwin.command-context-changed")
 
-    def command(self, argv):
+    def _generated(self, action):
+        return dict(self.binding.generated_executables).get(action, ())
+
+    def command(self, argv, *, action="", sealed=()):
         interpreter = self._interpreters.get(argv[0])
         entry = (interpreter, *argv) if interpreter is not None else argv
-        return _SANDBOX, "-p", self._policy, *entry
+        generated = tuple(str(self._cwd / path) for path in self._generated(action))
+        for path in generated:
+            if os.path.lexists(path) or Path(path).resolve() != Path(path):
+                raise ValueError(f"retained.darwin.generated-path-not-fresh: {path}")
+        policy = (
+            self._sandbox_policy(
+                {*self._allowed_tools, *generated, *sealed},
+                self._writable,
+                sealed=sealed,
+            )
+            if generated or sealed
+            else self._policy
+        )
+        return _SANDBOX, "-p", policy, *entry
+
+    def generated_executables(self, action):
+        members = []
+        for relative in self._generated(action):
+            path = self._cwd / relative
+            if (
+                _resolve(path) != path
+                or not path.is_file()
+                or path.stat().st_nlink != 1
+                or not os.access(path, os.X_OK)
+                or not _is_macho(path)
+            ):
+                raise ValueError(
+                    f"retained.darwin.invalid-generated-executable: {path}"
+                )
+            members.append(
+                RetainedDarwinFile(
+                    relative, ContentIdentity.parse_uri(_file_digest(path))
+                )
+            )
+        return tuple(members)
 
     def acceptance_command(self, argv):
         # The independent verifier opens one sealed executable. Its native
         # descendants remain subject to the installed tool allowlist.
-        policy = self._sandbox_policy({*self._allowed_tools, argv[0]}, self._writable)
+        policy = self._sandbox_policy(
+            {*self._allowed_tools, argv[0]}, self._writable, sealed=(argv[0],)
+        )
         return _SANDBOX, "-p", policy, *argv
 
     def to_dict(self):

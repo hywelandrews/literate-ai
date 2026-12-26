@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -339,23 +340,31 @@ def _author_wrapped_mixed_project(
         "# Suite\nCompares exported binary and binary asset.\n", encoding="utf-8"
     )
 
-    tool = project / "tools/runner"
-    compiler = shutil.which("cc")
-    assert compiler is not None
-    compiled = run_bounded_process(
-        [compiler, "-O0", str(source), "-o", str(tool)],
-        cwd=project,
-        environment=dict(os.environ),
-        timeout_seconds=60,
-        stdout_limit_bytes=65536,
-        stderr_limit_bytes=65536,
-        terminate_descendants=True,
-        trace=False,
-        error_prefix="mixed.fixture.compile",
-    )
-    if compiled.returncode != 0:
-        raise AssertionError((compiled.returncode, compiled.stderr))
-    tool.chmod(0o755)
+    if darwin_toolchain is None:
+        tool = project / "tools/runner"
+        compiler = shutil.which("cc")
+        assert compiler is not None
+        compiled = run_bounded_process(
+            [compiler, "-O0", str(source), "-o", str(tool)],
+            cwd=project,
+            environment=dict(os.environ),
+            timeout_seconds=60,
+            stdout_limit_bytes=65536,
+            stderr_limit_bytes=65536,
+            terminate_descendants=True,
+            trace=False,
+            error_prefix="mixed.fixture.compile",
+        )
+        if compiled.returncode != 0:
+            raise AssertionError((compiled.returncode, compiled.stderr))
+        tool.chmod(0o755)
+    else:
+        source.write_text(
+            '#include "generated.h"\n'
+            "#if BOOTSTRAP_RESULT != 770\n#error bootstrap required\n#endif\n"
+            + MIXED_RUNNER_C,
+            encoding="utf-8",
+        )
 
     policy = ProjectTestReceiptPolicy(
         "mixed-asset-suite",
@@ -450,52 +459,65 @@ def _author_wrapped_mixed_project(
         ),
     )
 
-    executables = ("tools/runner",)
-    tools = (("runner", "tools/runner", _id(tool.read_bytes())),)
-    if darwin_toolchain is not None:
+    if darwin_toolchain is None:
+        executables = ("tools/runner",)
+        tools = (("runner", "tools/runner", _id(tool.read_bytes())),)
+    else:
         selected = {tool.name: tool.file.path for tool in darwin_toolchain.tools}
         (project / "build/Makefile").write_text(
             "compile:\n"
             '\t"$(CC)" -isysroot "$(SDKROOT)" -include TargetConditionals.h '
-            '-c "$(SRC)" -o probe.o\n'
+            '"$(SRC)/bootstrap.c" -o bootstrap\n'
+            "\t./bootstrap > generated.h\n"
+            '\t"$(CC)" -isysroot "$(SDKROOT)" -I. "$(SRC)/runner.c" -o "$(APP)"\n'
             "denied: compile\n"
             "\t/usr/bin/true\n",
             encoding="utf-8",
         )
-        (project / "original/probe.c").write_text(
+        (project / "original/bootstrap.c").write_text(
+            "#include <stdio.h>\n"
             "#if !TARGET_OS_OSX\n#error macOS SDK required\n#endif\n"
-            "int probe(void) { return 0; }\n",
+            'int main(void) { return puts("#define BOOTSTRAP_RESULT 770") < 0; }\n',
             encoding="utf-8",
         )
         build = project / "tools/build-native"
         build.write_text(
-            '#!/bin/sh\nset -eu\n[ "$DEVELOPER_DIR" = "$1" ]\nshift\n'
-            '"$1" -f "$2" "$3" "CC=$4" "SRC=$5"\nshift 5\n'
-            '[ -s probe.o ]\nexec "$@"\n',
+            "#!/bin/bash\nset -eu\n"
+            'if [ "$1" = build ]; then\n'
+            '  shift\n  [ "$DEVELOPER_DIR" = "$1" ]\n'
+            '  "${10}" retained-toolchain\n'
+            '  "$2" -f "$3" "$4" SHELL=/bin/bash "CC=$5" "SRC=$6" "APP=$7"\n'
+            '  /bin/cp "$8" "$9"\n'
+            'else\n  shift\n  exec "$@"\nfi\n',
             encoding="utf-8",
         )
         build.chmod(0o755)
-        executables = (*executables, "tools/build-native")
-        tools = (
-            *tools,
-            ("build-native", "tools/build-native", _id(build.read_bytes())),
-        )
+        executables = ("tools/build-native",)
+        tools = (("build-native", "tools/build-native", _id(build.read_bytes())),)
+        app = "{output_root}/app.bin"
         actions = (
             replace(
                 actions[0],
                 tool="build-native",
                 argv=(
+                    "build",
                     darwin_toolchain.developer_dir,
                     selected["make"],
                     "{input_root}/build/Makefile",
                     "compile",
                     selected["clang"],
-                    "{input_root}/original/probe.c",
-                    "{input_root}/tools/runner",
-                    *actions[0].argv,
+                    "{input_root}/original",
+                    app,
+                    "{input_root}/assets/logo.bin",
+                    "{output_root}/logo.bin",
+                    selected["required-tool"],
                 ),
+                timeout_seconds=120,
             ),
-            *actions[1:],
+            *(
+                replace(action, tool="build-native", argv=("run", app, *action.argv))
+                for action in actions[1:]
+            ),
         )
 
     loaded = load_project(project)
@@ -622,22 +644,69 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
 
             sdk = Path(xcrun("--show-sdk-path")).resolve(strict=True)
             helper = root / "required-tool"
-            shutil.copy2("/bin/echo", helper)
+            shutil.copyfile("/bin/echo", helper)
+            helper.chmod(0o755)
             tools = [
                 RetainedDarwinTool(
                     name,
                     pinned(Path(xcrun("--find", name)).resolve(strict=True)),
                     "xcrun",
                 )
-                for name in ("clang", "dyld_info", "make")
+                for name in ("clang", "dyld_info", "ld", "make")
             ]
+            selected = {tool.name: tool.file.path for tool in tools}
             tools.extend(
                 RetainedDarwinTool(name, pinned(path), "absolute")
                 for name, path in (
                     ("sandbox-exec", Path("/usr/bin/sandbox-exec")),
-                    ("sh", Path("/bin/sh")),
+                    ("cp", Path("/bin/cp")),
+                    ("bash", Path("/bin/bash")),
                     ("xcrun", Path("/usr/bin/xcrun")),
                     ("required-tool", helper),
+                )
+            )
+            selection = {
+                "DEVELOPER_DIR": str(developer_dir),
+                "SDKROOT": str(sdk),
+                "PATH": "/usr/bin:/bin",
+            }
+            headers = subprocess.check_output(
+                (
+                    selected["clang"],
+                    "-isysroot",
+                    str(sdk),
+                    "-x",
+                    "c",
+                    "-M",
+                    "-MT",
+                    "sdk",
+                    "-",
+                ),
+                input="".join(
+                    f"#include <{name}>\n"
+                    for name in (
+                        "TargetConditionals.h",
+                        "stdio.h",
+                        "stdlib.h",
+                        "string.h",
+                        "sys/stat.h",
+                    )
+                ),
+                env=selection,
+                text=True,
+                timeout=30,
+            )
+            sdk_inputs = {
+                Path(path).resolve(strict=True)
+                for path in shlex.split(headers.replace("\\\n", ""))[1:]
+                if Path(path).is_relative_to(sdk)
+            }
+            sdk_inputs.update(
+                path.resolve(strict=True)
+                for path in (
+                    sdk / "SDKSettings.json",
+                    sdk / "usr/lib/libSystem.tbd",
+                    *(sdk / "usr/lib/system").glob("*.tbd"),
                 )
             )
             binding = RetainedDarwinToolchain(
@@ -646,16 +715,11 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                 str(developer_dir),
                 str(sdk),
                 xcrun("--show-sdk-version"),
-                tuple(
-                    pinned(sdk / name, root=sdk)
-                    for name in (
-                        "SDKSettings.json",
-                        "usr/include/TargetConditionals.h",
-                    )
-                ),
+                tuple(pinned(path, root=sdk) for path in sorted(sdk_inputs)),
                 ("/usr/bin", "/bin"),
                 tuple(sorted(tools, key=lambda tool: tool.name)),
-                (("build-native", "sh"),),
+                (("build-native", "bash"),),
+                (("build", ("bootstrap",)),),
             )
             with binding_ctx, env_ctx:
                 project, provider = _author_wrapped_mixed_project(
@@ -706,6 +770,17 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                 observed = store.get_manifest(
                     records[completed["command_observations"][0]]
                 )
+                self.assertEqual(
+                    [
+                        member["path"]
+                        for member in observed["darwin_generated_executables"]
+                    ],
+                    ["bootstrap"],
+                )
+                self.assertIn(
+                    b"./bootstrap > generated.h",
+                    store.get_bytes(records["sha256:" + observed["stdout"]]),
+                )
                 dependency = store.get_manifest(
                     records[observed["dependency_identity"]]
                 )
@@ -745,7 +820,7 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                         project,
                         previous_roles,
                         previous.limits,
-                        executable_paths=("tools/runner", "tools/build-native"),
+                        executable_paths=("tools/build-native",),
                     )
                     manifest_path.write_bytes(canonical_json_bytes(manifest.to_dict()))
 
@@ -753,7 +828,13 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                 status, refusal = self._invoke(command)
                 self.assertNotEqual(status, 0, refusal)
                 self.assertIn("retained.darwin.unavailable", json.dumps(refusal))
-                shutil.copy2("/bin/echo", helper)
+                shutil.copyfile("/bin/echo", helper)
+                helper.chmod(0o755)
+
+                rewrite(replace(profile, darwin_toolchain=None))
+                status, refusal = self._invoke(authorized())
+                self.assertNotEqual(status, 0, refusal)
+                self.assertIn("not a direct Mach-O binary", json.dumps(refusal))
 
                 rewrite(
                     replace(
@@ -765,6 +846,21 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                 self.assertIn(
                     "retained.darwin.sdk-selection-mismatch", json.dumps(refusal)
                 )
+
+                missing_developer = root / "different-Xcode"
+                rewrite(
+                    replace(
+                        profile,
+                        darwin_toolchain=replace(
+                            binding,
+                            developer_dir=str(missing_developer),
+                            sdk_path=str(missing_developer / sdk.name),
+                        ),
+                    )
+                )
+                status, refusal = self._invoke(authorized())
+                self.assertNotEqual(status, 0, refusal)
+                self.assertIn("retained.darwin.unavailable", json.dumps(refusal))
 
                 build, *rest = profile.actions
                 argv = tuple(

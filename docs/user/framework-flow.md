@@ -191,10 +191,15 @@ The opt-in uses the binding's `DEVELOPER_DIR`, `SDKROOT` and `PATH` in both the
 selection probes and the retained action. Captured commands still need executable
 manifest entries and their original hashes. To qualify a captured script, map
 its tool name to a pinned native interpreter and match its exact shebang. The
-runner admits native execs through the captured and installed tool set. A tool
-built into scratch during the action has no preapproved executable identity.
-List the recipes' native helpers explicitly, and include each required SDK file
-in the binding to make its data readable inside the execution policy.
+runner admits native execs through the captured and installed tool set. For a
+Make recipe that compiles and runs a bootstrap tool in one build action, add
+its exact object-directory path to `generated_executables`, a mapping from
+build action IDs to sorted path lists. Each admitted path must start absent and
+end as a direct Mach-O executable. Its end-of-action digest is recorded in the
+command observation. The sandbox admits those paths only for the named action.
+Later actions can run Mach-O exports from the verified prior output manifest.
+List installed recipe helpers explicitly and include each required SDK file in
+the binding to make its data readable inside the execution policy.
 
 The receipt's completed-run record links to each command observation. Follow a
 command's dependency identity to the matching receipt record in the custody

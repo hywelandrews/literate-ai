@@ -291,6 +291,10 @@ class RetainedProjectProfile:
                 name for name, _, _ in self.tools
             }:
                 raise ValueError("retained.darwin.unknown-captured-script")
+            if not set(dict(binding.generated_executables)) <= {
+                action.action_id for action in self.actions if action.stage == "build"
+            }:
+                raise ValueError("retained.darwin.unknown-generated-executable-action")
         if self.secondary_access is not None:
             from .retained_secondary_access import RetainedSecondaryAccessPolicy
 
