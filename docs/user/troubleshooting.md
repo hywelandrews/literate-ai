@@ -73,7 +73,8 @@ command when normal `PATH` discovery is insufficient.
 usable machine-local login or supplied credential. Check the selected user profile with
 `codex login status`, `claude auth status`, `cursor-agent status`, or
 `opencode auth list`; authenticate that same profile on this machine with `codex login`,
-`claude auth login`, `cursor-agent login`, `opencode auth login`, or `pi auth login <provider>`.
+`claude auth login`, `cursor-agent login`, or `opencode auth login`.
+For Pi, start `pi` interactively and run `/login` to select your model provider.
 For headless use,
 pass a supported credential in the environment
 of the `litai` process:

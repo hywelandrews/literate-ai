@@ -3212,8 +3212,12 @@ def coding_cli_priority_order(configured: Mapping[str, str]) -> tuple[str, ...]:
     if not raw:
         return CODING_CLIS
     # An explicit list is exhaustive: new providers must not join it implicitly.
-    order = tuple(item.strip() for item in raw.split(","))
-    if len(set(order)) != len(order) or not set(order).issubset(CODING_CLIS):
+    order = tuple(item.strip() for item in raw.split(",") if item.strip())
+    if (
+        not order
+        or len(set(order)) != len(order)
+        or not set(order).issubset(CODING_CLIS)
+    ):
         raise CodingCliError(
             "coding_cli.priority_configuration_invalid",
             f"{CODING_CLI_PRIORITY_ENVIRONMENT} must list unique names from "
@@ -4447,7 +4451,7 @@ _CODING_CLI_INTERACTIVE_LOGIN = {
     "claude": "claude auth login",
     "cursor-agent": "cursor-agent login",
     "opencode": "opencode auth login",
-    "pi": "pi auth login <provider>",
+    "pi": "pi (then /login)",
 }
 _CODING_CLI_DIRECT_CREDENTIAL_ENVIRONMENT = {
     "pi": _PI_CREDENTIALS,
@@ -4580,7 +4584,11 @@ _CODING_CLI_AUTHENTICATION_FAILURE_PHRASES = {
         "cursor_api_key is invalid",
         "missing cursor_api_key",
     ),
-    "pi": ("pi auth login", "no api key found for", "no auth found for"),
+    "pi": (
+        "use /login to log into a provider",
+        "no api key found for",
+        "no auth found for",
+    ),
     "opencode": (
         "run opencode auth login",
         "run `opencode auth login`",
@@ -4739,9 +4747,14 @@ def _coding_cli_authentication_message(coding_cli: str) -> str:
             "OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY)."
         )
     credentials = ", ".join(_CODING_CLI_DIRECT_CREDENTIAL_ENVIRONMENT[coding_cli])
+    login = (
+        "by starting `pi` and running `/login` to select the model provider"
+        if coding_cli == "pi"
+        else f"with `{_CODING_CLI_INTERACTIVE_LOGIN[coding_cli]}`"
+    )
     return (
         f"{coding_cli} authentication is required. Log in interactively on this "
-        f"machine with `{_CODING_CLI_INTERACTIVE_LOGIN[coding_cli]}` before using "
+        f"machine {login} before using "
         "Literate AI, or pass a supported access token/API key through the "
         f"environment ({credentials})."
     )

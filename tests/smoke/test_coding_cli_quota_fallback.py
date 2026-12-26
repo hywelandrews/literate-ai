@@ -18,6 +18,10 @@ from literate_ai.adapters.models import (
     lifecycle_driver_environment,
     select_coding_cli,
 )
+from literate_ai.adapters.models.coding_cli import (
+    CODING_CLI_PRIORITY_ENVIRONMENT,
+    inspect_coding_cli_authentication,
+)
 from tests.support.fixtures_test_coding_cli_generation import (
     flavor,
     recipe,
@@ -101,7 +105,7 @@ class CodingCliJsonTaskQuotaContractTests(unittest.TestCase):
             _write_stub(tools, "pi", _CLAUDE_SUCCESS_STUB)
             environment = {
                 "PATH": str(tools),
-                "LITERATE_AI_CODING_CLI_PRIORITY": "codex,claude,cursor-agent,opencode",
+                CODING_CLI_PRIORITY_ENVIRONMENT: "codex,claude,,cursor-agent,opencode,",
             }
             with self.assertRaises(CodingCliError) as missing:
                 select_coding_cli(environment)
@@ -135,7 +139,9 @@ class PiCodingCliTests(unittest.TestCase):
         self.calls = self.root / "calls.jsonl"
         self.environment = {"PATH": str(self.root), "CODING_CLI": "pi"}
 
-    def install_pi(self, *, missing: str | None = None, status: int = 0) -> None:
+    def install_pi(
+        self, *, missing: str | None = None, status: int = 0, failure: str = ""
+    ) -> None:
         help_text = "\n".join(
             f"  {option}  supported" for option in _PI_OPTIONS if option != missing
         )
@@ -154,6 +160,9 @@ with Path({str(self.calls)!r}).open('a', encoding='utf-8') as calls:
 if '--help' in args:
     print({help_text!r})
     raise SystemExit({status})
+if {failure!r}:
+    print({failure!r}, file=sys.stderr)
+    raise SystemExit(1)
 if Path('.literate-ai-generation-request.md').is_file():
     shutil.copytree({str(self.root / "payload/source")!r}, 'source')
 else:
@@ -185,7 +194,7 @@ else:
         _write_stub(self.root, "claude", _CLAUDE_SUCCESS_STUB)
         environment = {
             "PATH": str(self.root),
-            "LITERATE_AI_CODING_CLI_PRIORITY": "pi,claude",
+            CODING_CLI_PRIORITY_ENVIRONMENT: "pi, ,claude,",
         }
         result = CodingCliTaskRunner(environment=environment).run_json_task(
             "Return JSON.", model="openai/example"
@@ -213,7 +222,7 @@ else:
     def test_nested_driver_does_not_rediscover_excluded_pi(self) -> None:
         self.install_pi()
         child = lifecycle_driver_environment(
-            {"PATH": str(self.root), "LITERATE_AI_CODING_CLI_PRIORITY": "claude"},
+            {"PATH": str(self.root), CODING_CLI_PRIORITY_ENVIRONMENT: "claude"},
             ("PATH",),
             workspace=self.root,
         )
@@ -223,17 +232,30 @@ else:
 
     def test_invalid_priority_subsets_are_rejected(self) -> None:
         self.install_pi()
-        for priority in ("pi,pi", "pi,unknown", ",pi", "pi,", "pi, ,claude"):
+        for priority in ("pi, ,pi", "pi,unknown", ", ,"):
             with self.subTest(priority=priority):
                 environment = {
                     "PATH": str(self.root),
-                    "LITERATE_AI_CODING_CLI_PRIORITY": priority,
+                    CODING_CLI_PRIORITY_ENVIRONMENT: priority,
                 }
                 with self.assertRaises(CodingCliError) as exc:
                     select_coding_cli(environment)
                 self.assertEqual(
                     exc.exception.code, "coding_cli.priority_configuration_invalid"
                 )
+
+    def test_authentication_guidance_points_to_interactive_pi_login(self) -> None:
+        self.install_pi(
+            failure="Use /login to log into a provider via OAuth or API key."
+        )
+        report = inspect_coding_cli_authentication(self.environment)
+        self.assertEqual(report["login_command"], "pi (then /login)")
+
+        runner = CodingCliTaskRunner(environment=self.environment)
+        with self.assertRaises(CodingCliError) as error:
+            runner.run_json_task("Return JSON.", model="openai/example")
+        self.assertEqual(error.exception.code, "coding_cli.authentication_required")
+        self.assertIn("starting `pi` and running `/login`", str(error.exception))
 
     def test_failed_help_or_missing_option_stops_before_execution(self) -> None:
         for missing in [*_PI_OPTIONS, None]:

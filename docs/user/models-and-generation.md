@@ -613,8 +613,9 @@ that agent's local diagnostics.
 
 Pi Coding Agent runs in a new non-interactive session, not the calling chat.
 Literate AI discovers an installed `pi` but does not install it; install Pi yourself first.
-Use `pi auth login <provider>` beforehand and a `provider/model-id` model binding,
-or use Pi's configured default for attended generation. Direct credentials supported
+Start `pi` interactively and run `/login` to select your provider. Use a
+`provider/model-id` model binding, or use Pi's configured default for attended
+generation. Direct credentials supported
 by the adapter are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and
 `OPENROUTER_API_KEY`. Pi's user settings, models and authentication directory
 (including `PI_CODING_AGENT_DIR` when configured) must be trusted. A bounded
@@ -652,9 +653,10 @@ selection never falls through to another provider.
 Finding an executable does not imply that it is authenticated. A persisted interactive
 login belongs to one machine and user profile and is normally needed once, then again
 when it expires or is revoked. Log in with `codex login`, `claude auth login`,
-`cursor-agent login`, `opencode auth login` with an API-key login for OpenCode
-v1, or `pi auth login <provider>`, or provide a credential supported by the selected provider in the
-invoking environment: Codex accepts `OPENAI_API_KEY` through
+`cursor-agent login`, or `opencode auth login` with an API-key login for OpenCode
+v1. For Pi, start `pi` and run `/login` in the interactive session. You can also
+provide a credential supported by the selected provider in the invoking
+environment. Codex accepts `OPENAI_API_KEY` through
 `codex login --with-api-key` or `CODEX_ACCESS_TOKEN` through
 `codex login --with-access-token`; Claude accepts
 `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `ANTHROPIC_AUTH_TOKEN`; Cursor accepts
