@@ -5813,3 +5813,4 @@ but is not a universally hardened operating-system sandbox.
 - [2026-12-26T16:20:13Z] Document Pi's interactive /login and preserve empty-field handling in coding CLI priority lists. (task:01a2b31a, by:Software Engineer/software_engineer)
 - [2026-12-26T17:11:40Z] Align retained Darwin dependency inspection with the action Xcode selection and verify inspector cache isolation. (task:01a2b352, by:Software Engineer/software_engineer)
 - [2026-12-26T17:18:05Z] Add reviewed incremental retained-project manifest authoring backed by Linux fs-verity measurements. (task:01a2b352, by:Software Engineer/software_engineer)
+- [2026-12-26T18:59:54Z] Record the open v1.5.5 maintenance goal and verification for the Darwin retained-root repair. (task:01a2b38c, by:Software Engineer/software_engineer)
