@@ -33,6 +33,9 @@ from literate_ai.recurring_mistake_correction import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# Mining reads a bounded number of commits before the given revision. Mine from a
+# fixed commit so new history cannot push an expected class out of that window.
+_MINING_REVISION = "61112a9e30135489396dbb65ebd90a493d9d4a66"
 
 
 class RuleToEnforcerTableTests(unittest.TestCase):
@@ -309,7 +312,9 @@ class HistoryMiningAndRealHistoricalProofTests(unittest.TestCase):
         self.assertEqual(current["schema"], ENFORCER_REPORT_SCHEMA)
         self.assertTrue(current["passed"], current)
 
-        mined = mine_recurring_mistake_clusters(REPO_ROOT, min_occurrences=2)
+        mined = mine_recurring_mistake_clusters(
+            REPO_ROOT, min_occurrences=2, revision=_MINING_REVISION
+        )
         mined_ids = {item["class_id"] for item in mined["clusters"]}
         self.assertTrue(
             {
