@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from literate_ai.adapters import retained_darwin_toolchain as darwin
 from literate_ai.adapters.builders._process import BoundedProcessResult
@@ -31,7 +31,7 @@ class RetainedDarwinToolchainTests(TestCase):
         self.bin.mkdir()
         self.identity = canonical_identity({})
         tools = []
-        for name in ("clang", "dyld_info", "make", "python3"):
+        for name in ("clang", "dyld_info", "make", "python3", "vtool"):
             executable = self.bin / name
             executable.write_bytes(b"\xcf\xfa\xed\xfe")
             executable.chmod(0o755)
@@ -121,7 +121,7 @@ class RetainedDarwinToolchainTests(TestCase):
             self.plan,
             {"build-native": SimpleNamespace(executable=str(self.script))},
             self.environment,
-            writable=(self.script.parent,),
+            writable=(self.script.parent / "objects",),
         )
 
     def test_binding_round_trip_and_explicit_environment(self):
@@ -163,6 +163,23 @@ class RetainedDarwinToolchainTests(TestCase):
         self.assertEqual(inspect.call_args.args[0], (str(image), "-summary"))
         self.assertEqual(inspect.call_args.kwargs["environment"], self.environment)
 
+        observer._dyld_info = image
+        with patch.object(
+            darwin,
+            "run_bounded_process",
+            side_effect=(
+                BoundedProcessResult(1, b"", b"file not found"),
+                BoundedProcessResult(0, b"", b""),
+            ),
+        ):
+            result = observer._resolve_load_path(
+                "@rpath/libExample.dylib",
+                loader_dir="/artifact",
+                executable_dir="/artifact",
+                rpaths=("/first", "/second"),
+            )
+        self.assertEqual(result, "/second/libExample.dylib")
+
     def test_refuses_environment_and_xcrun_resolution_drift(self):
         guard = self.guard()
         with self.assertRaisesRegex(ValueError, "command-context-changed"):
@@ -197,7 +214,7 @@ class RetainedDarwinToolchainTests(TestCase):
         with self.assertRaisesRegex(ValueError, "unqualified-action-script"):
             self.guard()
 
-    def test_admits_and_measures_only_declared_generated_executables(self):
+    def test_measures_bootstrap_before_admitting_it_to_a_dependent_action(self):
         binding = replace(
             self.binding, generated_executables=(("build", ("bin/bootstrap",)),)
         )
@@ -205,18 +222,71 @@ class RetainedDarwinToolchainTests(TestCase):
         self.plan.profile.darwin_toolchain = binding
         guard = self.guard()
         argv = (str(self.script),)
-        generated = self.script.parent / "bin/bootstrap"
+        generated = self.script.parent / "objects/bin/bootstrap"
         self.assertNotIn(str(generated), guard.command(argv, action="tests")[2])
-        self.assertIn(str(generated), guard.command(argv, action="build")[2])
-        generated.parent.mkdir()
+        self.assertNotIn(str(generated), guard.command(argv, action="build")[2])
+        generated.parent.mkdir(parents=True)
         generated.write_bytes(b"#!/bin/sh\n")
         generated.chmod(0o755)
         with self.assertRaisesRegex(ValueError, "invalid-generated-executable"):
-            guard.generated_executables("build")
+            guard.seal_generated_executables("build")
         generated.write_bytes(b"\xcf\xfa\xed\xfe")
         self.assertEqual(
-            guard.generated_executables("build"),
+            guard.seal_generated_executables("build"),
             (RetainedDarwinFile("bin/bootstrap", self._file_identity(generated)),),
         )
         with self.assertRaisesRegex(ValueError, "generated-path-not-fresh"):
             guard.command(argv, action="build")
+        self.assertEqual(guard.bootstrap_inputs(()), ())
+        policy = guard.command(
+            argv, bootstrap_inputs=guard.bootstrap_inputs(("build",))
+        )[2]
+        self.assertIn(f'(deny file-write* (literal "{generated}"))', policy)
+        self.assertIn(
+            f'(deny file-write-unlink (literal "{generated.parent}"))', policy
+        )
+        generated.write_bytes(b"\xcf\xfa\xed\xfechanged")
+        with self.assertRaisesRegex(ValueError, "changed-file"):
+            guard.require_unchanged(self.environment)
+
+    def test_refuses_linked_sdk_version_different_from_selected_sdk(self):
+        guard = self.guard()
+        image = self.bin / "clang"
+        identity = self._file_identity(image)
+        summary = (
+            b"app:\nLoad command 10\n      cmd LC_BUILD_VERSION\n"
+            b" platform MACOS\n      sdk 15.0\n"
+        )
+        with patch.object(darwin, "run_bounded_process") as runner:
+            runner.return_value = BoundedProcessResult(0, summary, b"")
+            self.assertEqual(guard.linked_sdk_versions(image, identity), ("15.0",))
+            runner.return_value = BoundedProcessResult(
+                0, summary.replace(b"15.0", b"14.0"), b""
+            )
+            with self.assertRaisesRegex(ValueError, "effective-sdk-mismatch"):
+                guard.linked_sdk_versions(image, identity)
+
+    def test_bootstrap_immutability_is_restored_when_execution_raises(self):
+        guard = self.guard()
+        member = RetainedDarwinFile("bootstrap", self.identity)
+        path = self.script.parent / "objects/bootstrap"
+        with (
+            patch.object(darwin, "_file"),
+            patch.object(
+                Path, "lstat", return_value=SimpleNamespace(st_flags=0, st_nlink=1)
+            ),
+            patch.object(darwin.os, "chflags", create=True) as chflags,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "command failed"):
+                with guard.bootstrap_execution((member,)):
+                    chflags.assert_called_once_with(
+                        path, darwin.stat.UF_IMMUTABLE, follow_symlinks=False
+                    )
+                    raise RuntimeError("command failed")
+            self.assertEqual(
+                chflags.call_args_list,
+                [
+                    call(path, darwin.stat.UF_IMMUTABLE, follow_symlinks=False),
+                    call(path, 0, follow_symlinks=False),
+                ],
+            )

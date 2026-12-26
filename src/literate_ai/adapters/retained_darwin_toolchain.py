@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import stat
 import sys
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from literate_ai.adapters.builders import BuildError, run_bounded_process
@@ -110,8 +113,15 @@ class RetainedDarwinDependencyObserver(MacOsMachODependencyObserver):
             raise ValueError("retained.darwin.inspector-failed") from exc
         _file(tool, self._dyld_file.identity, executable=True)
         output = result.stdout + result.stderr
-        if result.returncode or len(output) > _MAX_TOOL_OUTPUT:
-            raise ValueError("retained.darwin.inspector-failed")
+        if len(output) > _MAX_TOOL_OUTPUT:
+            raise ValueError("retained.darwin.inspector-output-budget")
+        if result.returncode:
+            # The Mach-O observer probes possible load paths with -validate_only.
+            # An ordinary candidate rejection must let it try the next path.
+            raise DependencyObservationError(
+                "dependencies.macos-inspector-failed",
+                "dyld_info rejected a Mach-O image",
+            )
         return output.decode("utf-8")
 
     def _dyld_fact_key(self, kind, path, binding):
@@ -133,6 +143,8 @@ class RetainedDarwinToolchainGuard:
         self._tools = {tool.name: tool for tool in self.binding.tools}
         self._environment = dict(environment)
         self._cwd = writable[0]
+        self._writable = writable
+        self._generated_images = {}
         scripts = dict(self.binding.script_interpreters)
         self._interpreters = {}
         native = []
@@ -167,9 +179,8 @@ class RetainedDarwinToolchainGuard:
         )
         self._selection = self._observe(environment)
         self._allowed_tools = {command[0] for command in self.native_commands} - {
-            _SANDBOX
+            self._tools[name].file.path for name in ("sandbox-exec", "vtool")
         }
-        self._writable = writable
         self._policy = self._sandbox_policy(self._allowed_tools, writable)
         self._document = {
             "schema": "literate-ai/retained-darwin-toolchain-observation@1",
@@ -191,6 +202,14 @@ class RetainedDarwinToolchainGuard:
         )
         write_paths += ' (literal "/dev/null")'
         writable_only = f"(deny file-write* (require-not (require-any {write_paths})))"
+        # Disallow replacing ancestor directories of a sealed executable as well
+        # as writing or renaming the executable itself.
+        sealed_parents = {
+            parent
+            for path in sealed
+            for parent in Path(path).parents
+            if any(parent.is_relative_to(root) for root in self._writable)
+        }
         # Seatbelt inherits these filters across fork and exec. Restrict writes to
         # private work directories and reads of SDK file data to pinned inputs.
         policy = "\n".join(
@@ -201,7 +220,13 @@ class RetainedDarwinToolchainGuard:
                 f"(allow process-exec {allow_exec})",
                 writable_only,
                 *(f"(deny file-write* {_path_filter(path)})" for path in sealed),
-                '(deny file-read-data (require-all (regex #"[.][sS][dD][kK](/|$)") '
+                *(
+                    f"(deny file-write-unlink {_path_filter(path)})"
+                    for path in sorted(sealed_parents)
+                ),
+                "(deny file-read-data (require-all (require-any "
+                f"{_path_filter(sdk, operation='subpath')} "
+                '(regex #"[.][sS][dD][kK](/|$)")) '
                 f"(require-not (require-any {sdk_files}))))",
             )
         )
@@ -244,6 +269,10 @@ class RetainedDarwinToolchainGuard:
                 raise ValueError(f"retained.darwin.changed-directory: {path}")
         for tool in binding.tools:
             _file(Path(tool.file.path), tool.file.identity, executable=True)
+            if any(
+                Path(tool.file.path).is_relative_to(path) for path in self._writable
+            ):
+                raise ValueError(f"retained.darwin.writable-tool: {tool.name}")
         sdk_selection = self._xcrun(environment, "--show-sdk-path")
         version = self._xcrun(environment, "--show-sdk-version")
         if (
@@ -279,29 +308,80 @@ class RetainedDarwinToolchainGuard:
             or self._observe(environment) != self._selection
         ):
             raise ValueError("retained.darwin.command-context-changed")
+        for members in self._generated_images.values():
+            for member in members:
+                path = self._cwd / member.path
+                _file(path, member.identity, executable=True)
+                if path.stat().st_nlink != 1:
+                    raise ValueError(f"retained.darwin.changed-file: {path}")
 
     def _generated(self, action):
         return dict(self.binding.generated_executables).get(action, ())
 
-    def command(self, argv, *, action="", sealed=()):
+    def bootstrap_inputs(self, requires):
+        return tuple(
+            sorted(
+                (
+                    member
+                    for action in requires
+                    for member in self._generated_images.get(action, ())
+                ),
+                key=lambda member: member.path,
+            )
+        )
+
+    @contextmanager
+    def bootstrap_execution(self, inputs):
+        """Keep the measured vnode immutable while the action can execute it."""
+        with ExitStack() as restore:
+            for member in inputs:
+                path = self._cwd / member.path
+                _file(path, member.identity, executable=True)
+                node = path.lstat()
+                if node.st_nlink != 1:
+                    raise ValueError(f"retained.darwin.changed-file: {path}")
+                try:
+                    os.chflags(
+                        path, node.st_flags | stat.UF_IMMUTABLE, follow_symlinks=False
+                    )
+                except OSError as exc:
+                    raise ValueError(
+                        f"retained.darwin.bootstrap-seal-failed: {path}"
+                    ) from exc
+                restore.callback(os.chflags, path, node.st_flags, follow_symlinks=False)
+                _file(path, member.identity, executable=True)
+            yield
+
+    def command(self, argv, *, action="", sealed=(), bootstrap_inputs=()):
         interpreter = self._interpreters.get(argv[0])
         entry = (interpreter, *argv) if interpreter is not None else argv
         generated = tuple(str(self._cwd / path) for path in self._generated(action))
         for path in generated:
             if os.path.lexists(path) or Path(path).resolve() != Path(path):
                 raise ValueError(f"retained.darwin.generated-path-not-fresh: {path}")
+        bootstrap_paths = tuple(
+            str(self._cwd / member.path) for member in bootstrap_inputs
+        )
+        protected = (
+            *sealed,
+            *(
+                str(self._cwd / member.path)
+                for members in self._generated_images.values()
+                for member in members
+            ),
+        )
         policy = (
             self._sandbox_policy(
-                {*self._allowed_tools, *generated, *sealed},
+                {*self._allowed_tools, *sealed, *bootstrap_paths},
                 self._writable,
-                sealed=sealed,
+                sealed=protected,
             )
-            if generated or sealed
+            if protected
             else self._policy
         )
         return _SANDBOX, "-p", policy, *entry
 
-    def generated_executables(self, action):
+    def seal_generated_executables(self, action):
         members = []
         for relative in self._generated(action):
             path = self._cwd / relative
@@ -320,7 +400,55 @@ class RetainedDarwinToolchainGuard:
                     relative, ContentIdentity.parse_uri(_file_digest(path))
                 )
             )
+        if members:
+            self._generated_images[action] = tuple(members)
         return tuple(members)
+
+    def linked_sdk_versions(self, path, identity):
+        """Read the effective SDK stamped by the linker into every Mach-O slice."""
+        inspector = self._tools["vtool"].file
+        tool = Path(inspector.path)
+        _file(path, identity)
+        _file(tool, inspector.identity, executable=True)
+        try:
+            result = run_bounded_process(
+                (str(tool), "-show-build", str(path)),
+                cwd=self._cwd,
+                environment=self._environment,
+                timeout_seconds=30,
+                stdout_limit_bytes=8192,
+                stderr_limit_bytes=8192,
+                error_prefix="retained.darwin.sdk-image",
+                terminate_descendants=True,
+                trace=False,
+            )
+        except (BuildError, OSError) as exc:
+            raise ValueError(
+                f"retained.darwin.sdk-image-inspection-failed: {path}"
+            ) from exc
+        _file(tool, inspector.identity, executable=True)
+        _file(path, identity)
+        output = result.stdout.decode("utf-8")
+        commands = re.split(r"(?m)^Load command \d+\s*$", output)[1:]
+        versions = []
+        expected = _version_parts(self.binding.sdk_version)
+        for command in commands:
+            fields = dict(re.findall(r"(?m)^\s*(cmd|platform|sdk) (\S+)\s*$", command))
+            if fields.get("cmd") == "LC_BUILD_VERSION":
+                valid_platform = fields.get("platform") in {"MACOS", "1"}
+            elif fields.get("cmd") == "LC_VERSION_MIN_MACOSX":
+                valid_platform = True
+            else:
+                continue
+            version = fields.get("sdk", "")
+            if not valid_platform or _version_parts(version) != expected:
+                raise ValueError(f"retained.darwin.effective-sdk-mismatch: {path}")
+            versions.append(version)
+        # vtool prints an architecture label for each slice of a universal file.
+        slices = len(re.findall(r"(?m)^.* \(architecture [^)]+\):\s*$", output)) or 1
+        if result.returncode or len(versions) != slices or expected is None:
+            raise ValueError(f"retained.darwin.effective-sdk-mismatch: {path}")
+        return tuple(versions)
 
     def acceptance_command(self, argv):
         # The independent verifier opens one sealed executable. Its native
@@ -333,3 +461,9 @@ class RetainedDarwinToolchainGuard:
     def to_dict(self):
         # Return independent evidence so consumers cannot alter live custody.
         return json.loads(json.dumps(self._document))
+
+
+def _version_parts(value):
+    if re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", value):
+        return (value.split(".") + ["0"] * 3)[:3]
+    return None

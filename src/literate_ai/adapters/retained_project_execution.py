@@ -96,6 +96,8 @@ class RetainedProjectCommandObservation:
     native_sdk_inputs_identity: ContentIdentity | None = None
     native_sdk_executions: tuple[ContentIdentity, ...] = ()
     darwin_generated_executables: tuple[RetainedDarwinFile, ...] = ()
+    darwin_bootstrap_inputs: tuple[RetainedDarwinFile, ...] = ()
+    darwin_linked_sdks: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def __post_init__(self):
         if (
@@ -134,6 +136,25 @@ class RetainedProjectCommandObservation:
                     ],
                 }
                 if self.darwin_generated_executables
+                else {}
+            ),
+            **(
+                {
+                    "darwin_bootstrap_inputs": [
+                        member.to_dict() for member in self.darwin_bootstrap_inputs
+                    ]
+                }
+                if self.darwin_bootstrap_inputs
+                else {}
+            ),
+            **(
+                {
+                    "darwin_linked_sdks": {
+                        path: list(versions)
+                        for path, versions in self.darwin_linked_sdks
+                    }
+                }
+                if self.darwin_linked_sdks
                 else {}
             ),
             **(
@@ -831,6 +852,31 @@ class RetainedProjectExecutionWorkspace:
             ),
         }
 
+    def _measure_darwin_outputs(self, action, outputs):
+        darwin = self._darwin_toolchain
+        generated = darwin.seal_generated_executables(action.action_id)
+        images = [
+            (f"objects/{member.path}", self.objects / member.path, member.identity)
+            for member in generated
+        ]
+        if outputs is not None:
+            for member in outputs.members:
+                path = self.outputs / member.path
+                if (
+                    member.symlink_target is None
+                    and any(
+                        member.path == root or member.path.startswith(root + "/")
+                        for root in action.outputs
+                    )
+                    and is_host_native_executable(path)
+                ):
+                    identity = ContentIdentity.parse_uri("sha256:" + member.sha256)
+                    images.append((f"outputs/{member.path}", path, identity))
+        return generated, tuple(
+            (name, darwin.linked_sdk_versions(path, identity))
+            for name, path, identity in sorted(images)
+        )
+
     def execute_next(self) -> RetainedProjectCommandObservation:
         """Run exactly the next graph action; failed work cannot be resumed as green."""
         if self._failed or len(self.observations) >= len(self.plan.profile.actions):
@@ -863,11 +909,14 @@ class RetainedProjectExecutionWorkspace:
                     )
                 argv.append(argument)
             environment = self._environment()
+            darwin = self._darwin_toolchain
+            bootstraps = darwin.bootstrap_inputs(action.requires) if darwin else ()
             remaining = _TOTAL_OUTPUT_BYTES - self._output_bytes
             if remaining < 2:
                 raise RetainedProjectExecutionError("retained.execution.output-budget")
             with (
                 self._secondary_command_scope(action),
+                darwin.bootstrap_execution(bootstraps) if darwin else nullcontext(),
                 self._sdk_command_scope(
                     (*binding.command, *argv),
                     tool=binding,
@@ -881,7 +930,7 @@ class RetainedProjectExecutionWorkspace:
                 if sdk_scope is not None and sdk_scope.environment is not None:
                     command = sdk_scope.argv
                     environment = dict(sdk_scope.environment)
-                if self._darwin_toolchain is not None:
+                if darwin is not None:
                     sealed = tuple(
                         str(self.outputs / member.path)
                         for member in (
@@ -893,8 +942,11 @@ class RetainedProjectExecutionWorkspace:
                         and member.symlink_target is None
                         and is_host_native_executable(self.outputs / member.path)
                     )
-                    command = self._darwin_toolchain.command(
-                        command, action=action.action_id, sealed=sealed
+                    command = darwin.command(
+                        command,
+                        action=action.action_id,
+                        sealed=sealed,
+                        bootstrap_inputs=bootstraps,
                     )
                 result = run_bounded_process(
                     command,
@@ -911,8 +963,13 @@ class RetainedProjectExecutionWorkspace:
             # the admitted inputs. Previously sealed exports may not be edited.
             self._require_current()
             outputs = None
+            generated = linked_sdks = ()
             if result.returncode == 0:
                 outputs = self._capture_outputs(action)
+                if darwin is not None:
+                    generated, linked_sdks = self._measure_darwin_outputs(
+                        action, outputs
+                    )
             observation = RetainedProjectCommandObservation(
                 self.plan.identity,
                 action,
@@ -923,9 +980,9 @@ class RetainedProjectExecutionWorkspace:
                 outputs,
                 self._native_sdks.identity if self._native_sdks is not None else None,
                 sdk_scope.evidence_identities if sdk_scope is not None else (),
-                self._darwin_toolchain.generated_executables(action.action_id)
-                if self._darwin_toolchain is not None and result.returncode == 0
-                else (),
+                generated,
+                bootstraps,
+                linked_sdks,
             )
             self._observations.append(observation)
             if self._promotion_contexts is not None:

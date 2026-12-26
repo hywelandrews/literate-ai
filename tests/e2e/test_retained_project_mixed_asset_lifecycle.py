@@ -465,14 +465,27 @@ def _author_wrapped_mixed_project(
     else:
         selected = {tool.name: tool.file.path for tool in darwin_toolchain.tools}
         (project / "build/Makefile").write_text(
-            "compile:\n"
+            "bootstrap:\n"
             '\t"$(CC)" -isysroot "$(SDKROOT)" -include TargetConditionals.h '
             '"$(SRC)/bootstrap.c" -o bootstrap\n'
+            "compile:\n"
             "\t./bootstrap > generated.h\n"
             '\t"$(CC)" -isysroot "$(SDKROOT)" -I. "$(SRC)/runner.c" -o "$(APP)"\n'
             "denied: compile\n"
-            "\t/usr/bin/true\n",
+            "\t/usr/bin/true\n"
+            "early: bootstrap\n"
+            "\t./bootstrap > generated.h\n"
+            "replace-bootstrap:\n"
+            '\t/bin/cp "$(CC)" bootstrap\n'
+            "foreign-sdk:\n"
+            '\t"$(CC)" -isysroot "$(SRC)/different.sdk" '
+            '-include TargetConditionals.h "$(SRC)/bootstrap.c" -o bootstrap\n',
             encoding="utf-8",
+        )
+        alternate_include = project / "original/different.sdk/usr/include"
+        alternate_include.mkdir(parents=True)
+        (alternate_include / "TargetConditionals.h").write_text(
+            "#error unexpected SDK header was readable\n", encoding="utf-8"
         )
         (project / "original/bootstrap.c").write_text(
             "#include <stdio.h>\n"
@@ -487,7 +500,7 @@ def _author_wrapped_mixed_project(
             '  shift\n  [ "$DEVELOPER_DIR" = "$1" ]\n'
             '  "${10}" retained-toolchain\n'
             '  "$2" -f "$3" "$4" SHELL=/bin/bash "CC=$5" "SRC=$6" "APP=$7"\n'
-            '  /bin/cp "$8" "$9"\n'
+            '  if [ "$4" != bootstrap ]; then /bin/cp "$8" "$9"; fi\n'
             'else\n  shift\n  exec "$@"\nfi\n',
             encoding="utf-8",
         )
@@ -495,25 +508,33 @@ def _author_wrapped_mixed_project(
         executables = ("tools/build-native",)
         tools = (("build-native", "tools/build-native", _id(build.read_bytes())),)
         app = "{output_root}/app.bin"
+        build = replace(
+            actions[0],
+            tool="build-native",
+            argv=(
+                "build",
+                darwin_toolchain.developer_dir,
+                selected["make"],
+                "{input_root}/build/Makefile",
+                "compile",
+                selected["clang"],
+                "{input_root}/original",
+                app,
+                "{input_root}/assets/logo.bin",
+                "{output_root}/logo.bin",
+                selected["required-tool"],
+            ),
+            timeout_seconds=120,
+        )
         actions = (
             replace(
-                actions[0],
-                tool="build-native",
-                argv=(
-                    "build",
-                    darwin_toolchain.developer_dir,
-                    selected["make"],
-                    "{input_root}/build/Makefile",
-                    "compile",
-                    selected["clang"],
-                    "{input_root}/original",
-                    app,
-                    "{input_root}/assets/logo.bin",
-                    "{output_root}/logo.bin",
-                    selected["required-tool"],
-                ),
-                timeout_seconds=120,
+                build,
+                action_id="bootstrap",
+                argv=(*build.argv[:4], "bootstrap", *build.argv[5:]),
+                inventory=("native-bootstrap",),
+                outputs=(),
             ),
+            replace(build, requires=("bootstrap",)),
             *(
                 replace(action, tool="build-native", argv=("run", app, *action.argv))
                 for action in actions[1:]
@@ -644,7 +665,7 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
 
             sdk = Path(xcrun("--show-sdk-path")).resolve(strict=True)
             helper = root / "required-tool"
-            shutil.copyfile("/bin/echo", helper)
+            helper.write_bytes(Path("/bin/echo").read_bytes())
             helper.chmod(0o755)
             tools = [
                 RetainedDarwinTool(
@@ -652,7 +673,7 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                     pinned(Path(xcrun("--find", name)).resolve(strict=True)),
                     "xcrun",
                 )
-                for name in ("clang", "dyld_info", "ld", "make")
+                for name in ("clang", "dyld_info", "ld", "make", "vtool")
             ]
             selected = {tool.name: tool.file.path for tool in tools}
             tools.extend(
@@ -719,7 +740,7 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                 ("/usr/bin", "/bin"),
                 tuple(sorted(tools, key=lambda tool: tool.name)),
                 (("build-native", "bash"),),
-                (("build", ("bootstrap",)),),
+                (("bootstrap", ("bootstrap",)),),
             )
             with binding_ctx, env_ctx:
                 project, provider = _author_wrapped_mixed_project(
@@ -770,6 +791,9 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                 observed = store.get_manifest(
                     records[completed["command_observations"][0]]
                 )
+                build_observed = store.get_manifest(
+                    records[completed["command_observations"][1]]
+                )
                 self.assertEqual(
                     [
                         member["path"]
@@ -777,9 +801,16 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                     ],
                     ["bootstrap"],
                 )
+                bootstrap = observed["darwin_generated_executables"][0]
+                self.assertEqual(build_observed["darwin_bootstrap_inputs"], [bootstrap])
+                self.assertTrue(store.get_bytes(records[bootstrap["identity"]]))
+                self.assertEqual(
+                    observed["darwin_linked_sdks"]["objects/bootstrap"],
+                    build_observed["darwin_linked_sdks"]["outputs/app.bin"],
+                )
                 self.assertIn(
                     b"./bootstrap > generated.h",
-                    store.get_bytes(records["sha256:" + observed["stdout"]]),
+                    store.get_bytes(records["sha256:" + build_observed["stdout"]]),
                 )
                 dependency = store.get_manifest(
                     records[observed["dependency_identity"]]
@@ -828,7 +859,7 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                 status, refusal = self._invoke(command)
                 self.assertNotEqual(status, 0, refusal)
                 self.assertIn("retained.darwin.unavailable", json.dumps(refusal))
-                shutil.copyfile("/bin/echo", helper)
+                helper.write_bytes(Path("/bin/echo").read_bytes())
                 helper.chmod(0o755)
 
                 rewrite(replace(profile, darwin_toolchain=None))
@@ -862,11 +893,48 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                 self.assertNotEqual(status, 0, refusal)
                 self.assertIn("retained.darwin.unavailable", json.dumps(refusal))
 
-                build, *rest = profile.actions
+                bootstrap_action, build, *rest = profile.actions
+
+                def change_target(action, target):
+                    argv = (*action.argv[:4], target, *action.argv[5:])
+                    return replace(action, argv=argv)
+
+                for target, diagnostic_token in (
+                    ("early", b"./bootstrap"),
+                    ("replace-bootstrap", b"bootstrap"),
+                    ("foreign-sdk", b"TargetConditionals.h"),
+                ):
+                    with self.subTest(target=target):
+                        selected_actions = (
+                            (bootstrap_action, change_target(build, target))
+                            if target == "replace-bootstrap"
+                            else (change_target(bootstrap_action, target), build)
+                        )
+                        rewrite(replace(profile, actions=(*selected_actions, *rest)))
+                        status, refusal = self._invoke(authorized())
+                        self.assertNotEqual(status, 0, refusal)
+                        message = refusal["error"]["message"]
+                        self.assertIn("retained.execution.command-failed", message)
+                        run = Path(message.rsplit("; retained run: ", 1)[1])
+                        diagnostic = json.loads(
+                            (run / "command-diagnostics.json").read_bytes()
+                        )
+                        stream = BlobRef.from_dict(
+                            diagnostic["command_observations"][-1]["stderr"]
+                        )
+                        errors = store.get_bytes(stream)
+                        self.assertIn(diagnostic_token, errors)
+                        self.assertNotIn(b"unexpected SDK header was readable", errors)
+
                 argv = tuple(
                     "denied" if arg == "compile" else arg for arg in build.argv
                 )
-                rewrite(replace(profile, actions=(replace(build, argv=argv), *rest)))
+                rewrite(
+                    replace(
+                        profile,
+                        actions=(bootstrap_action, replace(build, argv=argv), *rest),
+                    )
+                )
                 status, refusal = self._invoke(authorized())
                 self.assertNotEqual(status, 0, refusal)
                 message = refusal["error"]["message"]
@@ -874,7 +942,7 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
                 run = Path(message.rsplit("; retained run: ", 1)[1])
                 diagnostic = json.loads((run / "command-diagnostics.json").read_bytes())
                 stream = BlobRef.from_dict(
-                    diagnostic["command_observations"][0]["stderr"]
+                    diagnostic["command_observations"][1]["stderr"]
                 )
                 self.assertIn(b"/usr/bin/true", store.get_bytes(stream))
                 self.assertIn(b"Operation not permitted", store.get_bytes(stream))

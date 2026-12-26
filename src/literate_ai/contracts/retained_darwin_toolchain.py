@@ -122,7 +122,7 @@ class RetainedDarwinToolchain:
         paths = tuple(member.path for member in self.sdk_inputs)
         if paths != tuple(sorted(set(paths))) or "SDKSettings.json" not in paths:
             raise ValueError("retained.darwin.invalid-sdk-inputs")
-        if type(self.tools) is not tuple or not 5 <= len(self.tools) <= 128:
+        if type(self.tools) is not tuple or not 6 <= len(self.tools) <= 128:
             raise ValueError("retained.darwin.invalid-tools")
         if any(not isinstance(tool, RetainedDarwinTool) for tool in self.tools):
             raise TypeError("retained.darwin.typed-tools-required")
@@ -138,7 +138,7 @@ class RetainedDarwinToolchain:
                 or tool.lookup != "absolute"
             ):
                 raise ValueError("retained.darwin.system-tool-required")
-        for name in ("clang", "dyld_info", "make"):
+        for name in ("clang", "dyld_info", "make", "vtool"):
             if name not in tools or tools[name].lookup != "xcrun":
                 raise ValueError("retained.darwin.xcrun-tool-required")
         if (
@@ -179,6 +179,13 @@ class RetainedDarwinToolchain:
             actions.append(action)
         if actions != sorted(set(actions)):
             raise ValueError("retained.darwin.noncanonical-generated-executables")
+        paths = [
+            member.casefold()
+            for _, members in self.generated_executables
+            for member in members
+        ]
+        if len(set(paths)) != len(paths):
+            raise ValueError("retained.darwin.duplicate-generated-executable")
 
     @property
     def identity(self):

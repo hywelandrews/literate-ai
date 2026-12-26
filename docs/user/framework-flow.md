@@ -183,7 +183,7 @@ Review the exact worker identity and target, canonical developer directory,
 macOS SDK path and version, and the ordered command search path. Pin each tool
 by its resolved executable path and SHA-256 identity. The system `xcrun` and
 `sandbox-exec` paths are fixed. Record `xcrun --no-cache --sdk macosx --find`
-resolutions for `clang`, `make` and `dyld_info` and for any other tools selected
+resolutions for `clang`, `make`, `dyld_info` and `vtool` and for any other tools selected
 that way. Pin `SDKSettings.json` and the SDK files the graph reads by SDK-relative
 path and SHA-256 identity.
 
@@ -191,15 +191,21 @@ The opt-in uses the binding's `DEVELOPER_DIR`, `SDKROOT` and `PATH` in both the
 selection probes and the retained action. Captured commands still need executable
 manifest entries and their original hashes. To qualify a captured script, map
 its tool name to a pinned native interpreter and match its exact shebang. The
-runner admits native execs through the captured and installed tool set. For a
-Make recipe that compiles and runs a bootstrap tool in one build action, add
-its exact object-directory path to `generated_executables`, a mapping from
-build action IDs to sorted path lists. Each admitted path must start absent and
-end as a direct Mach-O executable. Its end-of-action digest is recorded in the
-command observation. The sandbox admits those paths only for the named action.
-Later actions can run Mach-O exports from the verified prior output manifest.
-List installed recipe helpers explicitly and include each required SDK file in
-the binding to make its data readable inside the execution policy.
+runner admits native execs through the captured and installed tool set. To use
+a Make bootstrap, declare its object-directory path in `generated_executables`
+under the build action that produces it. Run that Make target in a separate
+action and list its action ID in the consuming action's `requires`. The path
+starts absent. After Make exits the framework measures the direct Mach-O image
+and holds it immutable while dependent actions can execute it. The receipt links
+both the producer and consumer to the retained bootstrap bytes. Later actions
+can also run Mach-O exports from the verified prior output manifest.
+
+List installed recipe helpers and required SDK files explicitly. The execution
+policy grants SDK file data reads only to pinned SDK inputs. The pinned `vtool`
+reads the SDK version stamped by the linker in each slice of a produced Mach-O
+image. An unexpected SDK version or platform refuses admission. The version
+stamp, the file access policy and the selected SDK path are complementary
+evidence for the reviewed Make graph.
 
 The receipt's completed-run record links to each command observation. Follow a
 command's dependency identity to the matching receipt record in the custody

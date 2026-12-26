@@ -5813,3 +5813,4 @@ but is not a universally hardened operating-system sandbox.
 - [2026-12-26T16:20:13Z] Document Pi's interactive /login and preserve empty-field handling in coding CLI priority lists. (task:01a2b31a, by:Software Engineer/software_engineer)
 - [2026-12-26T17:16:51Z] Bind reviewed Darwin Xcode tools and SDK inputs to retained command and receipt evidence (task:01a2b352, by:Software Engineer/software_engineer)
 - [2026-12-26T18:45:28Z] Qualify in-build Darwin bootstrap executables and seal the Xcode Make product directly. (task:01a2b352, by:Software Engineer/software_engineer)
+- [2026-12-26T19:12:09Z] Bind the effective Xcode SDK and sealed Make bootstrap images in retained Darwin receipts (task:01a2b352, by:Software Engineer/software_engineer)
