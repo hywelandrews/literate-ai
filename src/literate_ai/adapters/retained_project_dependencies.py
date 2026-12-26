@@ -43,6 +43,7 @@ def _observer(commands, environment, *, artifact_files=None):
         toolchain_commands=commands,
         lifecycle_commands=(),
         windows_environment=environment,
+        macos_developer_dir=environment.get("DEVELOPER_DIR", ""),
         macos_loader_paths=MacOsLoaderPaths.from_environment(environment),
         linux_loader_paths=LinuxLoaderPaths.from_environment(environment),
         freebsd_loader_paths=FreeBsdLoaderPaths.from_environment(environment),

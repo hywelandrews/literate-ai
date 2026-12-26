@@ -2290,3 +2290,18 @@ the active queue.
 - **Evidence:**
   - [x] On Linux, verify both simulated device directions and the refusal controls. The 28 retained-input and eight dependency tests pass. The baseline rejects both simulated device changes.
   - [x] Verified on native macOS 26.7.4 ARM64 APFS system/data volume group (sealed `/` + `/System/Volumes/Data` firmlinked `/Users` and `/private/tmp`): all 16 `tests.critical.test_retained_input_walk` tests and 50/50 unmocked `discover_retained_project_inputs` + `verify_retained_project_inputs` cycles passed.
+
+### [ ] RETAINED-DARWIN-SELECTION-001 — Align retained Darwin dependency inspection with the action Xcode selection
+
+- **Priority:** P1
+- **Owner:** Retained dependency observation
+- **GitHub issue:** [#770](https://github.com/jordanhubbard/literate-ai/issues/770)
+- **Direction:** Bind retained dependency inspection to the action selection tracked in [#770](https://github.com/jordanhubbard/literate-ai/issues/770).
+- **Conclusion:** Run the system Xcode inspector with the action developer-directory selection in an isolated environment. Full compiler, SDK and child-command custody stays in #770.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Thread the retained selection to the Mach-O inspector and keep reusable facts scoped to that selection.
+- **Evidence:**
+  - [x] On Linux, `test_darwin_inspector_uses_retained_selection_and_still_refuses_scripts` verifies explicit and default selection under a conflicting caller environment, uncached system lookup, inspector environment, selection-scoped fact reuse, and script refusal.
+  - [ ] Qualify inspection against a native Xcode installation with a conflicting caller developer directory.

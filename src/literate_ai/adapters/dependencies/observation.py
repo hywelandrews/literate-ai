@@ -449,6 +449,7 @@ class PortableHostDependencyObserver:
         library_roots: Sequence[Path] = (),
         windows_environment: Mapping[str, str] | None = None,
         macos_loader_paths: MacOsLoaderPaths | None = None,
+        macos_developer_dir: str | None = None,
         linux_loader_paths: LinuxLoaderPaths | None = None,
         freebsd_loader_paths: FreeBsdLoaderPaths | None = None,
         artifact_files: Sequence[Path] | None = None,
@@ -464,6 +465,7 @@ class PortableHostDependencyObserver:
         ):
             raise ValueError("macOS loader paths must be a typed projection")
         self.macos_loader_paths = macos_loader_paths
+        self.macos_developer_dir = macos_developer_dir
         if linux_loader_paths is not None and not isinstance(
             linux_loader_paths, LinuxLoaderPaths
         ):
@@ -488,6 +490,7 @@ class PortableHostDependencyObserver:
                 lifecycle_commands=self.lifecycle_commands,
                 library_roots=self.library_roots,
                 loader_paths=self.macos_loader_paths,
+                developer_dir=self.macos_developer_dir,
                 artifact_files=self.artifact_files,
                 toolchain_runtime_paths=self.toolchain_runtime_paths,
             ).observe(build, root_ref=root_ref)

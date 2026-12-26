@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import posixpath
 import re
 import subprocess
@@ -72,6 +73,7 @@ class MacOsMachODependencyObserver:
         library_roots: Sequence[Path] = (),
         artifact_files: Sequence[Path] | None = None,
         loader_paths: MacOsLoaderPaths | None = None,
+        developer_dir: str | None = None,
         toolchain_runtime_paths: bool = False,
     ) -> None:
         self.toolchain_commands = tuple(tuple(item) for item in toolchain_commands)
@@ -82,6 +84,13 @@ class MacOsMachODependencyObserver:
         if loader_paths is not None and not isinstance(loader_paths, MacOsLoaderPaths):
             raise ValueError("macOS loader paths must be a typed projection")
         self.loader_paths = loader_paths
+        # None preserves ordinary host observation. An empty selection uses the
+        # system Xcode default without inheriting the caller's DEVELOPER_DIR.
+        self._inspector_environment = None
+        if developer_dir is not None:
+            self._inspector_environment = {"PATH": os.defpath, "LC_ALL": "C"}
+            if developer_dir:
+                self._inspector_environment["DEVELOPER_DIR"] = developer_dir
         if type(toolchain_runtime_paths) is not bool or (
             toolchain_runtime_paths and loader_paths is None
         ):
@@ -101,9 +110,15 @@ class MacOsMachODependencyObserver:
                 "dependencies.macos-host-required",
                 "Mach-O dependency observation requires a macOS host",
             )
-        xcrun = _resolve_non_symlink_tool(self.xcrun_command[0])
+        xcrun = _resolve_non_symlink_tool(
+            self.xcrun_command[0],
+            path=os.defpath if self._inspector_environment is not None else None,
+        )
         xcrun_digest = _file_digest(xcrun)
-        dyld_output = self._run_tool(xcrun, ("--find", "dyld_info"))
+        lookup = ("--find", "dyld_info")
+        if self._inspector_environment is not None:
+            lookup = ("--no-cache", *lookup)
+        dyld_output = self._run_tool(xcrun, lookup)
         dyld_info = Path(dyld_output.strip())
         if (
             not dyld_info.is_absolute()
@@ -118,6 +133,10 @@ class MacOsMachODependencyObserver:
         self._dyld_info = dyld_info
         self._inspector_paths = tuple(str(p.resolve()) for p in (xcrun, dyld_info))
         self._dyld_digest = dyld_digest
+        if self._inspector_environment is not None:
+            self._dyld_digest = canonical_identity(
+                {"digest": dyld_digest, "environment": self._inspector_environment}
+            ).uri
         self._validated_paths: dict[str, bool] = {}
         artifact_root = _artifact_root(build)
         seed_paths: dict[str, set[str]] = {}
@@ -520,8 +539,7 @@ class MacOsMachODependencyObserver:
             )
         return self._run_tool(dyld_info, arguments)
 
-    @staticmethod
-    def _run_tool(tool: Path, arguments: Sequence[str]) -> str:
+    def _run_tool(self, tool: Path, arguments: Sequence[str]) -> str:
         command = [str(tool), *arguments]
         tool_identity = _file_digest(tool)
         max_output = _facade_attr("_MAX_TOOL_OUTPUT", _MAX_TOOL_OUTPUT)
@@ -532,6 +550,7 @@ class MacOsMachODependencyObserver:
                 capture_output=True,
                 timeout=30,
                 check=False,
+                env=self._inspector_environment,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise DependencyObservationError(
