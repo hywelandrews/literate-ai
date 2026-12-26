@@ -3044,8 +3044,10 @@ that state. Review or restore any unrelated concurrent edits before retrying.
 
 ### Coding CLI selection and generation boundary
 
-Set `CODING_CLI` to exactly `codex`, `claude`, `cursor-agent`, or `opencode`. If it is
-unset, the command selects the first executable on `PATH` in that order. An explicit unavailable
+Set `CODING_CLI` to exactly `codex`, `claude`, `cursor-agent`, `opencode`, or `pi`. If it is
+unset, the command selects the first executable on `PATH` in that order, or in the order
+given by `LITERATE_AI_CODING_CLI_PRIORITY` (a comma-separated list of distinct names that
+restricts discovery and fallback to the names listed). An explicit unavailable
 selection is an error; there is no fallback. The command invokes the agent
 non-interactively and reports the coding CLI, selected model, recipe identity, and
 Flavors. Before route compilation it resolves and hashes the executable. The result

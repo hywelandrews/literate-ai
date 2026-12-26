@@ -13,6 +13,7 @@ from literate_ai.adapters.models import (
     CodingCliSourceGenerator,
     GenerationRecipe,
 )
+from literate_ai.adapters.models.coding_cli import _coding_cli_argv0
 from literate_ai.application import ComponentSourceEvidenceReadiness
 from literate_ai.application.locked_generation_authority import (
     LockedGenerationAuthority,
@@ -397,7 +398,8 @@ def _coding_cli_generation_provenance(
         generation.coding_cli != selection.name
         or generation.recipe_identity != model.recipe.identity
         or not generation.command
-        or generation.command[0] != selection.executable
+        # argv[0] follows the launch route; `executable` is checked separately.
+        or generation.command[0] != _coding_cli_argv0(selection)
         or generation.executable != selection.executable
         or generation.executable_identity != selection.executable_identity
         or generation.command_identity != expected_command_identity

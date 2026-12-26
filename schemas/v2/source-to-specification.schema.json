@@ -135,6 +135,9 @@
             },
             "opencode": {
               "$ref": "urn:literate-ai:schema:v2:source-to-specification-contracts#/$defs/text"
+            },
+            "pi": {
+              "$ref": "urn:literate-ai:schema:v2:source-to-specification-contracts#/$defs/text"
             }
           }
         },

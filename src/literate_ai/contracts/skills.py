@@ -21,7 +21,7 @@ from .versioning import semantic_version
 
 SPECIFICATION_TO_SOURCE_SKILL_SCHEMA = f"{SCHEMA_PREFIX}specification-to-source-skill"
 SKILL_REFERENCE_SCHEMA = f"{SCHEMA_PREFIX}skill-reference"
-_CODING_CLIS = frozenset({"codex", "claude", "cursor-agent", "opencode"})
+_CODING_CLIS = frozenset({"codex", "claude", "cursor-agent", "opencode", "pi"})
 
 
 def _output_tree(value: str, path: str) -> str:
@@ -119,7 +119,8 @@ class SpecificationToSourceSkill:
         if any(provider not in _CODING_CLIS for provider in providers):
             fail(
                 "SpecificationToSourceSkill.models",
-                "may select models only for codex, claude, cursor-agent, or opencode",
+                "may select models only for codex, claude, cursor-agent, "
+                "opencode, or pi",
             )
         for provider, selector in self.models:
             source_cache_model_selector(

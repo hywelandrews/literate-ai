@@ -5809,3 +5809,4 @@ but is not a universally hardened operating-system sandbox.
 - [2026-12-25T07:49:10Z] Fix isolated Windows ARM64 bootstrap discovery and bind the native FreeBSD bsdtar executable in 1.6.0 qualification. (task:01a2ac2a, by:Software Engineer/software_engineer)
 - [2026-12-25T08:07:57Z] Resolve the installed-project smoke runtime directory before preparing release output on macOS. (task:01a2ac3a, by:Software Engineer/software_engineer)
 - [2026-12-25T17:22:27Z] Fix native-child lifecycle tests on FreeBSD and legacy update tests in fork checkouts. (task:01a2ae37, by:Software Engineer/software_engineer)
+- [2026-12-26T16:08:59Z] Add Pi Coding Agent for local generation and structured tasks, and fix live sample provenance and workflow output checks (task:01a2b31a, by:Software Engineer/software_engineer)

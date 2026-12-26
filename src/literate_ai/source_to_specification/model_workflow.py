@@ -854,7 +854,8 @@ class ModelCallJournal:
             )
         if (
             self.language not in SUPPORTED_INVERSE_LANGUAGES
-            or self.coding_cli not in {"codex", "claude", "cursor-agent", "opencode"}
+            or self.coding_cli
+            not in {"codex", "claude", "cursor-agent", "opencode", "pi"}
             or not self.command
             or any(not isinstance(item, str) or not item for item in self.command)
             or not self.skill_refs
