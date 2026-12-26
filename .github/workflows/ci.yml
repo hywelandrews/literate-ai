@@ -211,13 +211,14 @@ jobs:
               PYTHONPATH=src python3.11 -m unittest -v \
                 tests.critical.test_retained_posix_acl
             # Cross-device refusals need a second filesystem: the other mount.
+            # Name only refusals that happen before exclusive publication: this
+            # release's libc has no renameat2, which the rest of those modules need.
             TMPDIR="$enabled_root/tmp" \
               LITAI_TEST_SECOND_FILESYSTEM="$disabled_root" \
               PYTHONPATH=src python3.11 -m unittest -v \
-                tests.critical.test_exclusive_file \
-                tests.critical.test_exclusive_source_entry \
-                tests.critical.test_retained_layout_action \
-                tests.critical.test_retained_layout_runtime_action
+                tests.critical.test_exclusive_file.ExclusiveFilePublicationTests.test_actual_cross_device_move_refuses_before_mutation \
+                tests.critical.test_exclusive_source_entry.ExclusiveSourceEntryTests.test_native_cross_device_refuses_before_effect \
+                tests.critical.test_retained_layout_runtime_action.InitialRuntimePublicationTests.test_actual_cross_device_store_refuses_before_any_private_or_project_effect
       - name: Record FreeBSD Tier-2 patch-id verdict
         if: needs.profile.outputs.full_qualification != 'true' && needs.profile.outputs.freebsd_verdict_token != 'none' && steps.freebsd-verdict.outputs.reuse != 'true'
         shell: bash
