@@ -177,6 +177,34 @@ instead of being silently ignored. A partial Component selector cannot narrow a
 whole-project retained plan. Planning output says read-only and grants no build
 or publication authority.
 
+On macOS, an original-source Make build can opt into a profile
+`darwin_toolchain` binding with schema `literate-ai/retained-darwin-toolchain@1`.
+Review the exact worker identity and target, canonical developer directory,
+macOS SDK path and version, and the ordered command search path. Pin each tool
+by its resolved executable path and SHA-256 identity. The system `xcrun` and
+`sandbox-exec` paths are fixed. Record `xcrun --no-cache --sdk macosx --find`
+resolutions for `clang`, `make` and `dyld_info` and for any other tools selected
+that way. Pin `SDKSettings.json` and the SDK files the graph reads by SDK-relative
+path and SHA-256 identity.
+
+The opt-in uses the binding's `DEVELOPER_DIR`, `SDKROOT` and `PATH` in both the
+selection probes and the retained action. Captured commands still need executable
+manifest entries and their original hashes. To qualify a captured script, map
+its tool name to a pinned native interpreter and match its exact shebang. The
+runner admits native execs through the captured and installed tool set. A tool
+built into scratch during the action has no preapproved executable identity.
+List the recipes' native helpers explicitly, and include each required SDK file
+in the binding to make its data readable inside the execution policy.
+
+The receipt's completed-run record links to each command observation. Follow a
+command's dependency identity to the matching receipt record in the custody
+store. That record contains the measured SDK and tool resolutions, reviewed
+binding, action environment identity and execution policy. The live receipt
+reader verifies the record against the command observation, plan and resolved
+BOM. A failed selection or command preserves already issued receipt records.
+This opt-in currently requires the ordinary retained runtime without delegated
+access, captured loader overrides, SDK producers or promotion-evidence capture.
+
 The sole `release-policy` input must be the configured `literate.release.json`,
 with the profile binding its exact bytes. Planning reuses the existing release
 policy parser and repository-branch checks. An alternative hashed file cannot

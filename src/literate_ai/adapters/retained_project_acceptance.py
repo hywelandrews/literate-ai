@@ -189,6 +189,7 @@ def verify_retained_acceptance_action(
     environment: Mapping[str, str],
     require_current: Callable[[], None],
     command_scope=None,
+    wrap_command=None,
     case_parent: Path | None = None,
     record_context=None,
 ):
@@ -268,7 +269,7 @@ def verify_retained_acceptance_action(
                 if filesystem is not None:
                     filesystem.require_initial()
                 result = run_bounded_process(
-                    command,
+                    wrap_command(command) if wrap_command is not None else command,
                     cwd=cwd,
                     environment=case_environment,
                     timeout_seconds=case.timeout_seconds,

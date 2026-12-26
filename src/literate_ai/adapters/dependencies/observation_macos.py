@@ -73,10 +73,14 @@ class MacOsMachODependencyObserver:
         artifact_files: Sequence[Path] | None = None,
         loader_paths: MacOsLoaderPaths | None = None,
         toolchain_runtime_paths: bool = False,
+        inspection_environment: Mapping[str, str] | None = None,
     ) -> None:
         self.toolchain_commands = tuple(tuple(item) for item in toolchain_commands)
         self.lifecycle_commands = tuple(lifecycle_commands)
         self.xcrun_command = tuple(xcrun_command)
+        self._bound_inspection_environment = (
+            dict(inspection_environment) if inspection_environment is not None else None
+        )
         self.library_roots = _explicit_library_roots(library_roots)
         self.artifact_files = _explicit_artifact_files(artifact_files)
         if loader_paths is not None and not isinstance(loader_paths, MacOsLoaderPaths):
@@ -101,10 +105,23 @@ class MacOsMachODependencyObserver:
                 "dependencies.macos-host-required",
                 "Mach-O dependency observation requires a macOS host",
             )
-        xcrun = _resolve_non_symlink_tool(self.xcrun_command[0])
+        if self._bound_inspection_environment is None:
+            xcrun = _resolve_non_symlink_tool(self.xcrun_command[0])
+            lookup = ("--find", "dyld_info")
+        else:
+            xcrun = _resolve_non_symlink_tool("/usr/bin/xcrun")
+            lookup = ("--no-cache", "--sdk", "macosx", "--find", "dyld_info")
         xcrun_digest = _file_digest(xcrun)
-        dyld_output = self._run_tool(xcrun, ("--find", "dyld_info"))
+        dyld_output = self._run_tool(xcrun, lookup)
         dyld_info = Path(dyld_output.strip())
+        if self._bound_inspection_environment is not None and dyld_info.is_absolute():
+            try:
+                dyld_info = dyld_info.resolve(strict=True)
+            except (OSError, RuntimeError) as exc:
+                raise DependencyObservationError(
+                    "dependencies.macos-inspector-unsafe",
+                    "xcrun selected an unavailable dyld_info executable",
+                ) from exc
         if (
             not dyld_info.is_absolute()
             or dyld_info.is_symlink()
@@ -117,7 +134,16 @@ class MacOsMachODependencyObserver:
         dyld_digest = _file_digest(dyld_info)
         self._dyld_info = dyld_info
         self._inspector_paths = tuple(str(p.resolve()) for p in (xcrun, dyld_info))
-        self._dyld_digest = dyld_digest
+        self._dyld_digest = (
+            dyld_digest
+            if self._bound_inspection_environment is None
+            else canonical_identity(
+                {
+                    "digest": dyld_digest,
+                    "environment": self._bound_inspection_environment,
+                }
+            ).uri
+        )
         self._validated_paths: dict[str, bool] = {}
         artifact_root = _artifact_root(build)
         seed_paths: dict[str, set[str]] = {}
@@ -520,14 +546,14 @@ class MacOsMachODependencyObserver:
             )
         return self._run_tool(dyld_info, arguments)
 
-    @staticmethod
-    def _run_tool(tool: Path, arguments: Sequence[str]) -> str:
+    def _run_tool(self, tool: Path, arguments: Sequence[str]) -> str:
         command = [str(tool), *arguments]
         tool_identity = _file_digest(tool)
         max_output = _facade_attr("_MAX_TOOL_OUTPUT", _MAX_TOOL_OUTPUT)
         try:
             completed = subprocess.run(
                 command,
+                env=self._bound_inspection_environment,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=30,

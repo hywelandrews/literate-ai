@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from .identity import ContentIdentity, canonical_identity
 from .paths import canonical_relative_posix_path, canonical_relative_posix_paths
+from .retained_darwin_toolchain import RetainedDarwinToolchain
 
 if TYPE_CHECKING:
     from .retained_secondary_access import RetainedSecondaryAccessPolicy
@@ -131,6 +132,7 @@ class RetainedProjectProfile:
     runtime_library_paths: tuple[str, ...] = ()
     output_command_paths: tuple[str, ...] = ()
     secondary_access: RetainedSecondaryAccessPolicy | None = None
+    darwin_toolchain: RetainedDarwinToolchain | None = None
 
     SCHEMA: ClassVar[str] = "literate-ai/retained-project-profile@1"
 
@@ -270,6 +272,25 @@ class RetainedProjectProfile:
                 for output in outputs
             ):
                 raise ValueError("Package inventory has no declared output producer")
+        if self.darwin_toolchain is not None:
+            binding = self.darwin_toolchain
+            if not isinstance(binding, RetainedDarwinToolchain):
+                raise TypeError("retained.darwin.typed-binding-required")
+            if (binding.worker_identity, binding.target) != (
+                self.worker_identity,
+                self.target,
+            ):
+                raise ValueError("retained.darwin.worker-or-target-mismatch")
+            if (
+                self.secondary_access
+                or self.runtime_library_paths
+                or self.output_command_paths
+            ):
+                raise ValueError("retained.darwin.incompatible-runtime-projection")
+            if not set(dict(binding.script_interpreters)) <= {
+                name for name, _, _ in self.tools
+            }:
+                raise ValueError("retained.darwin.unknown-captured-script")
         if self.secondary_access is not None:
             from .retained_secondary_access import RetainedSecondaryAccessPolicy
 
@@ -313,6 +334,8 @@ class RetainedProjectProfile:
             value["output_command_paths"] = list(self.output_command_paths)
         if self.secondary_access is not None:
             value["secondary_access"] = self.secondary_access.to_dict()
+        if self.darwin_toolchain is not None:
+            value["darwin_toolchain"] = self.darwin_toolchain.to_dict()
         return value
 
     @property
@@ -328,6 +351,7 @@ class RetainedProjectProfile:
                 "runtime_library_paths",
                 "output_command_paths",
                 "secondary_access",
+                "darwin_toolchain",
             )
             if isinstance(value, dict) and key in value
         }
@@ -412,6 +436,9 @@ class RetainedProjectProfile:
             tuple(value.get("runtime_library_paths", ())),
             tuple(value.get("output_command_paths", ())),
             secondary_access,
+            RetainedDarwinToolchain.from_dict(value["darwin_toolchain"])
+            if "darwin_toolchain" in optional
+            else None,
         )
 
 

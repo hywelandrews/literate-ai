@@ -19,6 +19,8 @@ import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -53,6 +55,7 @@ from literate_ai.adapters.standard_lifecycle_binding import (
 )
 from literate_ai.cli import main
 from literate_ai.contracts import (
+    BlobRef,
     ContentIdentity,
     ProjectInitializationOrigin,
     ProjectTestReceiptPolicy,
@@ -69,7 +72,15 @@ from literate_ai.contracts.execution_dispatch import (
 )
 from literate_ai.contracts.flavors import FlavorAxis
 from literate_ai.contracts.operator_adoption import ConversionAuthorityStage
-from literate_ai.contracts.retained_project import RetainedProjectLimits
+from literate_ai.contracts.retained_darwin_toolchain import (
+    RetainedDarwinFile,
+    RetainedDarwinTool,
+    RetainedDarwinToolchain,
+)
+from literate_ai.contracts.retained_project import (
+    RetainedProjectLimits,
+    RetainedProjectManifest,
+)
 from literate_ai.contracts.retained_project_acceptance import (
     RetainedProjectAcceptanceCase,
     RetainedProjectAcceptancePolicy,
@@ -79,6 +90,7 @@ from literate_ai.contracts.retained_project_lifecycle import (
     RetainedProjectProfile,
 )
 from literate_ai.contracts.retained_project_package import RetainedProjectPackageResult
+from literate_ai.contracts.retained_project_receipt import RetainedProjectReceipt
 from literate_ai.contracts.retained_project_tests import (
     RetainedProjectExpectedCase,
     RetainedProjectTestPolicy,
@@ -271,6 +283,7 @@ def _author_wrapped_mixed_project(
     init_observations: dict[str, object],
     *,
     fail_test: bool = False,
+    darwin_toolchain: RetainedDarwinToolchain | None = None,
 ) -> tuple[Path, str]:
     project = root / "wrapped-mixed"
     FilesystemProjectInitializationAdapter(**init_observations).initialize(
@@ -437,6 +450,54 @@ def _author_wrapped_mixed_project(
         ),
     )
 
+    executables = ("tools/runner",)
+    tools = (("runner", "tools/runner", _id(tool.read_bytes())),)
+    if darwin_toolchain is not None:
+        selected = {tool.name: tool.file.path for tool in darwin_toolchain.tools}
+        (project / "build/Makefile").write_text(
+            "compile:\n"
+            '\t"$(CC)" -isysroot "$(SDKROOT)" -include TargetConditionals.h '
+            '-c "$(SRC)" -o probe.o\n'
+            "denied: compile\n"
+            "\t/usr/bin/true\n",
+            encoding="utf-8",
+        )
+        (project / "original/probe.c").write_text(
+            "#if !TARGET_OS_OSX\n#error macOS SDK required\n#endif\n"
+            "int probe(void) { return 0; }\n",
+            encoding="utf-8",
+        )
+        build = project / "tools/build-native"
+        build.write_text(
+            '#!/bin/sh\nset -eu\n[ "$DEVELOPER_DIR" = "$1" ]\nshift\n'
+            '"$1" -f "$2" "$3" "CC=$4" "SRC=$5"\nshift 5\n'
+            '[ -s probe.o ]\nexec "$@"\n',
+            encoding="utf-8",
+        )
+        build.chmod(0o755)
+        executables = (*executables, "tools/build-native")
+        tools = (
+            *tools,
+            ("build-native", "tools/build-native", _id(build.read_bytes())),
+        )
+        actions = (
+            replace(
+                actions[0],
+                tool="build-native",
+                argv=(
+                    darwin_toolchain.developer_dir,
+                    selected["make"],
+                    "{input_root}/build/Makefile",
+                    "compile",
+                    selected["clang"],
+                    "{input_root}/original/probe.c",
+                    "{input_root}/tools/runner",
+                    *actions[0].argv,
+                ),
+            ),
+            *actions[1:],
+        )
+
     loaded = load_project(project)
     framework_root = loaded.framework_root
     prefix = (
@@ -461,7 +522,7 @@ def _author_wrapped_mixed_project(
     profile_path = project / "build/profile.json"
     profile_path.write_text("{}", encoding="utf-8")
     manifest = discover_retained_project_inputs(
-        project, roots, limits, executable_paths=("tools/runner",)
+        project, roots, limits, executable_paths=executables
     )
     profile = RetainedProjectProfile(
         "host",
@@ -470,10 +531,11 @@ def _author_wrapped_mixed_project(
         manifest.role_identity({"dependency"}),
         _id(test_path.read_bytes()),
         _id((framework_root / "literate.release.json").read_bytes()),
-        (("runner", "tools/runner", _id(tool.read_bytes())),),
+        tools,
         actions,
         ("app.bin", "logo.bin", "docs.txt"),
         _id(acceptance_raw),
+        darwin_toolchain=darwin_toolchain,
     )
     runner = retained_project_runner_identity(
         SimpleNamespace(profile=profile), manifest, tests
@@ -484,7 +546,7 @@ def _author_wrapped_mixed_project(
     profile = replace(profile, test_policy_identity=_id(test_path.read_bytes()))
     profile_path.write_bytes(canonical_json_bytes(profile.to_dict()))
     manifest = discover_retained_project_inputs(
-        project, roots, limits, executable_paths=("tools/runner",)
+        project, roots, limits, executable_paths=executables
     )
     (project / "manifest.json").write_bytes(canonical_json_bytes(manifest.to_dict()))
 
@@ -525,6 +587,203 @@ class RetainedProjectMixedAssetLifecycleTests(unittest.TestCase):
         output, errors = io.StringIO(), io.StringIO()
         status = main(["--json", *arguments], stdout=output, stderr=errors)
         return status, json.loads(output.getvalue() or errors.getvalue())
+
+    @unittest.skipUnless(sys.platform == "darwin", "installed macOS Xcode required")
+    def test_installed_darwin_make_toolchain_receipt_and_refusals(self):
+        with tempfile.TemporaryDirectory(prefix="retained-darwin-770-") as temporary:
+            root = Path(temporary).resolve()
+            init_obs, binding_ctx, env_ctx = self._run_with_env(root)
+            developer_dir = Path(
+                subprocess.check_output(
+                    ("/usr/bin/xcode-select", "--print-path"),
+                    env={"PATH": os.defpath},
+                    text=True,
+                    timeout=30,
+                ).strip()
+            ).resolve(strict=True)
+            if not (developer_dir / "Toolchains/XcodeDefault.xctoolchain").is_dir():
+                if os.environ.get("LITAI_REQUIRE_DARWIN_TOOLCHAIN_FIXTURE") == "1":
+                    self.fail("qualification requires an installed full Xcode")
+                self.skipTest("fixture requires an installed full Xcode")
+
+            def xcrun(*args):
+                return subprocess.check_output(
+                    ("/usr/bin/xcrun", "--no-cache", "--sdk", "macosx", *args),
+                    env={"PATH": os.defpath, "DEVELOPER_DIR": str(developer_dir)},
+                    text=True,
+                    timeout=30,
+                ).strip()
+
+            def pinned(path, *, root=None):
+                return RetainedDarwinFile(
+                    str(path.relative_to(root) if root is not None else path),
+                    _id(path.read_bytes()),
+                )
+
+            sdk = Path(xcrun("--show-sdk-path")).resolve(strict=True)
+            helper = root / "required-tool"
+            shutil.copy2("/bin/echo", helper)
+            tools = [
+                RetainedDarwinTool(
+                    name,
+                    pinned(Path(xcrun("--find", name)).resolve(strict=True)),
+                    "xcrun",
+                )
+                for name in ("clang", "dyld_info", "make")
+            ]
+            tools.extend(
+                RetainedDarwinTool(name, pinned(path), "absolute")
+                for name, path in (
+                    ("sandbox-exec", Path("/usr/bin/sandbox-exec")),
+                    ("sh", Path("/bin/sh")),
+                    ("xcrun", Path("/usr/bin/xcrun")),
+                    ("required-tool", helper),
+                )
+            )
+            binding = RetainedDarwinToolchain(
+                ExecutionWorker("local", ExecutionWorkerKind.LOCAL).identity,
+                "host",
+                str(developer_dir),
+                str(sdk),
+                xcrun("--show-sdk-version"),
+                tuple(
+                    pinned(sdk / name, root=sdk)
+                    for name in (
+                        "SDKSettings.json",
+                        "usr/include/TargetConditionals.h",
+                    )
+                ),
+                ("/usr/bin", "/bin"),
+                tuple(sorted(tools, key=lambda tool: tool.name)),
+                (("build-native", "sh"),),
+            )
+            with binding_ctx, env_ctx:
+                project, provider = _author_wrapped_mixed_project(
+                    root, self._invoke, init_obs, darwin_toolchain=binding
+                )
+                args = [
+                    "package",
+                    "retained-project",
+                    "--project",
+                    str(project),
+                    "--retained-project",
+                    "manifest.json",
+                    "--retained-project-profile",
+                    "build/profile.json",
+                    "--provider-lock",
+                    provider,
+                    "--build-dir",
+                    str(root / "generated"),
+                    "--obj-dir",
+                    str(root / "objects"),
+                ]
+
+                def authorized():
+                    status, response = self._invoke([*args, "--retained-project-plan"])
+                    self.assertEqual(status, 0, response)
+                    plan = response["result"]
+                    return [
+                        *args,
+                        "--authorize-retained-project",
+                        plan.get("plan_identity") or plan["authorization_identity"],
+                        "--allow-host-execution",
+                    ]
+
+                with patch.dict(
+                    os.environ, {"DEVELOPER_DIR": "/conflicting/caller/Xcode"}
+                ):
+                    command = authorized()
+                    status, response = self._invoke(command)
+                    self.assertEqual(status, 0, response)
+
+                result = response["result"]
+                receipt = RetainedProjectReceipt.from_dict(result["retained_receipt"])
+                self.assertFalse(receipt.to_dict()["release_authorized"])
+                self.assertEqual(receipt.to_dict()["source_authority"], "original")
+                store = FileSystemCAS(Path(result["custody_root"]), create=False)
+                records = {ref.identity: ref for ref in receipt.records}
+                completed = store.get_manifest(receipt.root("completed-run"))
+                observed = store.get_manifest(
+                    records[completed["command_observations"][0]]
+                )
+                dependency = store.get_manifest(
+                    records[observed["dependency_identity"]]
+                )
+                evidence = dependency["darwin_toolchain"]
+                self.assertEqual(evidence["binding"], binding.to_dict())
+                self.assertEqual(
+                    evidence["environment_identity"], observed["environment_identity"]
+                )
+                self.assertEqual(Path(evidence["selection"]["sdk_path"]).resolve(), sdk)
+                self.assertEqual(
+                    Path(evidence["selection"]["tools"]["clang"]).resolve(),
+                    Path(
+                        next(tool.file.path for tool in tools if tool.name == "clang")
+                    ),
+                )
+
+                manifest_path = project / "manifest.json"
+                profile_path = project / "build/profile.json"
+                profile = RetainedProjectProfile.from_dict(
+                    json.loads(profile_path.read_bytes())
+                )
+                previous = RetainedProjectManifest.from_dict(
+                    json.loads(manifest_path.read_bytes())
+                )
+                previous_roles = {
+                    root: next(
+                        member.role
+                        for member in previous.members
+                        if (member.path == root or member.path.startswith(root + "/"))
+                    )
+                    for root in previous.roots
+                }
+
+                def rewrite(current):
+                    profile_path.write_bytes(canonical_json_bytes(current.to_dict()))
+                    manifest = discover_retained_project_inputs(
+                        project,
+                        previous_roles,
+                        previous.limits,
+                        executable_paths=("tools/runner", "tools/build-native"),
+                    )
+                    manifest_path.write_bytes(canonical_json_bytes(manifest.to_dict()))
+
+                helper.unlink()
+                status, refusal = self._invoke(command)
+                self.assertNotEqual(status, 0, refusal)
+                self.assertIn("retained.darwin.unavailable", json.dumps(refusal))
+                shutil.copy2("/bin/echo", helper)
+
+                rewrite(
+                    replace(
+                        profile, darwin_toolchain=replace(binding, sdk_version="0.0")
+                    )
+                )
+                status, refusal = self._invoke(authorized())
+                self.assertNotEqual(status, 0, refusal)
+                self.assertIn(
+                    "retained.darwin.sdk-selection-mismatch", json.dumps(refusal)
+                )
+
+                build, *rest = profile.actions
+                argv = tuple(
+                    "denied" if arg == "compile" else arg for arg in build.argv
+                )
+                rewrite(replace(profile, actions=(replace(build, argv=argv), *rest)))
+                status, refusal = self._invoke(authorized())
+                self.assertNotEqual(status, 0, refusal)
+                message = refusal["error"]["message"]
+                self.assertIn("retained.execution.command-failed", message)
+                run = Path(message.rsplit("; retained run: ", 1)[1])
+                diagnostic = json.loads((run / "command-diagnostics.json").read_bytes())
+                stream = BlobRef.from_dict(
+                    diagnostic["command_observations"][0]["stderr"]
+                )
+                self.assertIn(b"/usr/bin/true", store.get_bytes(stream))
+                self.assertIn(b"Operation not permitted", store.get_bytes(stream))
+                for reference in receipt.records:
+                    store.verify(reference)
 
     def test_wrapped_mixed_asset_lifecycle_repeat_relocation_and_invalidation(
         self,
