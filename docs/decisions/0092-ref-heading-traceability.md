@@ -46,17 +46,20 @@ The benefit is durable links: inserting or moving specification text does not
 require editing references. This ADR does not claim smaller specification diffs
 or lower token cost.
 
-A replay of the repository history at `89e3942` (`components/` and `samples/`,
-specification files with `Requirement:` headings) compared both anchor styles, assuming one
-reference per requirement:
+A replay of specification edits that landed on the mainline compared both anchor
+styles, assuming one reference per heading (method in
+[Appendix A](#appendix-a-anchor-replay)):
 
-| Outcome across 19 requirement observations | `PATH:LINE` | `path#anchor` |
+| Outcome across 16 observations | `PATH:LINE` | `path#anchor` |
 | --- | --- | --- |
-| Still correct with no source change | 6 (32%) | 17 (89%) |
-| Needs a source change | 13 | 2 |
+| Still correct with no source change | 7 (44%) | 16 (100%) |
+| Needs a source change | 9 | 0 |
 
-The sample is small: 12 file edits in 3 commits. It supports the direction, not
-a rate.
+Including side-branch commits instead gives 19 observations: 6 (32%) line and 17
+(89%) heading anchors still correct. The sample is small: 16 observations from two
+merges, 12 of them from one pull request. It supports the direction, not a rate.
+No renamed or removed heading reached the mainline, so history does not exercise
+that case.
 
 - **Specifications** do not change. `@ref` lives in source.
 - **Source diffs** grow by one line per reference.
@@ -302,7 +305,7 @@ described in `CONTRIBUTING.md`.
 same requirement after a specification edit, with no source change.
 
 - Target: at least 90% over one minor release. The small historical baseline is
-  89% for heading anchors and 32% for line anchors.
+  89–100% for heading anchors and 32–44% for line anchors (§2.1).
 - Measured deterministically by comparing two revisions, with no model call.
 - A surviving link can still be stale in meaning. Report the suspect-link count
   (§7) beside the metric.
@@ -318,6 +321,11 @@ and after enabling `check`.
 - **Add `litai:ref`, replacing or alongside `@ref`.** It would avoid the Doxygen
   clash, but loses LLP compatibility, and two markers would express one link.
   The target-shape rule in §4 handles Doxygen.
+- **Require only one reference per Component under `require`.** Simpler to
+  satisfy, but one link would pass a Component with many untraced requirements.
+  Coverage is therefore per requirement (§5).
+- **Treat relations as unchecked notes.** Coverage depends on `implements` and
+  `tests`, so a misspelled relation must not pass silently (§3.3).
 - **Sidecar only, no comments.** Cleaner source, but readers lose the link at
   the point of use.
 
@@ -335,3 +343,67 @@ and after enabling `check`.
 2. Should `--ref-policy` become a per-Component key in `literate-markdown@2`?
 3. Should source-to-specification propose refs for imported code?
 4. What do refs cost in generation tokens and retry rate? Measure in step 3.
+
+## Appendix A: Anchor replay
+
+Run from a checkout with full history:
+`python3 replay.py 89e394276531556b98a521a02661072258240d6a`
+
+- Only first-parent commits under `components/` and `samples/` are compared, each
+  with its first parent, so merges count and states undone before merging do not.
+- `component.md` files contribute their `### Requirement:` headings; interface
+  files contribute headings of level 2 or deeper. Added, deleted and renamed
+  files are excluded.
+- A heading anchor survives if its slug matches exactly one heading after the
+  edit. A line anchor survives if that heading is still on the same line.
+- The slug rule is an ASCII approximation of `documentation.markdown_anchors`.
+
+```python
+import re,subprocess,sys
+REV=sys.argv[1]  # revision to replay
+def git(*a): return subprocess.run(['git','-c','core.quotePath=false',*a],capture_output=True,text=True,check=True).stdout
+def slug(t):
+    t=re.sub(r'#+\s*$','',t.strip().lower())
+    return re.sub(r'[^\w\- ]','',t).strip().replace(' ','-')
+def heads(text,interface):
+    """Heading slug -> line numbers, skipping fenced code."""
+    out={};fence=None
+    for n,line in enumerate(text.splitlines(),1):
+        s=line.strip()
+        if fence:
+            if s and s[0]==fence[0] and len(s)>=len(fence) and set(s)=={fence[0]}: fence=None
+            continue
+        m=re.match(r'(`{3,}|~{3,})',s)
+        if m: fence=m.group(1); continue
+        m=re.match(r' {0,3}(#{1,6})\s+(.*?)\s*$',line)
+        if not m: continue
+        level,title=m.groups()
+        if not interface:
+            if not title.startswith('Requirement:'): continue
+            title=title.split(':',1)[1]
+        elif level=='#': continue
+        out.setdefault(slug(title),[]).append(n)
+    return out
+log=git('log','--first-parent','--diff-merges=first-parent','--no-renames','--diff-filter=M','--format=C %H','--name-status',REV,'--','components','samples')
+tot=hit=line=edits=0; c=None
+for row in log.splitlines():
+    if row.startswith('C '): c=row[2:]; continue
+    if not row.startswith('M\t'): continue
+    p=row.split('\t')[1]
+    iface='/interfaces/' in p and p.endswith('.md')
+    if not (p.endswith('component.md') or iface): continue
+    a=heads(git('show',f'{c}^1:{p}'),iface)
+    if not a: continue
+    b=heads(git('show',f'{c}:{p}'),iface)
+    n=h=l=0
+    for s,lines in a.items():
+        if len(lines)>1: continue
+        n+=1; h+=len(b.get(s,[]))==1; l+=lines[0] in b.get(s,[])
+    edits+=bool(n); tot+=n; hit+=h; line+=l
+    print(c[:12],p,n,h,l)
+print(f'file_edits={edits} observations={tot} heading_hits={hit} line_hits={line}')
+```
+
+For the side-branch comparison, replace
+`'--first-parent','--diff-merges=first-parent',` with `'--no-merges',` and
+`{c}^1:` with `{c}^:`.
