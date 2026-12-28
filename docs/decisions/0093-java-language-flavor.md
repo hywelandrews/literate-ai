@@ -15,10 +15,13 @@ The key words MUST, MUST NOT, SHOULD and MAY are normative.
 Add `flavor://literate-ai/lang-java` on the `implementation.language-ecosystem`
 axis, delivered in two phases:
 
-1. **Portable Java (this ADR authorizes).** A dependency-free application built
+1. **Portable Java (proposed for approval).** A dependency-free application built
    with only the selected JDK's `javac` and `jar`, run with that JDK's `java`.
-2. **Maven ecosystem (this ADR scopes; a later reviewed change implements).** A
+2. **Declarative Maven (requires separate approval).** A
    separate `build-maven` Flavor with the same custody model as `build-mix`.
+
+Implementation of Phase 1 starts only after maintainers accept this ADR and
+record the Phase 1 work on the roadmap under ADR 0006.
 
 Gradle, Kotlin, other JVM languages, GraalVM `native-image`, `jlink` runtime
 images and frameworks (Spring, Quarkus, Micronaut) are out of scope.
@@ -68,8 +71,16 @@ The application:
 
 - MUST provide `source/Main.java`. Helpers MAY live in packages beneath
   `source/`. Code MUST use only `java.*` modules shipped in the JDK;
-- MUST read one complete UTF-8 JSON arguments array from `String[] args` and
-  print one deterministic JSON result followed by a newline;
+- MUST accept exactly one product argument in `String[] args`. That argument
+  contains the complete JSON arguments array. The runner MUST serialize it as
+  printable ASCII, escaping control characters and non-ASCII characters in
+  JSON strings. Use paired `\uXXXX` escapes for supplementary characters.
+  The runner MUST pass the serialized array as one argument using the platform
+  process API. This preserves the JSON across JDK launcher character decoding
+  on POSIX and native argument quoting on Windows. Launch errors, including
+  platform command-length limits, MUST fail the run without truncating or
+  splitting the JSON. The application MUST write one deterministic JSON result
+  as explicit UTF-8 bytes followed by a single LF to stdout;
 - MUST parse and emit JSON with a small generated codec beneath `source/`. That
   codec MUST reject duplicate keys, invalid UTF-16 surrogates and non-finite
   numbers, and MUST emit keys in a stable order. It MUST NOT use
@@ -77,9 +88,8 @@ The application:
 - MUST implement `--litai-test` and `--litai-smoke` before product argument
   parsing, with native tests beneath `source/tests/`, and MUST NOT read the
   generated test manifest;
-- MUST NOT read system properties, environment variables or the locale for
-  behavior. It MUST set `Locale.ROOT` and UTF-8 explicitly where formatting or
-  I/O depends on them.
+- MUST NOT read system properties, environment variables or the default locale
+  for product behavior. Locale-sensitive formatting MUST use `Locale.ROOT`.
 
 The Standard command profile mirrors Elixir's shape:
 
@@ -95,8 +105,16 @@ The Standard command profile mirrors Elixir's shape:
 
 Build and run requirements:
 
-- **Reproducible jars.** The build MUST pass a fixed `--date` to `jar`, so the
-  same JDK and source give identical bytes.
+- **Reproducible JARs.** Compile into an empty class output directory. Create
+  a fresh archive with `jar --create --main-class Main`,
+  `--date=2000-01-01T00:00:00Z` and `-J-Duser.timezone=UTC`. Let `jar` write
+  its standard `META-INF/` and `META-INF/MANIFEST.MF` first. Pass each compiled
+  class file explicitly in ascending lexicographic order of the UTF-8 bytes of
+  its path relative to the class output directory, with `/` as the separator.
+  Select the output directory with `-C` for each file. The ordered list is the
+  complete set of payload entries. It includes nested classes and avoids
+  recursive directory operands, shell globs and absolute paths in entry names.
+  Identical source and a byte-identical JDK MUST produce identical JAR bytes.
 - **Fail closed.** Any compile error or warning refuses publication.
 - **No ambient JDK.** Make and Bazel actions MUST call the selected JDK's
   `javac`, `jar` and `java` through `LITAI_LANGUAGE_TOOL` (or a sibling
@@ -114,21 +132,22 @@ Build and run requirements:
 The minimum is the JDK 17 LTS, at the first update with `jar --date`. Generated
 source and `javac --release` target 17. Newer JDKs may build and run it.
 
-- `jar --date` arrived in JDK 19 (JDK-8276766), and Adoptium reports a backport
-  to the 17u line. Third-party sources put it at 17.0.3; implementation MUST
-  confirm the exact update before pinning it.
+- `jar --date` arrived in JDK 19 and was backported to OpenJDK 17.0.3.
+  The Oracle 17u backport landed in 17.0.6. The selected distribution MUST
+  meet the 17.0.3 floor and support the required `jar --date` invocation.
+  [JDK-8276766](https://bugs.openjdk.org/browse/JDK-8276766),
+  [JDK-8279925](https://bugs.openjdk.org/browse/JDK-8279925),
+  [JDK-8291731](https://bugs.openjdk.org/browse/JDK-8291731).
 - JDK 11 lacks `jar --date`, and JDK 8 also lacks `javac --release`. Neither
   can produce reproducible jars without a custom normalizer.
 - Raising the minimum to 21 or 25 later is a reviewed Flavor change, not an
   ADR change.
 
-### 3.4 JDK vendor: OpenJDK
+### 3.4 JDK vendor policy
 
-Host prerequisite plans and remediation text MUST recommend an OpenJDK 17 build
-from the host's package manager, for example Debian `openjdk-17-jdk`, Homebrew
-`openjdk@17` or FreeBSD `openjdk17`. Pinning still records the actual
-`java.vendor`, so a project can explicitly pin another OpenJDK-based
-distribution. The framework MUST NOT silently accept a different vendor.
+Host prerequisite plans and remediation text MUST honor the selected JDK
+identity. Pinning records the actual `java.vendor`. A different vendor requires
+review of a new toolchain selection. See Q2 for the recommendation policy.
 
 Library Components (an importable public package plus a locked import surface)
 follow the Elixir library requirement shape, but this ADR defers them. Phase 1
@@ -161,18 +180,28 @@ skills, builder and tests. Phase 1 is accepted when:
 2. A generated portable sample passes build, generated tests and independent
    acceptance from the retained jar after the generation workspace is removed, on
    Linux, macOS and Windows.
-3. Two builds of the same source with the same JDK give an identical jar digest.
+3. Two clean builds of the same source with the same JDK, from separate
+   directories with different source creation orders, locales and time zones,
+   give the same JAR digest. Inspect the archive entry order against §3.2.
 4. A wrong-vendor or older JDK, a compile warning, an ambient `JAVA_TOOL_OPTIONS`
    and a shell-sensitive JSON argument each fail closed or stay inert, with a
    test for each.
 5. The two new skills pass the pinned SkillEvaluator gate, and existing language
    behavior is unchanged.
+6. Independent acceptance on Linux, macOS and Windows sends accented text,
+   a supplementary character, quotes, backslashes, an escaped NUL and shell
+   metacharacters in one JSON array. Compare the exact UTF-8 response bytes
+   under UTF-8 and non-UTF-8 host launcher settings where supported, including
+   a POSIX `C` locale and a Windows non-UTF-8 code page.
 
 ## 6. Open questions for review
 
-- **Q1. Generated codec or vendored library?** Should a vendored, pinned,
-  reviewed JSON library be allowed as a source asset (ADR 0086) instead of a
-  per-Component generated codec?
+- **Q1. Generated codec or vendored source?** Phase 1 proposes a generated
+  codec. Should a pinned, reviewed JSON codec also be allowed as a source
+  asset? [ADR 0086](0086-reviewed-source-assets.md)
+- **Q2. JDK recommendation.** Should prerequisite guidance recommend a
+  specific vendor, point to host package-manager builds of OpenJDK, or give
+  vendor-neutral guidance?
 
 ## 7. Alternatives considered
 
