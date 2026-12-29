@@ -371,7 +371,7 @@ class SelectedInitializationTests(unittest.TestCase):
         self.assertEqual(manifest["lifecycle_driver"], driver.to_dict())
         self.assertFalse((self.root / "literate.project.json").exists())
 
-    def test_wrapper_component_selects_the_legacy_shim_over_detected_build_flavors(self):
+    def test_wrapper_selects_the_legacy_shim_over_detected_build_flavors(self):
         prepared = self.prepare()
 
         self.assertEqual(
