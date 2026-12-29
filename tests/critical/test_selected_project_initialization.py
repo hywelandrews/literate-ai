@@ -371,6 +371,38 @@ class SelectedInitializationTests(unittest.TestCase):
         self.assertEqual(manifest["lifecycle_driver"], driver.to_dict())
         self.assertFalse((self.root / "literate.project.json").exists())
 
+    def test_wrapper_component_selects_the_legacy_shim_over_detected_build_flavors(self):
+        prepared = self.prepare()
+
+        self.assertEqual(
+            prepared.authoring.definition.component_flavor_selectors,
+            {"components/chosen": preparation.LEGACY_WRAPPER_SHIM_SELECTORS},
+        )
+        manifest = self.value(self.documents(prepared), "literate.project.json")
+        self.assertEqual(
+            manifest["component_flavor_selectors"],
+            {"components/chosen": list(preparation.LEGACY_WRAPPER_SHIM_SELECTORS)},
+        )
+
+    def test_wrapper_component_selector_survives_a_declared_default_build_flavor(self):
+        prepared = self.prepare(
+            flavor_selectors=(
+                "+flavor://literate-ai/build-cargo",
+                "+flavor://literate-ai/lang-rust",
+            )
+        )
+
+        # The detected build Flavor stays available to the project, but the wrapper
+        # keeps its own selector so the shim, not build-cargo, fills its build slot.
+        self.assertEqual(
+            prepared.authoring.definition.default_flavor_selectors,
+            ("+flavor://literate-ai/build-cargo", "+flavor://literate-ai/lang-rust"),
+        )
+        self.assertEqual(
+            prepared.authoring.definition.component_flavor_selectors,
+            {"components/chosen": preparation.LEGACY_WRAPPER_SHIM_SELECTORS},
+        )
+
     def test_inherited_catalog_collision_refuses_after_actual_provider_resolution(self):
         selection, _, child, lineage = fixture()
         path = "skills/custom/SKILL.md"

@@ -47,6 +47,9 @@ from .retained_project_inputs import _root
 
 INITIAL_RETAINED_SOURCE_PATH = ".literate/initial-retained-source.json"
 SELECTED_SOURCE_SCOPE_SCHEMA = COMPLETE_SCOPE_SCHEMA
+# Conversion selects its shim over the detected build default for the wrapper, the
+# same choice `native_child_plans` and `retained_harness_readmission` already make.
+LEGACY_WRAPPER_SHIM_SELECTORS = ("+flavor://legacy-adoption/build-legacy-shim",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +175,14 @@ def prepare_selected_initialization(
         definition=replace(
             authoring.definition,
             test_receipt_policy=retained_harness_receipt_policy(inventory),
+            # The wrapper delegates to the retained harness; it is not a Cargo (or
+            # any other detected) build target. Selecting it explicitly keeps the
+            # detected default build Flavor from claiming the wrapper's single
+            # build.system slot and demanding a co-requisite it cannot admit.
+            component_flavor_selectors={
+                **authoring.definition.component_flavor_selectors,
+                wrapper_component: LEGACY_WRAPPER_SHIM_SELECTORS,
+            },
         ),
     )
     pending = {
