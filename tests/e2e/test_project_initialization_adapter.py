@@ -492,19 +492,17 @@ class ConvertModeTests(unittest.TestCase):
                 self.assertEqual(
                     (implementation / relative).read_text(encoding="utf-8"), content
                 )
-            # Operator-owned entries must not reappear at the root; scaffold-managed
-            # names (AGENTS.md, .gitignore, CHANGELOG.md, skills/, docs/) are freshly
-            # stamped from the template.
+            # Operator-owned entries must not reappear at the root; all framework
+            # scaffold files live exclusively under litai/.
             for relative in ("src", "skills/config.yaml", "docs/notes/design.md"):
                 self.assertFalse((target / relative).exists())
-            self.assertTrue((target / ".gitignore").is_file())
-            stamped = (target / ".gitignore").read_text()
+            self.assertFalse((target / ".gitignore").exists())
+            self.assertFalse((target / "CHANGELOG.md").exists())
+            self.assertFalse((target / "AGENTS.md").exists())
+            self.assertTrue((target / "litai" / ".gitignore").is_file())
+            stamped = (target / "litai" / ".gitignore").read_text()
             self.assertNotIn("build/", stamped.replace("_build/", ""))
             self.assertNotIn("*.pyc", stamped)
-            self.assertNotEqual(
-                (target / "CHANGELOG.md").read_text(encoding="utf-8"),
-                "# My changelog\n",
-            )
 
             # Git-tracked entries were moved with git mv (rename detection applies).
             git_vcs = {item["from"]: item["vcs"] for item in quarantine["moved"]}
@@ -522,10 +520,14 @@ class ConvertModeTests(unittest.TestCase):
             ]
             self.assertTrue(renamed)
 
-            # The scaffold stamped a clean tree: no operator content remains at root.
-            self.assertTrue((target / "literate.project.json").is_file())
-            self.assertTrue((target / "SKILL.md").is_file())
-            self.assertFalse((target / "samples" / "hello-component").exists())
+            # The scaffold stamped a clean contained tree under litai/.
+            self.assertTrue((target / "litai" / "literate.project.json").is_file())
+            self.assertTrue((target / "litai" / "SKILL.md").is_file())
+            self.assertFalse((target / "literate.project.json").exists())
+            self.assertFalse((target / "SKILL.md").exists())
+            self.assertFalse(
+                (target / "litai" / "samples" / "hello-component").exists()
+            )
             self.assertNotIn(".git", moved_names)
             self.assertTrue((target / ".git").is_dir())
             self.assertEqual(result["detected_languages"], ["python"])
@@ -534,10 +536,10 @@ class ConvertModeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "partial-convert"
             target.mkdir()
-            (target / ".literate").mkdir()
-            (target / ".literate" / "initialization-baseline.json").write_text(
-                "{}\n", encoding="utf-8"
-            )
+            (target / "litai" / ".literate").mkdir(parents=True)
+            (
+                target / "litai" / ".literate" / "initialization-baseline.json"
+            ).write_text("{}\n", encoding="utf-8")
             leftover = target / "legacy-module.py"
             leftover.write_text("VALUE = 1\n", encoding="utf-8")
             (target / "Makefile").write_text(
@@ -551,7 +553,7 @@ class ConvertModeTests(unittest.TestCase):
                 source_intelligence_provider="none",
                 convert=True,
             )
-            self.assertTrue((target / "literate.project.json").is_file())
+            self.assertTrue((target / "litai" / "literate.project.json").is_file())
             self.assertTrue(leftover.is_file())
             self.assertFalse((target / "_legacy").exists())
 

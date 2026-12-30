@@ -142,7 +142,12 @@ class AdoptionNodeDependencyTests(unittest.TestCase):
         # The generated wrapper still refuses a direct, unprojected invocation.
         make = discover_make_toolchain()
         unbound = subprocess.run(
-            (*make.command, "-f", str(self.root / "litai.harness.mk"), "build"),
+            (
+                *make.command,
+                "-f",
+                str(self.root / "litai/litai.harness.mk"),
+                "build",
+            ),
             cwd=self.root,
             capture_output=True,
             text=True,
@@ -150,11 +155,15 @@ class AdoptionNodeDependencyTests(unittest.TestCase):
         )
         self.assertNotEqual(unbound.returncode, 0)
         self.assertIn("requires external workspace links", unbound.stderr)
-        implementation = self.root / "components/legacy-project-wrapper/implementation"
+        implementation = (
+            self.root / "litai/components/legacy-project-wrapper/implementation"
+        )
         self.assertEqual(
             (implementation / "scripts/helper.mjs").read_bytes(), self.source
         )
-        inventory_bytes = (self.root / ".literate/harness-inventory.json").read_bytes()
+        inventory_bytes = (
+            self.root / "litai/.literate/harness-inventory.json"
+        ).read_bytes()
         inventory = json.loads(inventory_bytes)
         self.assertEqual(inventory["workspace_links"]["destinations"], ["node_modules"])
         self.assertNotIn(str(self.external).encode(), inventory_bytes)

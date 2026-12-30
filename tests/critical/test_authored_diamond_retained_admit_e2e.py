@@ -92,7 +92,7 @@ class AuthoredDiamondRetainedAdmitE2ETests(AuthoredDiamondE2ETestBase):
             admit_meta["inventory"],
         )
         self.assertGreaterEqual(receipt.coverage_counts["passed_cases"], 7)
-        self.assertEqual(self.cli.executions, 6)
+        self.assertEqual(self.cli.executions, self._expected_cli_executions)
 
 
 if __name__ == "__main__":

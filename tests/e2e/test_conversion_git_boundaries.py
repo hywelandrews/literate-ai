@@ -130,11 +130,13 @@ class ConversionGitBoundaryTests(unittest.TestCase):
                 default_branch="main",
             )
             status = _git(parent, "status", "--porcelain=v1").stdout
-            self.assertIn("components/legacy-project-wrapper/implementation/", status)
+            self.assertIn(
+                "litai/components/legacy-project-wrapper/implementation/", status
+            )
             relocated = next(
-                (parent / "components/legacy-project-wrapper/implementation").glob(
-                    "source/extensions/nested/.git"
-                )
+                (
+                    parent / "litai/components/legacy-project-wrapper/implementation"
+                ).glob("source/extensions/nested/.git")
             )
             self.assertTrue(relocated.is_file())
             self.assertEqual(

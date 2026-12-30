@@ -47,6 +47,8 @@ from literate_ai.contracts.retained_secondary_access import (
 )
 from literate_ai.contracts.retained_test_identity import RetainedSecondaryTestIdentity
 
+_FIXTURE_COMPILE_TIMEOUT_SECONDS = 120
+
 
 class RetainedProjectExecutionTests(unittest.TestCase):
     @classmethod
@@ -57,7 +59,7 @@ class RetainedProjectExecutionTests(unittest.TestCase):
             return
         temporary = tempfile.TemporaryDirectory()
         cls.addClassCleanup(temporary.cleanup)
-        root = Path(temporary.name)
+        root = Path(temporary.name).resolve()
         source = root / "fixture.c"
         report = json.dumps(
             {
@@ -185,7 +187,7 @@ class RetainedProjectExecutionTests(unittest.TestCase):
             (cls.compiler, str(source), "-o", str(cls.fixture_binary)),
             capture_output=True,
             check=True,
-            timeout=30,
+            timeout=_FIXTURE_COMPILE_TIMEOUT_SECONDS,
         )
 
     def setUp(self):

@@ -445,9 +445,14 @@ class VerifiedPythonBridgeAuthority:
 def _load_registered_native_children(
     project: LoadedProject,
 ) -> dict[str, dict[str, Any]]:
+    registry_rel = (
+        project.context.framework_path(NATIVE_PROJECTS_FILE)
+        .relative_to(project.root)
+        .as_posix()
+    )
     registry_path = _require_safe_relative_path(
         project.root,
-        NATIVE_PROJECTS_FILE,
+        registry_rel,
         code="retained_python.native_registry_invalid",
     )
     if not registry_path.exists():
@@ -1137,10 +1142,15 @@ def reopen_retained_python_bridge(
     if not isinstance(project, LoadedProject):
         raise TypeError("project must be a LoadedProject")
 
+    binding_rel = (
+        project.context.framework_path(RETAINED_PYTHON_BRIDGE_FILE)
+        .relative_to(project.root)
+        .as_posix()
+    )
     resolved_binding_path = (
         _require_safe_relative_path(
             project.root,
-            RETAINED_PYTHON_BRIDGE_FILE,
+            binding_rel,
             code="retained_python.binding_path_unsafe",
         )
         if binding_path is None
@@ -1218,9 +1228,14 @@ def reopen_retained_python_bridge(
             "qualification-archive workspace plan requires archive binding fields",
         )
 
+    inventory_rel = (
+        project.context.framework_path(".literate/harness-inventory.json")
+        .relative_to(project.root)
+        .as_posix()
+    )
     inventory_path = _require_safe_relative_path(
         project.root,
-        ".literate/harness-inventory.json",
+        inventory_rel,
         code="retained_python.inventory_invalid",
     )
     inventory_bytes = _read_regular_bytes(
@@ -1256,9 +1271,14 @@ def reopen_retained_python_bridge(
             "consumer source_scope drifted from workspace plan",
         )
 
+    lift_shift_rel = (
+        project.context.framework_path(".literate/legacy-lift-shift.json")
+        .relative_to(project.root)
+        .as_posix()
+    )
     lift_shift_path = _require_safe_relative_path(
         project.root,
-        ".literate/legacy-lift-shift.json",
+        lift_shift_rel,
         code="retained_python.layout_invalid",
     )
     lift_shift_bytes = _read_regular_bytes(

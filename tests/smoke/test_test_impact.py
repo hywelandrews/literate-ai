@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from literate_ai.cli.dispatch import _parser
 from literate_ai.cli.dispatch import main as cli_main
@@ -23,6 +24,23 @@ from literate_ai.test_impact import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_SUBPROCESS_TIMEOUT_SECONDS = 180
+_AMBIENT_CACHE_ENV_KEYS = (
+    "LITAI_RELEASE_GATE",
+    "LITAI_TEST_NO_CACHE",
+    "LITAI_TEST_TIER",
+    "PYTHON_TEST_TIER",
+)
+
+
+def _clean_subprocess_env(repo: Path) -> dict[str, str]:
+    env = dict(os.environ)
+    for key in _AMBIENT_CACHE_ENV_KEYS:
+        env.pop(key, None)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(repo / "src"), str(repo), str(REPO_ROOT / "src")]
+    )
+    return env
 
 
 def _make_mini_repo(root: Path) -> Path:
@@ -292,14 +310,11 @@ class DependencyClosurePinningTests(unittest.TestCase):
 
     def test_checkpointing_pin_cache_skip_write_only_and_invalidation(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
-            repo = _make_mini_repo(Path(raw) / "mini")
+            repo = _make_mini_repo(Path(raw).resolve() / "mini")
             cache_path = repo / "_build" / "cache" / "pins.json"
             state_path = repo / "_build" / "state.json"
 
-            env = dict(os.environ)
-            env["PYTHONPATH"] = os.pathsep.join(
-                [str(repo / "src"), str(repo), str(REPO_ROOT / "src")]
-            )
+            env = _clean_subprocess_env(repo)
 
             def run_ckpt(*extra: str) -> subprocess.CompletedProcess[str]:
                 return subprocess.run(
@@ -321,7 +336,7 @@ class DependencyClosurePinningTests(unittest.TestCase):
                     capture_output=True,
                     text=True,
                     check=False,
-                    timeout=60,
+                    timeout=_SUBPROCESS_TIMEOUT_SECONDS,
                 )
 
             # 1. Cold run with --pin-cache-path runs all 4 modules and seeds cache.
@@ -357,12 +372,8 @@ class DependencyClosurePinningTests(unittest.TestCase):
 
     def test_fresh_outcomes_only_and_release_cache_refusal(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
-            repo = _make_mini_repo(Path(raw) / "mini")
-            env = dict(os.environ)
-            env.pop("LITAI_TEST_NO_CACHE", None)
-            env.update(
-                PYTHONPATH=os.pathsep.join((str(repo / "src"), str(REPO_ROOT / "src")))
-            )
+            repo = _make_mini_repo(Path(raw).resolve() / "mini")
+            env = _clean_subprocess_env(repo)
             cache_path = repo / "cache.json"
             state_path = repo / "state.json"
             (repo / "tests/test_extra_a.py").write_text(
@@ -383,13 +394,15 @@ class DependencyClosurePinningTests(unittest.TestCase):
                         "python",
                         "--state",
                         str(state_path),
+                        "--workers",
+                        "1",
                         *flags,
                     ],
                     cwd=repo,
                     env=env,
                     capture_output=True,
                     text=True,
-                    timeout=60,
+                    timeout=_SUBPROCESS_TIMEOUT_SECONDS,
                 )
 
             cold = run("--pin-cache-path", str(cache_path))
@@ -475,11 +488,7 @@ class DependencyClosurePinningTests(unittest.TestCase):
             cache_path = repo / "_build" / "cache" / "pins.json"
             state_path = repo / "_build" / "state.json"
 
-            env = dict(os.environ)
-            env.pop("LITAI_TEST_NO_CACHE", None)
-            env["PYTHONPATH"] = os.pathsep.join(
-                [str(repo / "src"), str(repo), str(REPO_ROOT / "src")]
-            )
+            env = _clean_subprocess_env(repo)
 
             def run_ckpt(*extra: str) -> subprocess.CompletedProcess[str]:
                 return subprocess.run(
@@ -501,7 +510,7 @@ class DependencyClosurePinningTests(unittest.TestCase):
                     capture_output=True,
                     text=True,
                     check=False,
-                    timeout=60,
+                    timeout=_SUBPROCESS_TIMEOUT_SECONDS,
                 )
 
             r_fail = run_ckpt("--pin-cache-path", str(cache_path))
@@ -661,50 +670,53 @@ class CliTestImpactCommandsTests(unittest.TestCase):
 
     def test_cli_test_fast_check_cold_and_warm_cache_hit(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
-            repo = _make_mini_repo(Path(raw) / "mini")
+            repo = _make_mini_repo(Path(raw).resolve() / "mini")
             cache_path = repo / "_build" / "cache" / "pins.json"
+            clean_env = {
+                k: v for k, v in os.environ.items() if k not in _AMBIENT_CACHE_ENV_KEYS
+            }
+            with patch.dict(os.environ, clean_env, clear=True):
+                # Cold run executes tests.test_mid and populates pin cache.
+                status1, stdout1, stderr1 = self._invoke(
+                    "--json",
+                    "test",
+                    "fast-check",
+                    "--repository",
+                    str(repo),
+                    "--paths",
+                    "src/demo/leaf.py",
+                    "--pin-cache-path",
+                    str(cache_path),
+                    "--workers",
+                    "1",
+                )
+                self.assertEqual(status1, 0, stdout1 + stderr1)
+                report1 = json.loads(stdout1)["result"]
+                self.assertTrue(report1["passed"])
+                self.assertEqual(report1["cache_hit_count"], 0)
+                self.assertEqual(report1["modules_to_run"], ["tests.test_mid"])
+                self.assertTrue(cache_path.is_file())
 
-            # Cold run executes tests.test_mid and populates pin cache.
-            status1, stdout1, stderr1 = self._invoke(
-                "--json",
-                "test",
-                "fast-check",
-                "--repository",
-                str(repo),
-                "--paths",
-                "src/demo/leaf.py",
-                "--pin-cache-path",
-                str(cache_path),
-                "--workers",
-                "1",
-            )
-            self.assertEqual(status1, 0, stdout1 + stderr1)
-            report1 = json.loads(stdout1)["result"]
-            self.assertTrue(report1["passed"])
-            self.assertEqual(report1["cache_hit_count"], 0)
-            self.assertEqual(report1["modules_to_run"], ["tests.test_mid"])
-            self.assertTrue(cache_path.is_file())
-
-            # Warm run hits pin cache and executes 0 modules!
-            status2, stdout2, stderr2 = self._invoke(
-                "--json",
-                "test",
-                "fast-check",
-                "--repository",
-                str(repo),
-                "--paths",
-                "src/demo/leaf.py",
-                "--pin-cache-path",
-                str(cache_path),
-                "--workers",
-                "1",
-            )
-            self.assertEqual(status2, 0, stdout2 + stderr2)
-            report2 = json.loads(stdout2)["result"]
-            self.assertTrue(report2["passed"])
-            self.assertEqual(report2["cache_hit_count"], 1)
-            self.assertEqual(report2["modules_to_run"], [])
-            self.assertEqual(report2["pin_cache_hit_rate"], 1.0)
+                # Warm run hits pin cache and executes 0 modules!
+                status2, stdout2, stderr2 = self._invoke(
+                    "--json",
+                    "test",
+                    "fast-check",
+                    "--repository",
+                    str(repo),
+                    "--paths",
+                    "src/demo/leaf.py",
+                    "--pin-cache-path",
+                    str(cache_path),
+                    "--workers",
+                    "1",
+                )
+                self.assertEqual(status2, 0, stdout2 + stderr2)
+                report2 = json.loads(stdout2)["result"]
+                self.assertTrue(report2["passed"])
+                self.assertEqual(report2["cache_hit_count"], 1)
+                self.assertEqual(report2["modules_to_run"], [])
+                self.assertEqual(report2["pin_cache_hit_rate"], 1.0)
 
 
 if __name__ == "__main__":

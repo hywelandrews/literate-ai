@@ -164,7 +164,13 @@ class RetainedCatalogDiscoveryTests(unittest.TestCase):
         self.assertEqual(status, 0, plan)
         status, adopted = invoke(*args, "--apply", "--acknowledge", "--run-baseline")
         self.assertEqual(status, 0, adopted)
-        retained = legacy / "components" / "legacy-project-wrapper" / "implementation"
+        retained = (
+            legacy
+            / "litai"
+            / "components"
+            / "legacy-project-wrapper"
+            / "implementation"
+        )
         self.assertEqual(
             (retained / "node_modules/extend/component.json").read_bytes(),
             b'{"name":"third-party-component-io"}\n',

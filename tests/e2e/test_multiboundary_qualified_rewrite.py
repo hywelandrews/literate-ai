@@ -127,7 +127,7 @@ class MultiBoundaryQualifiedRewriteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             adopted = self._qualified_adopted_project(root)
-            source = adopted / "components/legacy-project-wrapper/implementation"
+            source = adopted / "litai/components/legacy-project-wrapper/implementation"
             key = root / "review.key"
             key.write_bytes(KEY)
             bundle_path, review_path = _derive_and_review(root, source, key)
@@ -157,8 +157,10 @@ class MultiBoundaryQualifiedRewriteTests(unittest.TestCase):
             self.assertIn("project qualify plan", payload["error"]["message"])
             self.assertFalse((root / "accepted-integrated").exists())
 
-            # 2. Standalone staging directly under .literate/native-projects/ succeeds.
-            child_target = adopted / ".literate" / "native-projects" / "boundary-2"
+            # 2. Standalone staging under litai/.literate/native-projects/ succeeds.
+            child_target = (
+                adopted / "litai" / ".literate" / "native-projects" / "boundary-2"
+            )
             accepted = _success(
                 "spec",
                 "accept",
@@ -206,7 +208,9 @@ class MultiBoundaryQualifiedRewriteTests(unittest.TestCase):
                 json.loads(errors)["error"]["code"], "promotion.project_target_overlap"
             )
 
-            root_child_target = adopted / ".literate" / "native-projects" / "boundary-3"
+            root_child_target = (
+                adopted / "litai" / ".literate" / "native-projects" / "boundary-3"
+            )
             root_accept_args = [
                 "spec",
                 "accept",
@@ -237,7 +241,7 @@ class MultiBoundaryQualifiedRewriteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             adopted = self._qualified_adopted_project(root)
-            native_root = adopted / ".literate" / "native-projects"
+            native_root = adopted / "litai" / ".literate" / "native-projects"
             native_root.mkdir(parents=True, exist_ok=True)
 
             # Direct child of .literate/native-projects is permitted even when

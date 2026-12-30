@@ -130,7 +130,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
         )
 
     def _registered_cache(self, project: Path) -> Path:
-        child = project / ".literate/native-projects/library"
+        child = project / "litai/.literate/native-projects/library"
         ProjectConfigurationStore(child).create(_definition(project_id="library"))
         register_native_project(load_project(project), child)
         cache = child / "generated/committed-source-cache/module.js"
@@ -218,12 +218,20 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX exclusive rename")
     def test_converted_release_policy_placement_preserves_authority_and_rollback(self):
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
         from tests.support.fixtures_test_schema_catalog import V2_ROOT, SchemaCatalog
 
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory).resolve()
             project = workspace / "consumer"
-            shutil.copytree(self.template, project)
+            _legacy_project(project)
+            _adapter().initialize(
+                project,
+                flavor_selectors=_selectors(project),
+                source_intelligence_provider="none",
+                convert=True,
+                layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+            )
             if not (project / CatalogImportsFile.PATH).exists():
                 CatalogImportsFile(()).save(project)
             policy = project / "literate.release.json"
@@ -331,9 +339,18 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX exclusive rename")
     def test_public_layout_migration_edits_only_reviewed_link_and_rolls_back(self):
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory).resolve() / "consumer"
-            shutil.copytree(self.template, project)
+            _legacy_project(project)
+            _adapter().initialize(
+                project,
+                flavor_selectors=_selectors(project),
+                source_intelligence_provider="none",
+                convert=True,
+                layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+            )
             imports = project / CatalogImportsFile.PATH
             if not imports.exists():
                 CatalogImportsFile(()).save(project)
@@ -484,12 +501,12 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
             alias = project / "retained-alias"
             try:
                 alias.symlink_to(
-                    project / "components/legacy-project-wrapper",
+                    project / "litai/components/legacy-project-wrapper",
                     target_is_directory=True,
                 )
             except (OSError, NotImplementedError):
                 self.skipTest("directory symlinks are unavailable on this host")
-            lift = project / ".literate/legacy-lift-shift.json"
+            lift = project / "litai/.literate/legacy-lift-shift.json"
             document = json.loads(lift.read_bytes())
             document["implementation_directory"] = "retained-alias/implementation"
             lift.write_bytes(canonical_json_bytes(document))
@@ -576,7 +593,8 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
             self.assertEqual(current["result"]["state"], "current")
 
             implementation = (
-                project / "components/legacy-project-wrapper/implementation/app.py"
+                project
+                / "litai/components/legacy-project-wrapper/implementation/app.py"
             )
             implementation.write_text("print('changed')\n", encoding="utf-8")
             status, stale = _invoke(
@@ -590,10 +608,19 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
             self.assertEqual(stale["error"]["code"], "project.test_receipt_stale")
 
     def test_contained_retained_receipt_renews_from_explicit_evidence_location(self):
+        from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
+
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory).resolve()
             project = workspace / "converted"
-            shutil.copytree(self.template, project, symlinks=True)
+            _legacy_project(project)
+            _adapter().initialize(
+                project,
+                flavor_selectors=_selectors(project),
+                source_intelligence_provider="none",
+                convert=True,
+                layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
+            )
             implementation = project / LEGACY_WRAPPER_COMPONENT / "implementation"
             workflow = project / ".github/workflows/host.yml"
             workflow.parent.mkdir(parents=True, exist_ok=True)
@@ -852,7 +879,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
             project = root / "converted"
             shutil.copytree(self.template, project, symlinks=True)
             implementation = (
-                project / "components/legacy-project-wrapper/implementation"
+                project / "litai/components/legacy-project-wrapper/implementation"
             )
             (implementation / "Makefile").write_text(
                 "build:\n"
@@ -924,14 +951,14 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
             project = root / "converted"
             shutil.copytree(self.template, project, symlinks=True)
 
-            parity_path = project / ".literate" / "legacy-wrapper-parity.json"
+            parity_path = project / "litai" / ".literate" / "legacy-wrapper-parity.json"
             parity_document = json.loads(parity_path.read_text(encoding="utf-8"))
             self.assertEqual(parity_document["schema"], HARNESS_PARITY_SCHEMA)
             self.assertEqual(parity_document["state"], "passed")
             parity_document["schema"] = LEGACY_WRAPPER_PARITY_SCHEMA_V1
             parity_path.write_bytes(canonical_json_bytes(parity_document) + b"\n")
 
-            inventory_path = project / ".literate" / "harness-inventory.json"
+            inventory_path = project / "litai" / ".literate" / "harness-inventory.json"
             inventory_document = json.loads(inventory_path.read_text(encoding="utf-8"))
             original_source_scope = inventory_document["source_scope"]
             self.assertIsInstance(original_source_scope, dict)
@@ -942,7 +969,7 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
             # policy emitted by retained_harness_receipt_policy(inventory) for
             # the now-0.9.0-shaped inventory, so the only gaps under test are
             # the parity schema and the missing source scope.
-            project_path = project / PROJECT_FILENAME
+            project_path = project / "litai" / PROJECT_FILENAME
             project_document = json.loads(project_path.read_text(encoding="utf-8"))
             project_document["test_receipt_policy"] = retained_harness_receipt_policy(
                 inventory_document
@@ -968,8 +995,10 @@ class RetainedHarnessReceiptTests(unittest.TestCase):
 
             migration = migrate_retained_evidence(project)
 
-            self.assertIn(".literate/legacy-wrapper-parity.json", migration.migrated)
-            self.assertIn(".literate/harness-inventory.json", migration.migrated)
+            self.assertIn(
+                "litai/.literate/legacy-wrapper-parity.json", migration.migrated
+            )
+            self.assertIn("litai/.literate/harness-inventory.json", migration.migrated)
 
             migrated_parity = json.loads(parity_path.read_text(encoding="utf-8"))
             self.assertEqual(migrated_parity["schema"], HARNESS_PARITY_SCHEMA)

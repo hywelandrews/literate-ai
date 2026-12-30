@@ -116,7 +116,7 @@ class AdoptedPromotionFixture:
             )
             self.assertEqual(stage["stage"], "retained")
 
-            source = adopted / "components/legacy-project-wrapper/implementation"
+            source = adopted / "litai/components/legacy-project-wrapper/implementation"
             original = {
                 path.relative_to(source): path.read_bytes()
                 for path in source.rglob("*")

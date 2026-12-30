@@ -7,9 +7,7 @@ display_name: "Portable Windows Host"
 primary_axis: "platform.os"
 target: "windows"
 secondary_constraints: []
-applicable_capabilities:
-  - "application.portable-json"
-  - "sample.portable-app"
+applicable_capabilities: ["*"]
 provides:
   - name: "platform.os.windows"
     version: "1.0.0"

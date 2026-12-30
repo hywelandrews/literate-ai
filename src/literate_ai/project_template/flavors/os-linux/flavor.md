@@ -7,9 +7,7 @@ display_name: "Portable Linux Host"
 primary_axis: "platform.os"
 target: "linux"
 secondary_constraints: []
-applicable_capabilities:
-  - "application.portable-json"
-  - "sample.portable-app"
+applicable_capabilities: ["*"]
 provides:
   - name: "platform.os.linux"
     version: "1.0.0"

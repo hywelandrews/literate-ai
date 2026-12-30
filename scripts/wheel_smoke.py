@@ -1749,7 +1749,7 @@ def assert_installed_operator_golden_paths(
         )
     # Exercise an older adopted project's default shim selection through the
     # installed status CLI without changing the qualified golden-path receipt.
-    manifest_path = adopted_project / "literate.project.json"
+    manifest_path = adopted_project / "litai/literate.project.json"
     original_manifest = manifest_path.read_bytes()
     adopted_definition = json.loads(original_manifest)
     selectors = adopted_definition.get("default_flavor_selectors")
@@ -1757,8 +1757,10 @@ def assert_installed_operator_golden_paths(
     if (
         not isinstance(selectors, list)
         or "+flavor://literate-ai/build-make" not in selectors
-        or "flavors" not in adopted_definition.get("flavor_roots", [])
-        or not (adopted_project / "flavors/legacy-project-shim/flavor.md").is_file()
+        or "litai/flavors" not in adopted_definition.get("flavor_roots", [])
+        or not (
+            adopted_project / "litai/flavors/legacy-project-shim/flavor.md"
+        ).is_file()
     ):
         raise RuntimeError("installed adoption omitted the project-local shim fixture")
     adopted_definition["default_flavor_selectors"] = [
@@ -2046,23 +2048,20 @@ def assert_installed_agent_bootstrap(
 
     script = project / "litai/scripts/bootstrap_litai.py"
     guide = project / "litai/docs/user/bootstrap.md"
-    skill = (project / "litai/SKILL.md").read_text(encoding="utf-8")
-    entrypoints = [
-        (project / name).read_text(encoding="utf-8")
-        for name in ("AGENTS.md", "CLAUDE.md")
-    ]
+    skill_path = project / "litai/SKILL.md"
+    skill = skill_path.read_text(encoding="utf-8")
     if (
         not script.is_file()
         or not guide.is_file()
         or "docs/user/bootstrap.md" not in skill
         or skill.index("docs/user/bootstrap.md") > skill.index("`litai doctor`")
-        or any("litai/SKILL.md" not in entrypoint for entrypoint in entrypoints)
+        or any((project / name).exists() for name in ("AGENTS.md", "CLAUDE.md"))
     ):
         raise RuntimeError("installed project omitted its pre-CLI bootstrap route")
 
     manifest_path = project / "litai/literate.project.json"
     original_manifest = manifest_path.read_bytes()
-    original_agents = (project / "AGENTS.md").read_bytes()
+    original_skill = skill_path.read_bytes()
 
     def probe(*, executable: Path | None, missing_path: bool = False) -> dict:
         arguments = [
@@ -2123,7 +2122,7 @@ def assert_installed_agent_bootstrap(
         or incompatible.get("ok") is not False
         or incompatible.get("exit_code") != 1
         or manifest_path.read_bytes() != original_manifest
-        or (project / "AGENTS.md").read_bytes() != original_agents
+        or skill_path.read_bytes() != original_skill
     ):
         raise RuntimeError(
             "installed bootstrap did not preserve pin and state gates: "
@@ -3169,7 +3168,7 @@ def _main() -> int:
                 f"os-{host_flavor}",
             )
             starter_assets = (
-                "CHANGELOG.md",
+                "litai/CHANGELOG.md",
                 "litai/literate.release.json",
                 "litai/docs/roadmap/active-work.md",
                 "litai/docs/user/test-matrix.md",

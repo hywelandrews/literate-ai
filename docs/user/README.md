@@ -61,9 +61,10 @@ Start with [Getting started](getting-started.md) for a runnable tour, then use
 below are task-specific follow-ons.
 
 Use [current features and release posture](current-features.md) when you need the
-version-aware answer: `main` is the 1.6.0 development line, and 1.5.0 is the latest
-published release (consolidating the 1.4.0 program with full Linux, macOS, and Windows
-Tier 3 qualification). The
+version-aware answer: `main` is the 1.7.0 development line, and the active stable
+release line is 1.6.x (see the
+[release page](https://github.com/jordanhubbard/literate-ai/releases/latest) for
+the latest published release). The
 [visual labs](https://github.com/jordanhubbard/literate-ai/blob/main/labs) provide the shortest playful route from one Component to a
 multimedia Component DAG.
 

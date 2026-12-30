@@ -82,6 +82,7 @@ from literate_ai.adapters.repository_lineage import (
 )
 from literate_ai.adapters.retained_layout import (
     LEGACY_WRAPPER_COMPONENT,
+    LEGACY_WRAPPER_SHIM_SELECTOR,
     RETAINED_LAYOUT_PATH,
     RetainedLayoutDeclaration,
     RetainedLayoutError,
@@ -714,6 +715,8 @@ def plan_convert(
     implementation_directory: str | None = None,
     wrapper_component: str | None = None,
     explicit_build_command: str | None = None,
+    layout: Any = None,
+    agent_entrypoints: tuple[str, ...] | None = None,
 ) -> dict[str, object]:
     """Inspect a live tree and report convert readiness without writing files."""
 
@@ -722,6 +725,23 @@ def plan_convert(
             "project.init_target_invalid",
             "convert plan target must be an existing project directory",
         )
+    from literate_ai.adapters.project_scaffold_placement import (
+        _ROOT_DELEGATES,
+        ScaffoldLayout,
+    )
+
+    effective_layout = (
+        layout
+        if isinstance(layout, ScaffoldLayout)
+        else ScaffoldLayout.DERIVED_CONTAINED
+    )
+    contained = effective_layout is ScaffoldLayout.DERIVED_CONTAINED
+    framework_prefix = "litai/" if contained else ""
+    requested_entrypoints = (
+        tuple(agent_entrypoints)
+        if agent_entrypoints is not None
+        else (() if contained else _ROOT_DELEGATES)
+    )
     selected_placement = (
         implementation_directory is not None or wrapper_component is not None
     )
@@ -731,9 +751,16 @@ def plan_convert(
         from .harness_inventory import HARNESS_WRAPPER_FILENAME, legacy_shim_authority
         from .lifecycle_lock import project_lifecycle_lock_path
 
-        selected_wrapper = (
-            LEGACY_WRAPPER_COMPONENT if wrapper_component is None else wrapper_component
-        )
+        if wrapper_component is None:
+            selected_wrapper = f"{framework_prefix}{LEGACY_WRAPPER_COMPONENT}"
+        elif (
+            contained
+            and wrapper_component.startswith("components/")
+            and len(Path(wrapper_component).parts) == 2
+        ):
+            selected_wrapper = f"litai/{wrapper_component}"
+        else:
+            selected_wrapper = wrapper_component
         selected_implementation = (
             implementation_directory
             if implementation_directory is not None
@@ -756,27 +783,29 @@ def plan_convert(
             .relative_to(root.resolve(strict=True))
             .as_posix()
         )
+        if contained and not runtime_primary.startswith("litai/"):
+            runtime_primary = f"litai/{runtime_primary}"
         reserved = {
             runtime_primary,
             runtime_primary + ".owner.json",
             selected.wrapper_component,
-            PROJECT_FILENAME,
-            INITIALIZATION_ORIGIN_FILE,
-            INITIALIZATION_BASELINE_FILE,
-            RETAINED_LAYOUT_PATH,
-            ".literate/imports.json",
-            ".literate/harness-inventory.json",
-            ".literate/legacy-harness-baseline.json",
-            ".literate/legacy-wrapper-parity.json",
-            ".literate/legacy-lift-shift.json",
-            ".literate/initial-retained-source.json",
-            HARNESS_WRAPPER_FILENAME,
-            REPOSITORY_PARENT_FILE,
-            REPOSITORY_LINEAGE_FILE,
-            "verification/current.json",
-            "docs/decisions/0001-legacy-project-lift-and-shift.md",
-            "docs/decisions/0002-native-literate-ai-rewrite.md",
-            "docs/roadmap/native-rewrite-program.md",
+            f"{framework_prefix}{PROJECT_FILENAME}",
+            f"{framework_prefix}{INITIALIZATION_ORIGIN_FILE}",
+            f"{framework_prefix}{INITIALIZATION_BASELINE_FILE}",
+            f"{framework_prefix}{RETAINED_LAYOUT_PATH}",
+            f"{framework_prefix}.literate/imports.json",
+            f"{framework_prefix}.literate/harness-inventory.json",
+            f"{framework_prefix}.literate/legacy-harness-baseline.json",
+            f"{framework_prefix}.literate/legacy-wrapper-parity.json",
+            f"{framework_prefix}.literate/legacy-lift-shift.json",
+            f"{framework_prefix}.literate/initial-retained-source.json",
+            f"{framework_prefix}{HARNESS_WRAPPER_FILENAME}",
+            f"{framework_prefix}{REPOSITORY_PARENT_FILE}",
+            f"{framework_prefix}{REPOSITORY_LINEAGE_FILE}",
+            f"{framework_prefix}verification/current.json",
+            f"{framework_prefix}docs/decisions/0001-legacy-project-lift-and-shift.md",
+            f"{framework_prefix}docs/decisions/0002-native-literate-ai-rewrite.md",
+            f"{framework_prefix}docs/roadmap/native-rewrite-program.md",
             # This renderer owns the shim's actual output coordinates. Its
             # filenames do not depend on which baseline phases later qualify.
             *legacy_shim_authority(
@@ -784,8 +813,13 @@ def plan_convert(
                 {"phases": []},
                 wrapper_component=selected.wrapper_component,
             ),
-            *(_TEMPLATE_FILES),
-            *(_STARTER_DOCS),
+            *(
+                f"{framework_prefix}{item}"
+                for item in _TEMPLATE_FILES
+                if item not in _ROOT_DELEGATES and item != "CHANGELOG.md"
+            ),
+            *requested_entrypoints,
+            *(f"{framework_prefix}{item}" for item in _STARTER_DOCS),
         }
         if os.name != "nt":
             from .retained_layout_inventory import observe_original_retained_namespace
@@ -3101,6 +3135,7 @@ class FilesystemProjectInitializationAdapter:
         implementation_directory: str | None = None,
         wrapper_component: str | None = None,
         layout: Any = None,
+        agent_entrypoints: tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
         try:
             baseline_timeout_seconds = validate_harness_command_timeout(
@@ -3171,6 +3206,9 @@ class FilesystemProjectInitializationAdapter:
             KNOWN_FLAVOR_SELECTORS[selector.removeprefix("+")]
             for selector in flavor_selectors
         }
+        if convert and "platform.os" not in active_flavor_axes:
+            flavor_selectors = (*flavor_selectors, host_platform_selector())
+            active_flavor_axes.add("platform.os")
         missing_starter_axes = (
             {"implementation.language-ecosystem", "platform.os"} - active_flavor_axes
             if not empty
@@ -3234,6 +3272,33 @@ class FilesystemProjectInitializationAdapter:
                 "project.convert_monorepo_baseline_required",
                 "refined monorepo conversion requires explicit baseline execution",
             )
+        from literate_ai.adapters.project_scaffold_placement import (
+            _ROOT_DELEGATES,
+            ScaffoldLayout,
+            ScaffoldPlacementError,
+            project_scaffold_placement,
+        )
+
+        effective_layout = (
+            layout
+            if isinstance(layout, ScaffoldLayout)
+            else ScaffoldLayout.DERIVED_CONTAINED
+        )
+        contained = effective_layout is ScaffoldLayout.DERIVED_CONTAINED
+        framework_prefix = "litai/" if contained else ""
+        framework_root = resolved_target / "litai" if contained else resolved_target
+
+        def _fw_rel(logical: str) -> str:
+            return f"{framework_prefix}{logical}" if contained else logical
+
+        def _fw_path(logical: str) -> Path:
+            return framework_root.joinpath(*Path(logical).parts)
+
+        requested_entrypoints = (
+            tuple(agent_entrypoints)
+            if agent_entrypoints is not None
+            else (() if contained else _ROOT_DELEGATES)
+        )
         selected_layout: RetainedLayoutSelection | None = None
         if convert:
             # Adopting an existing repository: inspect in place first. Mutate only
@@ -3264,6 +3329,8 @@ class FilesystemProjectInitializationAdapter:
                 implementation_directory=implementation_directory,
                 wrapper_component=wrapper_component,
                 explicit_build_command=explicit_build_command,
+                layout=effective_layout,
+                agent_entrypoints=requested_entrypoints,
             )
             placement = convert_readiness.get("retained_placement")
             if isinstance(placement, dict):
@@ -3297,9 +3364,7 @@ class FilesystemProjectInitializationAdapter:
                     "conversion is blocked until missing catalog entries are authored"
                     + (f": {preview}" if preview else ""),
                 )
-            interrupted = resolved_target.joinpath(
-                *Path(INITIALIZATION_BASELINE_FILE).parts
-            ).is_file()
+            interrupted = _fw_path(INITIALIZATION_BASELINE_FILE).is_file()
         elif resolved_target.exists():
             _require_initializable_target(resolved_target)
         authoring = self.prepare_authoring(
@@ -3349,7 +3414,12 @@ class FilesystemProjectInitializationAdapter:
         }
         active_flavors = initialization_flavor_directories(flavor_selectors)
         _validate_template_skill_catalog(active_flavors)
-        template_files = render_initialization_template_files(active_flavors)
+        template_files = tuple(
+            item
+            for item in render_initialization_template_files(active_flavors)
+            if (item.path not in _ROOT_DELEGATES or item.path in requested_entrypoints)
+            and not (convert and item.path == "CHANGELOG.md")
+        )
         from literate_ai.application.roadmap_dependencies import RoadmapDependencyError
 
         from .roadmap_dependencies import require_project_roadmap_acyclic
@@ -3433,8 +3503,16 @@ class FilesystemProjectInitializationAdapter:
         active_wrapper_component = (
             selected_layout.wrapper_component
             if selected_layout is not None
-            else LEGACY_WRAPPER_COMPONENT
+            else _fw_rel(LEGACY_WRAPPER_COMPONENT)
         )
+        if convert:
+            definition = replace(
+                definition,
+                component_flavor_selectors={
+                    **definition.component_flavor_selectors,
+                    active_wrapper_component: (LEGACY_WRAPPER_SHIM_SELECTOR,),
+                },
+            )
         if convert and not interrupted and not root_placement:
             # Quarantine is the first conversion mutation. Complete origin, parent,
             # lineage, inherited-catalog, binding, and local-template preflight before
@@ -3442,22 +3520,8 @@ class FilesystemProjectInitializationAdapter:
             # byte-for-byte untouched. Resume an interrupted scaffold without
             # quarantining its partial literate-ai evidence a second time (INIT-003).
             quarantine = _quarantine_existing_tree(resolved_target)
-        from literate_ai.adapters.project_scaffold_placement import (
-            ScaffoldLayout,
-            ScaffoldPlacementError,
-            project_scaffold_placement,
-        )
         from literate_ai.contracts import CatalogImportsFile as _InitCatalogImportsFile
 
-        effective_layout = (
-            layout
-            if isinstance(layout, ScaffoldLayout)
-            else (
-                ScaffoldLayout.LEGACY_ROOT_FIXTURE
-                if convert
-                else ScaffoldLayout.DERIVED_CONTAINED
-            )
-        )
         effective_empty = empty or convert
         inherited_starter = any(
             item.kind == "component" and item.name == "hello-component"
@@ -3479,6 +3543,11 @@ class FilesystemProjectInitializationAdapter:
                 destination
                 for destination in _TEMPLATE_FILES
                 if _include_template_file(destination, active_flavors)
+                and (
+                    destination not in _ROOT_DELEGATES
+                    or destination in requested_entrypoints
+                )
+                and not (convert and destination == "CHANGELOG.md")
             ),
             *(_STARTER_DOCS),
         }
@@ -3489,6 +3558,7 @@ class FilesystemProjectInitializationAdapter:
                 resolved_target,
                 planned_logical_files,
                 layout=effective_layout,
+                agent_entrypoints=requested_entrypoints,
             )
             if not convert:
                 placement.preflight_new_destination()
@@ -3499,8 +3569,6 @@ class FilesystemProjectInitializationAdapter:
                 )
         except ScaffoldPlacementError as exc:
             raise ProjectInitializationError(exc.code, exc.message) from exc
-        contained = effective_layout is ScaffoldLayout.DERIVED_CONTAINED
-        framework_root = resolved_target / "litai" if contained else resolved_target
 
         def _coord(logical: str) -> str:
             return placement.produced_coordinate(logical)
@@ -3597,18 +3665,19 @@ class FilesystemProjectInitializationAdapter:
             if path.is_dir() and not any(path.iterdir()):
                 (path / ".gitkeep").write_text("", encoding="utf-8")
                 if root_placement:
-                    root_gitkeeps.append(f"{relative}/.gitkeep")
-                    root_created_files.append(f"{relative}/.gitkeep")
+                    gitkeep_rel = _fw_rel(f"{relative}/.gitkeep")
+                    root_gitkeeps.append(gitkeep_rel)
+                    root_created_files.append(gitkeep_rel)
         if root_placement and harness_inventory_document is not None:
-            evidence_dir = resolved_target / ".literate"
+            evidence_dir = _fw_path(".literate")
             if not evidence_dir.exists():
                 root_created_dirs.append(evidence_dir)
-            evidence_dir.mkdir(exist_ok=True)
+            evidence_dir.mkdir(parents=True, exist_ok=True)
             inventory_path = evidence_dir / "harness-inventory.json"
             inventory_path.write_bytes(
                 canonical_json_bytes(harness_inventory_document) + b"\n"
             )
-            root_created_files.append(".literate/harness-inventory.json")
+            root_created_files.append(_fw_rel(".literate/harness-inventory.json"))
             try:
                 to_run = stages_requiring_execution(
                     harness_inventory_document, run_baseline=run_baseline
@@ -3647,16 +3716,18 @@ class FilesystemProjectInitializationAdapter:
                 baseline_path.write_bytes(
                     canonical_json_bytes(harness_baseline_document) + b"\n"
                 )
-                root_created_files.append(".literate/legacy-harness-baseline.json")
+                root_created_files.append(
+                    _fw_rel(".literate/legacy-harness-baseline.json")
+                )
                 wrapper_text = render_harness_wrapper(
                     harness_inventory_document,
                     legacy_directory=".",
                     legacy_root=resolved_target,
                 )
-                wrapper_path = resolved_target / HARNESS_WRAPPER_FILENAME
+                wrapper_path = _fw_path(HARNESS_WRAPPER_FILENAME)
                 wrapper_path.write_text(wrapper_text, encoding="utf-8", newline="\n")
-                harness_wrapper_path = HARNESS_WRAPPER_FILENAME
-                root_created_files.append(HARNESS_WRAPPER_FILENAME)
+                harness_wrapper_path = _fw_rel(HARNESS_WRAPPER_FILENAME)
+                root_created_files.append(harness_wrapper_path)
                 shim_authority = legacy_shim_authority(
                     harness_inventory_document,
                     harness_baseline_document,
@@ -3682,12 +3753,15 @@ class FilesystemProjectInitializationAdapter:
                     timeout_seconds=baseline_timeout_seconds,
                     diagnostic_limit_chars=baseline_diagnostic_chars,
                     workspace_links=harness_workspace_links,
+                    wrapper_path=wrapper_path,
                 )
                 parity_path = evidence_dir / "legacy-wrapper-parity.json"
                 parity_path.write_bytes(
                     canonical_json_bytes(harness_parity_document) + b"\n"
                 )
-                root_created_files.append(".literate/legacy-wrapper-parity.json")
+                root_created_files.append(
+                    _fw_rel(".literate/legacy-wrapper-parity.json")
+                )
             except (HarnessBaselineError, HarnessWorkspaceError) as exc:
                 for rel in reversed(root_created_files):
                     candidate = resolved_target.joinpath(*Path(rel).parts)
@@ -3774,8 +3848,8 @@ class FilesystemProjectInitializationAdapter:
                     harness_inventory_document
                 ),
             )
-            evidence_dir = resolved_target / ".literate"
-            evidence_dir.mkdir(exist_ok=True)
+            evidence_dir = _fw_path(".literate")
+            evidence_dir.mkdir(parents=True, exist_ok=True)
             inventory_path = evidence_dir / "harness-inventory.json"
             inventory_path.write_bytes(
                 canonical_json_bytes(harness_inventory_document) + b"\n"
@@ -3828,9 +3902,9 @@ class FilesystemProjectInitializationAdapter:
                     legacy_directory=str(quarantine["directory"]),
                     legacy_root=resolved_target / str(quarantine["directory"]),
                 )
-                wrapper_path = resolved_target / HARNESS_WRAPPER_FILENAME
+                wrapper_path = _fw_path(HARNESS_WRAPPER_FILENAME)
                 wrapper_path.write_text(wrapper_text, encoding="utf-8", newline="\n")
-                harness_wrapper_path = HARNESS_WRAPPER_FILENAME
+                harness_wrapper_path = _fw_rel(HARNESS_WRAPPER_FILENAME)
                 shim_authority = legacy_shim_authority(
                     harness_inventory_document,
                     harness_baseline_document,
@@ -3849,6 +3923,7 @@ class FilesystemProjectInitializationAdapter:
                     timeout_seconds=baseline_timeout_seconds,
                     diagnostic_limit_chars=baseline_diagnostic_chars,
                     workspace_links=harness_workspace_links,
+                    wrapper_path=wrapper_path,
                 )
                 parity_path = evidence_dir / "legacy-wrapper-parity.json"
                 parity_path.write_bytes(
@@ -3884,9 +3959,9 @@ class FilesystemProjectInitializationAdapter:
         if harness_wrapper_path is not None:
             created.extend(
                 (
-                    ".literate/harness-inventory.json",
-                    ".literate/legacy-harness-baseline.json",
-                    ".literate/legacy-wrapper-parity.json",
+                    _fw_rel(".literate/harness-inventory.json"),
+                    _fw_rel(".literate/legacy-harness-baseline.json"),
+                    _fw_rel(".literate/legacy-wrapper-parity.json"),
                     harness_wrapper_path,
                 )
             )
@@ -3906,8 +3981,10 @@ class FilesystemProjectInitializationAdapter:
         ):
             baseline_identity = canonical_identity(harness_baseline_document).uri
             phase_11_identity = canonical_identity(harness_parity_document).uri
-            adr_relative = "docs/decisions/0001-legacy-project-lift-and-shift.md"
-            adr_file = resolved_target / adr_relative
+            adr_relative = _fw_rel(
+                "docs/decisions/0001-legacy-project-lift-and-shift.md"
+            )
+            adr_file = resolved_target.joinpath(*Path(adr_relative).parts)
             adr_file.parent.mkdir(parents=True, exist_ok=True)
             adr_file.write_text(
                 render_lift_shift_adr(
@@ -3921,8 +3998,12 @@ class FilesystemProjectInitializationAdapter:
             created.append(adr_relative)
             # Write provisional origin/baseline and layout so structural
             # resolution validates root ownership during native rewrite prep.
+            provisional_origin_rel = _fw_rel(INITIALIZATION_ORIGIN_FILE)
+            provisional_baseline_rel = _fw_rel(INITIALIZATION_BASELINE_FILE)
+            retained_layout_rel = _fw_rel(RETAINED_LAYOUT_PATH)
+            lift_shift_rel = _fw_rel(".literate/legacy-lift-shift.json")
             provisional_origin = resolved_target.joinpath(
-                *Path(INITIALIZATION_ORIGIN_FILE).parts
+                *Path(provisional_origin_rel).parts
             )
             provisional_origin.write_bytes(
                 canonical_json_bytes(origin.to_dict()) + b"\n"
@@ -3930,10 +4011,10 @@ class FilesystemProjectInitializationAdapter:
             provisional_created = sorted(
                 set(created)
                 | {
-                    INITIALIZATION_ORIGIN_FILE,
-                    INITIALIZATION_BASELINE_FILE,
-                    RETAINED_LAYOUT_PATH,
-                    ".literate/legacy-lift-shift.json",
+                    provisional_origin_rel,
+                    provisional_baseline_rel,
+                    retained_layout_rel,
+                    lift_shift_rel,
                 }
             )
             provisional_baseline = _initialization_baseline(
@@ -3945,9 +4026,9 @@ class FilesystemProjectInitializationAdapter:
                     if (resolved_target / rel).is_file()
                 ],
             )
-            resolved_target.joinpath(
-                *Path(INITIALIZATION_BASELINE_FILE).parts
-            ).write_bytes(canonical_json_bytes(provisional_baseline.to_dict()) + b"\n")
+            resolved_target.joinpath(*Path(provisional_baseline_rel).parts).write_bytes(
+                canonical_json_bytes(provisional_baseline.to_dict()) + b"\n"
+            )
             provisional_owned = sorted(
                 {
                     rel
@@ -3956,10 +4037,10 @@ class FilesystemProjectInitializationAdapter:
                 }
                 | {
                     p.relative_to(resolved_target).as_posix()
-                    for p in (resolved_target / ".literate").rglob("*")
+                    for p in evidence_dir.rglob("*")
                     if p.is_file()
                 }
-                | {RETAINED_LAYOUT_PATH, ".literate/legacy-lift-shift.json"}
+                | {retained_layout_rel, lift_shift_rel}
             )
             provisional_declaration = RetainedLayoutDeclaration(
                 wrapper_component=active_wrapper_component,
@@ -3967,7 +4048,7 @@ class FilesystemProjectInitializationAdapter:
                 framework_owned_paths=tuple(provisional_owned),
                 previous_layout_identity=None,
             )
-            (resolved_target / RETAINED_LAYOUT_PATH).write_bytes(
+            _fw_path(RETAINED_LAYOUT_PATH).write_bytes(
                 canonical_json_bytes(provisional_declaration.to_dict()) + b"\n"
             )
             harness_lift_shift_document = {
@@ -3986,9 +4067,11 @@ class FilesystemProjectInitializationAdapter:
             (evidence_dir / "legacy-lift-shift.json").write_bytes(
                 canonical_json_bytes(harness_lift_shift_document) + b"\n"
             )
-            created.extend((RETAINED_LAYOUT_PATH, ".literate/legacy-lift-shift.json"))
+            created.extend((retained_layout_rel, lift_shift_rel))
             native_rewrite_program = prepare_native_rewrite_program(
-                harness_lift_shift_document, project_root=resolved_target
+                harness_lift_shift_document,
+                project_root=resolved_target,
+                framework_root=framework_root,
             )
             created.extend(
                 (
@@ -4032,13 +4115,14 @@ class FilesystemProjectInitializationAdapter:
                         else None
                     ),
                     layout_declaration=selected_declaration,
+                    framework_root=framework_root,
                 )
             except Exception as exc:
                 code = getattr(exc, "code", "project.convert_lift_shift_failed")
                 target_impl_rel = (
                     selected_layout.implementation_directory
                     if selected_layout is not None
-                    else "components/legacy-project-wrapper/implementation"
+                    else _fw_rel("components/legacy-project-wrapper/implementation")
                 )
                 try:
                     implementation = resolved_target.joinpath(
@@ -4073,18 +4157,20 @@ class FilesystemProjectInitializationAdapter:
                     ),
                 ) from exc
             if selected_declaration is not None:
-                (resolved_target / RETAINED_LAYOUT_PATH).write_bytes(
+                _fw_path(RETAINED_LAYOUT_PATH).write_bytes(
                     canonical_json_bytes(selected_declaration.to_dict()) + b"\n"
                 )
-                created.append(RETAINED_LAYOUT_PATH)
+                created.append(_fw_rel(RETAINED_LAYOUT_PATH))
             lift_shift_path = evidence_dir / "legacy-lift-shift.json"
             lift_shift_path.write_bytes(
                 canonical_json_bytes(harness_lift_shift_document) + b"\n"
             )
             adr_path = str(harness_lift_shift_document["adr"])
-            created.extend((".literate/legacy-lift-shift.json", adr_path))
+            created.extend((_fw_rel(".literate/legacy-lift-shift.json"), adr_path))
             native_rewrite_program = prepare_native_rewrite_program(
-                harness_lift_shift_document, project_root=resolved_target
+                harness_lift_shift_document,
+                project_root=resolved_target,
+                framework_root=framework_root,
             )
             created.extend(
                 (
@@ -4134,16 +4220,14 @@ class FilesystemProjectInitializationAdapter:
                 finally:
                     monorepo_staging.cleanup()
                     monorepo_staging = None
-                for path in resolved_target.joinpath(
-                    *Path(".literate/monorepo-components").parts
-                ).rglob("*"):
+                for path in _fw_path(".literate/monorepo-components").rglob("*"):
                     if path.is_file():
                         created.append(path.relative_to(resolved_target).as_posix())
                 for name in monorepo_components_document["components"]:
                     created.extend(
                         (
-                            f"components/{name}/component.md",
-                            f"components/{name}/binding.json",
+                            _fw_rel(f"components/{name}/component.md"),
+                            _fw_rel(f"components/{name}/binding.json"),
                         )
                     )
         # In convert mode the project already has its own structure; never add the
@@ -4225,9 +4309,9 @@ class FilesystemProjectInitializationAdapter:
             pre_lock_owned = sorted(
                 {
                     *(item.path for item in baseline.files),
-                    INITIALIZATION_BASELINE_FILE,
-                    RETAINED_LAYOUT_PATH,
-                    ".literate/legacy-lift-shift.json",
+                    baseline_coord,
+                    _fw_rel(RETAINED_LAYOUT_PATH),
+                    _fw_rel(".literate/legacy-lift-shift.json"),
                 }
             )
             pre_lock_decl = RetainedLayoutDeclaration(
@@ -4236,7 +4320,7 @@ class FilesystemProjectInitializationAdapter:
                 framework_owned_paths=tuple(pre_lock_owned),
                 previous_layout_identity=None,
             )
-            (resolved_target / RETAINED_LAYOUT_PATH).write_bytes(
+            _fw_path(RETAINED_LAYOUT_PATH).write_bytes(
                 canonical_json_bytes(pre_lock_decl.to_dict()) + b"\n"
             )
             if harness_lift_shift_document is not None:
@@ -4244,7 +4328,7 @@ class FilesystemProjectInitializationAdapter:
                     **harness_lift_shift_document,
                     "layout_identity": pre_lock_decl.identity,
                 }
-                (resolved_target / ".literate/legacy-lift-shift.json").write_bytes(
+                _fw_path(".literate/legacy-lift-shift.json").write_bytes(
                     canonical_json_bytes(harness_lift_shift_document) + b"\n"
                 )
         if harness_inventory_document is not None:
@@ -4255,8 +4339,10 @@ class FilesystemProjectInitializationAdapter:
                 update_component_lock(
                     wrapper_dir,
                     target_name="host",
-                    flavor_selectors=("+flavor://legacy-adoption/build-legacy-shim",),
-                    flavor_roots=(resolved_target / "flavors",),
+                    flavor_selectors=definition.component_flavor_selectors[
+                        active_wrapper_component
+                    ],
+                    flavor_roots=(framework_root / "flavors",),
                 )
             except (
                 ComponentLockPlanningError,
@@ -4278,12 +4364,10 @@ class FilesystemProjectInitializationAdapter:
             for name in monorepo_components_document["components"]:
                 try:
                     update_component_lock(
-                        resolved_target / "components" / name,
+                        framework_root / "components" / name,
                         target_name="host",
-                        flavor_selectors=(
-                            "+flavor://legacy-adoption/build-legacy-shim",
-                        ),
-                        flavor_roots=(resolved_target / "flavors",),
+                        flavor_selectors=(LEGACY_WRAPPER_SHIM_SELECTOR,),
+                        flavor_roots=(framework_root / "flavors",),
                     )
                 except (
                     ComponentLockPlanningError,
@@ -4297,8 +4381,10 @@ class FilesystemProjectInitializationAdapter:
                     ) from exc
                 created.extend(
                     (
-                        f"components/{name}/component.lock.json",
-                        f"components/{name}/component.resolution-audit.host.json",
+                        _fw_rel(f"components/{name}/component.lock.json"),
+                        _fw_rel(
+                            f"components/{name}/component.resolution-audit.host.json"
+                        ),
                     )
                 )
         if (
@@ -4378,10 +4464,10 @@ class FilesystemProjectInitializationAdapter:
             pre_validate_owned = sorted(
                 {
                     *created,
-                    RETAINED_LAYOUT_PATH,
-                    ".literate/legacy-lift-shift.json",
-                    ".literate/initialization-origin.json",
-                    ".literate/initialization-baseline.json",
+                    _fw_rel(RETAINED_LAYOUT_PATH),
+                    _fw_rel(".literate/legacy-lift-shift.json"),
+                    _fw_rel(INITIALIZATION_ORIGIN_FILE),
+                    _fw_rel(INITIALIZATION_BASELINE_FILE),
                 }
             )
             pre_validate_decl = RetainedLayoutDeclaration(
@@ -4390,7 +4476,7 @@ class FilesystemProjectInitializationAdapter:
                 framework_owned_paths=tuple(pre_validate_owned),
                 previous_layout_identity=None,
             )
-            (resolved_target / RETAINED_LAYOUT_PATH).write_bytes(
+            _fw_path(RETAINED_LAYOUT_PATH).write_bytes(
                 canonical_json_bytes(pre_validate_decl.to_dict()) + b"\n"
             )
             if harness_lift_shift_document is not None:
@@ -4398,7 +4484,7 @@ class FilesystemProjectInitializationAdapter:
                     **harness_lift_shift_document,
                     "layout_identity": pre_validate_decl.identity,
                 }
-                (resolved_target / ".literate/legacy-lift-shift.json").write_bytes(
+                _fw_path(".literate/legacy-lift-shift.json").write_bytes(
                     canonical_json_bytes(harness_lift_shift_document) + b"\n"
                 )
         try:
@@ -4505,7 +4591,7 @@ class FilesystemProjectInitializationAdapter:
                 }
                 | {
                     p.relative_to(resolved_target).as_posix()
-                    for p in (resolved_target / ".literate").rglob("*")
+                    for p in _fw_path(".literate").rglob("*")
                     if p.is_file()
                 }
             )
@@ -4515,11 +4601,11 @@ class FilesystemProjectInitializationAdapter:
                 framework_owned_paths=tuple(final_owned),
                 previous_layout_identity=None,
             )
-            (resolved_target / RETAINED_LAYOUT_PATH).write_bytes(
+            _fw_path(RETAINED_LAYOUT_PATH).write_bytes(
                 canonical_json_bytes(final_declaration.to_dict()) + b"\n"
             )
             harness_lift_shift_document["layout_identity"] = final_declaration.identity
-            (resolved_target / ".literate" / "legacy-lift-shift.json").write_bytes(
+            _fw_path(".literate/legacy-lift-shift.json").write_bytes(
                 canonical_json_bytes(harness_lift_shift_document) + b"\n"
             )
             resolve_structural_layout(resolved_target, harness_lift_shift_document)
@@ -4586,7 +4672,7 @@ class FilesystemProjectInitializationAdapter:
             "convert_quarantine": quarantine,
             "harness_inventory": (
                 {
-                    "path": ".literate/harness-inventory.json",
+                    "path": _fw_rel(".literate/harness-inventory.json"),
                     "finding_count": len(harness_inventory_document["findings"]),
                     "commands": sorted(harness_inventory_document["commands"]),
                     "workspace_link_destinations": list(
@@ -4603,7 +4689,7 @@ class FilesystemProjectInitializationAdapter:
             "shim_authority": sorted(shim_authority_paths),
             "harness_baseline": (
                 {
-                    "path": ".literate/legacy-harness-baseline.json",
+                    "path": _fw_rel(".literate/legacy-harness-baseline.json"),
                     "state": harness_baseline_document["state"],
                     "phase_count": harness_baseline_document["phase_count"],
                     "timeout_seconds": harness_baseline_document["timeout_seconds"],
@@ -4613,7 +4699,7 @@ class FilesystemProjectInitializationAdapter:
             ),
             "harness_parity": (
                 {
-                    "path": ".literate/legacy-wrapper-parity.json",
+                    "path": _fw_rel(".literate/legacy-wrapper-parity.json"),
                     "state": harness_parity_document["state"],
                     "phase_count": harness_parity_document["phase_count"],
                     "timeout_seconds": harness_parity_document["timeout_seconds"],
@@ -4623,7 +4709,7 @@ class FilesystemProjectInitializationAdapter:
             ),
             "lift_shift": (
                 {
-                    "path": ".literate/legacy-lift-shift.json",
+                    "path": _fw_rel(".literate/legacy-lift-shift.json"),
                     "state": harness_lift_shift_document["state"],
                     "implementation_directory": harness_lift_shift_document[
                         "implementation_directory"

@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from literate_ai.adapters.project_initialization import host_platform_selector
+from tests.support.fixtures_test_project_cli import invoke
 from tests.support.fixtures_test_project_update_adapter import _origin
 from tests.support.root_parent_adapter import RootParentProjectInitializationAdapter
 
@@ -36,16 +38,30 @@ class CargoWrapperAdoptionTests(unittest.TestCase):
                 initialization_origin_provider=lambda: _origin("a", "1.4.0"),
             ).initialize(root, convert=True, source_intelligence_provider="none")
             manifest = json.loads(
-                (root / "literate.project.json").read_text(encoding="utf-8")
+                (root / "litai" / "literate.project.json").read_text(encoding="utf-8")
             )
             self.assertIn(
                 "+flavor://literate-ai/lang-rust", manifest["default_flavor_selectors"]
             )
-            wrapper = root / "components/legacy-project-wrapper"
+            self.assertIn(
+                "+flavor://literate-ai/build-cargo",
+                manifest["default_flavor_selectors"],
+            )
+            self.assertEqual(
+                manifest["component_flavor_selectors"],
+                {
+                    "litai/components/legacy-project-wrapper": [
+                        "+flavor://legacy-adoption/build-legacy-shim"
+                    ]
+                },
+            )
+            wrapper = root / "litai" / "components/legacy-project-wrapper"
             self.assertEqual(
                 (wrapper / "implementation/src/main.rs").read_text(encoding="utf-8"),
                 original,
             )
+            status, response = invoke("lock", str(wrapper))
+            self.assertEqual(status, 0, response)
             lock = json.loads(
                 (wrapper / "component.lock.json").read_text(encoding="utf-8")
             )
@@ -55,7 +71,14 @@ class CargoWrapperAdoptionTests(unittest.TestCase):
                     slot["slot"]["axis"]: [item["value"] for item in slot["selected"]]
                     for slot in lock["nodes"][0]["target_flavor_selection"]["slots"]
                 },
-                {"build.system": ["legacy-shim"]},
+                {
+                    "build.system": ["legacy-shim"],
+                    "platform.os": [
+                        host_platform_selector().removeprefix(
+                            "+flavor://literate-ai/os-"
+                        )
+                    ],
+                },
             )
             self.assertEqual(result["harness_baseline"]["state"], "passed")
             self.assertEqual(result["harness_parity"]["state"], "passed")

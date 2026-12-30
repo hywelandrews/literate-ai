@@ -209,7 +209,7 @@ else:
         payload = self.root / "payload"
         write_generated_test_suite(payload, value)
         main = "int main() { return 0; }\n"
-        (payload / "source/main.cpp").write_text(main, encoding="utf-8")
+        (payload / "source/main.cpp").write_text(main, encoding="utf-8", newline="\n")
         result = CodingCliSourceGenerator(environment=self.environment).generate(
             value, output_root=self.root / "candidate"
         )

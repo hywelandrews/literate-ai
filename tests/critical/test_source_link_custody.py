@@ -297,3 +297,52 @@ class SourceLinkCustodyTests(unittest.TestCase):
         ):
             with self.assertRaises(SourceSnapshotError):
                 self.capture()
+
+    def test_unrelated_ancestor_child_creation_during_open_is_allowed(self):
+        real_open = os.open
+        triggered = False
+
+        def touch_sibling(path, flags, *args, **kwargs):
+            nonlocal triggered
+            if not triggered and path == self.root.name:
+                triggered = True
+                sibling = self.root / "unrelated-sibling"
+                sibling.write_bytes(b"sibling")
+                sibling.unlink()
+                current = self.root.stat()
+                os.utime(
+                    self.root,
+                    ns=(current.st_atime_ns, current.st_mtime_ns + 1_000_000_000),
+                )
+            return real_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(internal_links.os, "open", side_effect=touch_sibling):
+            digest, size, _ = internal_links.read_source_entry(
+                self.source, "src/main.c", symlink=False
+            )
+        self.assertTrue(triggered)
+        self.assertEqual(
+            digest, hashlib.sha256(b"int main(void) { return 0; }\n").hexdigest()
+        )
+        self.assertEqual(size, len(b"int main(void) { return 0; }\n"))
+
+    def test_ancestor_swap_during_open_is_refused(self):
+        real_open = os.open
+        swapped = False
+
+        def swap_ancestor(path, flags, *args, **kwargs):
+            nonlocal swapped
+            if not swapped and path == self.source.name:
+                swapped = True
+                self.source.rename(self.root / "retired-source")
+                self.source.mkdir()
+            return real_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(internal_links.os, "open", side_effect=swap_ancestor):
+            with self.assertRaisesRegex(
+                ValueError, "Source ancestor changed during open"
+            ):
+                internal_links.read_source_entry(
+                    self.source, "src/main.c", symlink=False
+                )
+        self.assertTrue(swapped)

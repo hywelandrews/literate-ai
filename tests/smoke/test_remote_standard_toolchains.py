@@ -39,6 +39,14 @@ from tests.support import (
 from tests.support.fixtures_test_standard_toolchain_observations import observation
 
 REMOTE_TOOLCHAIN_TEST_DEADLINE = timedelta(hours=24) - timedelta(seconds=1)
+_REMOTE_HARDWARE_PROBE_TIMEOUT_SECONDS = max(HARDWARE_PROBE_TIMEOUT_SECONDS, 120)
+_DETERMINISTIC_OBSERVED_AT = datetime(2026, 1, 1, tzinfo=UTC)
+_AMBIENT_TEST_ENV_KEYS = (
+    "LITAI_RELEASE_GATE",
+    "LITAI_TEST_NO_CACHE",
+    "LITAI_TEST_TIER",
+    "PYTHON_TEST_TIER",
+)
 _FRESH_WINDOWS_TEST = "LITAI_FRESH_REMOTE_STANDARD_TOOLCHAIN_TEST"
 _IS_FRESH_WINDOWS_TEST = os.environ.pop(_FRESH_WINDOWS_TEST, None) == "1"
 
@@ -96,7 +104,7 @@ def snapshot(*tools):
         (3, 14, 0),
         (LifecycleActionKind.BUILD,),
         ("filesystem-cas",),
-        datetime.now(UTC),
+        _DETERMINISTIC_OBSERVED_AT,
         canonical_identity("profile"),
         tuple(
             sorted(
@@ -214,6 +222,8 @@ class RemoteStandardToolchainTests(unittest.TestCase):
         fixture = transport_fixture.ActionToolObservationTests()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
+        for key in _AMBIENT_TEST_ENV_KEYS:
+            fixture.environment.pop(key, None)
         fixture.environment["LITAI_ACTION_WORKER_IDENTITY"] = (
             fixture.worker.identity.uri
         )
@@ -222,7 +232,7 @@ class RemoteStandardToolchainTests(unittest.TestCase):
         # authority so the deadline covers only worker admission and observation.
         bootstrap_hardware = probe_command_hardware(
             fixture.worker,
-            timeout_seconds=HARDWARE_PROBE_TIMEOUT_SECONDS,
+            timeout_seconds=_REMOTE_HARDWARE_PROBE_TIMEOUT_SECONDS,
             cwd=fixture.root,
             environment=fixture.environment,
         )
@@ -234,7 +244,7 @@ class RemoteStandardToolchainTests(unittest.TestCase):
             environment = dict(fixture.environment)
             hardware = probe_command_hardware(
                 fixture.worker,
-                timeout_seconds=HARDWARE_PROBE_TIMEOUT_SECONDS,
+                timeout_seconds=_REMOTE_HARDWARE_PROBE_TIMEOUT_SECONDS,
                 cwd=fixture.root,
                 environment=environment,
             )

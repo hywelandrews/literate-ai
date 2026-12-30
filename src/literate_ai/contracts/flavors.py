@@ -885,6 +885,25 @@ class FlavorDefinition:
             )
 
     @property
+    def allows_any_capability(self) -> bool:
+        return not self.applicable_capabilities or (
+            "*" in self.applicable_capabilities
+            and self.primary_axis
+            in (
+                FlavorAxis.PLATFORM_OS,
+                FlavorAxis.PLATFORM_ARCHITECTURE,
+                FlavorAxis.TOOLCHAIN,
+                FlavorAxis.ACCELERATOR,
+            )
+        )
+
+    def matches_slot(self, slot: FlavorSlot) -> bool:
+        return self.primary_axis is slot.axis and (
+            self.allows_any_capability
+            or slot.capability_contract in self.applicable_capabilities
+        )
+
+    @property
     def identity(self) -> ContentIdentity:
         return contract_identity(self)
 

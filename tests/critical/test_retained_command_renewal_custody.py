@@ -72,7 +72,9 @@ class RetainedCommandRenewalCustodyTests(unittest.TestCase):
         self.base = Path(temporary.name).resolve()
         self.root = self.base / "project"
         shutil.copytree(self.template, self.root, symlinks=True)
-        self.source = self.root / "components/legacy-project-wrapper/implementation"
+        self.source = (
+            self.root / "litai/components/legacy-project-wrapper/implementation"
+        )
         self.selection_path = self.base / "selection.json"
         self._write_selection(
             [
@@ -218,18 +220,23 @@ class RetainedCommandRenewalCustodyTests(unittest.TestCase):
             app.write_text("print('app-v2')\n", encoding="utf-8")
 
         def mutate_lift_shift() -> None:
-            ls = self.root / readmission.LIFT_SHIFT
+            ls = self.root / "litai" / readmission.LIFT_SHIFT
             ls.write_text(ls.read_text(encoding="utf-8") + "\n", encoding="utf-8")
 
         def mutate_retained_layout() -> None:
-            (self.root / RETAINED_LAYOUT_PATH).write_text("{}", encoding="utf-8")
+            (self.root / "litai" / RETAINED_LAYOUT_PATH).write_text(
+                "{}", encoding="utf-8"
+            )
 
         def mutate_lock() -> None:
-            lock = self.root / "components/legacy-project-wrapper/component.lock.json"
+            lock = (
+                self.root
+                / "litai/components/legacy-project-wrapper/component.lock.json"
+            )
             lock.write_text(lock.read_text(encoding="utf-8") + "\n", encoding="utf-8")
 
         def mutate_policy() -> None:
-            manifest = self.root / "literate.project.json"
+            manifest = self.root / "litai" / "literate.project.json"
             data = json.loads(manifest.read_text(encoding="utf-8"))
             data["test_receipt_policy"]["minimum_test_count"] = 2
             manifest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -309,7 +316,7 @@ class RetainedCommandRenewalCustodyTests(unittest.TestCase):
         self.assertEqual(result["error"]["code"], "retained_harness.owner_invalid")
 
         # Simulated multi-component installation refuses ambiguous wrapper owner.
-        mono_dir = self.root / ".literate/monorepo-components"
+        mono_dir = self.root / "litai/.literate/monorepo-components"
         mono_dir.mkdir(parents=True, exist_ok=True)
         (mono_dir / "installation.json").write_text("{}", encoding="utf-8")
         self._write_selection(
@@ -349,7 +356,9 @@ class RetainedCommandRenewalCustodyTests(unittest.TestCase):
             path.relative_to(self.root).as_posix(): path.read_bytes()
             for path in self.root.rglob("*")
             if path.is_file()
-            and not path.relative_to(self.root).as_posix().startswith(".litai-locks/")
+            and not path.relative_to(self.root)
+            .as_posix()
+            .startswith("litai/.litai-locks/")
         }
         code, result = self.invoke(
             "--command-selection",
@@ -365,11 +374,13 @@ class RetainedCommandRenewalCustodyTests(unittest.TestCase):
             path.relative_to(self.root).as_posix(): path.read_bytes()
             for path in self.root.rglob("*")
             if path.is_file()
-            and not path.relative_to(self.root).as_posix().startswith(".litai-locks/")
+            and not path.relative_to(self.root)
+            .as_posix()
+            .startswith("litai/.litai-locks/")
         }
         self.assertEqual(after, before)
         self.assertFalse((self.source / "setup.invoked").exists())
-        history_dir = self.root / readmission.HISTORY
+        history_dir = self.root / "litai" / readmission.HISTORY
         self.assertFalse(history_dir.exists() and any(history_dir.rglob("*")))
 
     def test_interrupted_publication_preserves_concurrent_and_foreign_bytes(
@@ -378,8 +389,8 @@ class RetainedCommandRenewalCustodyTests(unittest.TestCase):
         code, planned = self.invoke("--command-selection", str(self.selection_path))
         self.assertEqual(code, 0, planned)
         plan = planned["result"]
-        inventory_before = (self.root / readmission.INVENTORY).read_bytes()
-        wrapper_path = self.root / "litai.harness.mk"
+        inventory_before = (self.root / "litai" / readmission.INVENTORY).read_bytes()
+        wrapper_path = self.root / "litai" / "litai.harness.mk"
         concurrent_bytes = b"# concurrent operator edit must survive rollback\n"
         foreign_marker = b"foreign-node-bytes"
 
@@ -389,7 +400,9 @@ class RetainedCommandRenewalCustodyTests(unittest.TestCase):
             # Simulate concurrent modification of one published file AND a foreign
             # file placed inside the prior-evidence history directory, then fail.
             wrapper_path.write_bytes(concurrent_bytes)
-            evidence_dirs = list((self.root / readmission.HISTORY).glob("*.evidence"))
+            evidence_dirs = list(
+                (self.root / "litai" / readmission.HISTORY).glob("*.evidence")
+            )
             self.assertEqual(len(evidence_dirs), 1)
             (evidence_dirs[0] / "foreign.txt").write_bytes(foreign_marker)
             return {"error": "injected failure"}, 1
@@ -416,11 +429,14 @@ class RetainedCommandRenewalCustodyTests(unittest.TestCase):
         self.assertIn("foreign.txt", result["error"]["message"])
         # Still-owned inventory was cleanly rolled back.
         self.assertEqual(
-            (self.root / readmission.INVENTORY).read_bytes(), inventory_before
+            (self.root / "litai" / readmission.INVENTORY).read_bytes(),
+            inventory_before,
         )
         # Concurrent edit and foreign node were preserved verbatim.
         self.assertEqual(wrapper_path.read_bytes(), concurrent_bytes)
-        evidence_dirs = list((self.root / readmission.HISTORY).glob("*.evidence"))
+        evidence_dirs = list(
+            (self.root / "litai" / readmission.HISTORY).glob("*.evidence")
+        )
         self.assertEqual(len(evidence_dirs), 1)
         self.assertEqual(
             (evidence_dirs[0] / "foreign.txt").read_bytes(), foreign_marker

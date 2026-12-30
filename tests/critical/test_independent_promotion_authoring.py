@@ -272,7 +272,9 @@ class IndependentPromotionAuthoringTests(unittest.TestCase):
             "--project",
             str(self.host),
         )
-        self.source = self.host / "components/legacy-project-wrapper/implementation"
+        self.source = (
+            self.host / "litai/components/legacy-project-wrapper/implementation"
+        )
         self.key = self.root / "trust.key"
         self.key.write_bytes(KEY)
         self.bundle, self.review = self._reviewed("initial")
@@ -989,8 +991,8 @@ class IndependentPromotionAuthoringTests(unittest.TestCase):
     def test_tampered_host_lineage_refused_before_authoring_plan_or_apply(
         self,
     ) -> None:
-        # Tamper host .literate/repository-lineage.json against resolved parent.
-        lineage_file = self.host / REPOSITORY_LINEAGE_FILE
+        # Tamper host litai/.literate/repository-lineage.json against resolved parent.
+        lineage_file = self.host / "litai" / REPOSITORY_LINEAGE_FILE
         lineage_doc = json.loads(lineage_file.read_text(encoding="utf-8"))
         lineage_doc["nodes"][0]["resolved_revision"] = "f" * 40
         lineage_file.write_text(json.dumps(lineage_doc), encoding="utf-8")

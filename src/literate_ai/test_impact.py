@@ -30,9 +30,11 @@ from pathlib import Path
 PIN_SCHEMA = "literate-ai/test-module-pin@2"
 PIN_CACHE_SCHEMA = "literate-ai/test-pin-cache@2"
 IMPACT_PLAN_SCHEMA = "literate-ai/test-impact-plan@1"
+TEST_TIER_MANIFEST_SCHEMA = "literate-ai/ci-test-tiers@1"
 DEFAULT_PIN_CACHE_RELPATH = "_build/cache/test-pins.json"
 DEFAULT_IMPACT_MAP_RELPATH = ".literate-impact/coverage-map.sqlite"
 DEFAULT_IMPACT_IDENTITY_RELPATH = ".literate-impact/coverage-map.identity.json"
+DEFAULT_TEST_TIER_MANIFEST_RELPATH = ".github/ci-test-tiers.json"
 DEFAULT_MAX_IMPACT_RATIO = 0.45
 
 BASELINE_CONTRACT_MODULES: tuple[str, ...] = (
@@ -60,6 +62,7 @@ _COMMON_PIN_INPUTS = (
 SHARED_CORE_ESCALATION_FILES: frozenset[str] = frozenset(
     {
         *_COMMON_PIN_INPUTS,
+        DEFAULT_TEST_TIER_MANIFEST_RELPATH,
         "scripts/select_ci_profile.py",
         "src/literate_ai/_filesystem.py",
         "src/literate_ai/contracts/identity.py",
@@ -98,6 +101,7 @@ _TEST_ASSET_INPUT_ROOTS: dict[str, tuple[str, ...]] = {
         ".github/workflows",
         ".github/ci-matrix.json",
         ".github/ci-module-durations.json",
+        ".github/ci-test-tiers.json",
         "scripts/select_ci_profile.py",
     ),
     "tests.critical.test_ci_impact_run": (
@@ -1496,25 +1500,184 @@ def merge_worker_coverage_maps(repo_root: Path, worker_dir: Path) -> Path | None
     return target_db
 
 
+@dataclass(frozen=True)
+class TestTierSelection:
+    """Result of fail-closed heavyweight test-tier filtering via test-impact."""
+
+    tier_mode: str
+    reason: str
+    heavyweight_modules: tuple[str, ...]
+    included_heavyweight: tuple[str, ...]
+    excluded_heavyweight: tuple[str, ...]
+    escalated: bool
+
+
+def load_test_tier_manifest(
+    repo_root: Path,
+    *,
+    manifest_relpath: str = DEFAULT_TEST_TIER_MANIFEST_RELPATH,
+) -> dict[str, object]:
+    """Load and validate the declarative heavyweight test-tier manifest."""
+
+    manifest_path = repo_root.resolve() / manifest_relpath
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"missing test tier manifest: {manifest_path}")
+    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or raw.get("schema") != TEST_TIER_MANIFEST_SCHEMA:
+        raise ValueError(
+            f"invalid test tier manifest schema in {manifest_relpath}: "
+            f"{raw.get('schema') if isinstance(raw, dict) else type(raw).__name__!r}"
+        )
+    entries = raw.get("heavyweight_impact_gated")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(
+            f"heavyweight_impact_gated must be a non-empty list in {manifest_relpath}"
+        )
+    seen: set[str] = set()
+    for row in entries:
+        if not isinstance(row, dict):
+            raise ValueError("each heavyweight_impact_gated entry must be an object")
+        module = row.get("module")
+        if not isinstance(module, str) or not module.startswith("tests."):
+            raise ValueError(f"invalid heavyweight module name: {module!r}")
+        if module in seen:
+            raise ValueError(f"duplicate heavyweight module in manifest: {module}")
+        seen.add(module)
+    return raw
+
+
+def select_heavyweight_test_exclusions(
+    repo_root: Path,
+    changed_paths: Sequence[str] | None,
+    *,
+    full_matrix: bool = False,
+    tier_override: str | None = None,
+    manifest_relpath: str = DEFAULT_TEST_TIER_MANIFEST_RELPATH,
+    max_impact_ratio: float = DEFAULT_MAX_IMPACT_RATIO,
+) -> TestTierSelection:
+    """Compute unimpacted heavyweight test modules eligible for PR tier exclusion.
+
+    Fail-closed invariants:
+    - ``full_matrix=True`` or ``tier_override="full"`` (or ``LITAI_TEST_TIER=full`` /
+      ``PYTHON_TEST_TIER=full``) always returns zero exclusions (100% of modules).
+    - Missing/invalid manifest or missing/empty ``changed_paths`` returns zero
+      exclusions (100% of modules).
+    - Any change that escalates ``plan_test_impact`` (shared core, security, storage,
+      test harness, or the tier manifest itself) returns zero exclusions.
+    - Every heavyweight module impacted by ``changed_paths`` is kept in
+      ``included_heavyweight`` and never excluded.
+    """
+
+    try:
+        manifest = load_test_tier_manifest(repo_root, manifest_relpath=manifest_relpath)
+    except (OSError, ValueError):
+        return TestTierSelection(
+            tier_mode="full",
+            reason="manifest-unavailable-fail-closed",
+            heavyweight_modules=(),
+            included_heavyweight=(),
+            excluded_heavyweight=(),
+            escalated=True,
+        )
+    heavyweight = tuple(
+        sorted(str(row["module"]) for row in manifest["heavyweight_impact_gated"])  # type: ignore[index]
+    )
+
+    effective_override = (
+        (
+            tier_override
+            if tier_override is not None and tier_override != ""
+            else os.environ.get("LITAI_TEST_TIER")
+            or os.environ.get("PYTHON_TEST_TIER")
+            or ""
+        )
+        .strip()
+        .lower()
+    )
+
+    if full_matrix or effective_override == "full":
+        return TestTierSelection(
+            tier_mode="full",
+            reason="full-matrix" if full_matrix else "tier-override-full",
+            heavyweight_modules=heavyweight,
+            included_heavyweight=heavyweight,
+            excluded_heavyweight=(),
+            escalated=False,
+        )
+
+    if effective_override not in ("", "impact"):
+        return TestTierSelection(
+            tier_mode="full",
+            reason=f"unknown-tier-override-fail-closed:{effective_override}",
+            heavyweight_modules=heavyweight,
+            included_heavyweight=heavyweight,
+            excluded_heavyweight=(),
+            escalated=True,
+        )
+
+    if not changed_paths:
+        return TestTierSelection(
+            tier_mode="full",
+            reason="no-changed-paths-fail-closed",
+            heavyweight_modules=heavyweight,
+            included_heavyweight=heavyweight,
+            excluded_heavyweight=(),
+            escalated=True,
+        )
+
+    plan = plan_test_impact(
+        repo_root,
+        changed_paths,
+        use_pin_cache=False,
+        max_impact_ratio=max_impact_ratio,
+    )
+    if plan.escalated:
+        return TestTierSelection(
+            tier_mode="full",
+            reason=f"impact-escalated:{plan.escalation_reason}",
+            heavyweight_modules=heavyweight,
+            included_heavyweight=heavyweight,
+            excluded_heavyweight=(),
+            escalated=True,
+        )
+
+    impacted = set(plan.impacted_modules)
+    included = tuple(mod for mod in heavyweight if mod in impacted)
+    excluded = tuple(mod for mod in heavyweight if mod not in impacted)
+    return TestTierSelection(
+        tier_mode="impact",
+        reason=f"impact-gated:{len(included)}-included/{len(excluded)}-excluded",
+        heavyweight_modules=heavyweight,
+        included_heavyweight=included,
+        excluded_heavyweight=excluded,
+        escalated=False,
+    )
+
+
 __all__ = [
     "BASELINE_CONTRACT_MODULES",
     "DEFAULT_IMPACT_IDENTITY_RELPATH",
     "DEFAULT_IMPACT_MAP_RELPATH",
     "DEFAULT_MAX_IMPACT_RATIO",
     "DEFAULT_PIN_CACHE_RELPATH",
+    "DEFAULT_TEST_TIER_MANIFEST_RELPATH",
     "IMPACT_PLAN_SCHEMA",
     "PIN_CACHE_SCHEMA",
     "PIN_SCHEMA",
     "SHARED_CORE_ESCALATION_FILES",
     "SHARED_CORE_ESCALATION_PREFIXES",
+    "TEST_TIER_MANIFEST_SCHEMA",
     "DependencyChainImpactAnalyzer",
     "ImpactPlan",
     "TestModulePin",
     "TestPinCache",
     "TestPinCacheEntry",
+    "TestTierSelection",
     "classify_planes",
     "compute_test_module_pin",
     "discover_changed_paths",
+    "load_test_tier_manifest",
     "merge_worker_coverage_maps",
     "plan_test_impact",
+    "select_heavyweight_test_exclusions",
 ]

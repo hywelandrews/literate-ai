@@ -173,12 +173,15 @@ def _check_destination_safe(project: LoadedProject, destination_root: Path) -> P
             f"{destination_root}",
         )
     resolved = destination_root.resolve(strict=True)
-    literate_dir = (project.root / ".literate").resolve(strict=False)
-    if resolved == literate_dir or resolved.is_relative_to(literate_dir):
-        _fail(
-            "retained_python.destination_forbidden",
-            "materialization destination cannot reside inside .literate/",
-        )
+    for metadata_dir in (
+        (project.root / ".literate").resolve(strict=False),
+        project.context.framework_path(".literate").resolve(strict=False),
+    ):
+        if resolved == metadata_dir or resolved.is_relative_to(metadata_dir):
+            _fail(
+                "retained_python.destination_forbidden",
+                "materialization destination cannot reside inside .literate/",
+            )
     return resolved
 
 
@@ -847,9 +850,14 @@ def retire_retained_python_source(
                 authority.binding.workspace_plan_path,
                 code="retained_python.plan_path_unsafe",
             )
+            binding_rel = (
+                project.context.framework_path(RETAINED_PYTHON_BRIDGE_FILE)
+                .relative_to(project.root)
+                .as_posix()
+            )
             binding_dest = _require_safe_relative_path(
                 project.root,
-                RETAINED_PYTHON_BRIDGE_FILE,
+                binding_rel,
                 code="retained_python.binding_path_unsafe",
             )
             _write_atomic_file(plan_dest, canonical_json_bytes(plan.to_dict()) + b"\n")

@@ -155,6 +155,7 @@ class ProjectScaffoldPlacement:
     context: ProjectContext
     layout: ScaffoldLayout
     files: tuple[ScaffoldFile, ...]
+    agent_entrypoints: tuple[str, ...] = ()
 
     def entry(self, logical):
         for row in self.files:
@@ -285,7 +286,7 @@ class ProjectScaffoldPlacement:
             "agent_skill": self.framework_coordinate("SKILL.md"),
             "test_receipt": self.framework_coordinate("verification/current.json"),
             "log_dir": self.framework_coordinate("logs"),
-            "agent_entrypoints": _ROOT_DELEGATES,
+            "agent_entrypoints": self.agent_entrypoints,
         }
 
     def project_definition(self, definition):
@@ -447,6 +448,15 @@ class ProjectScaffoldPlacement:
             if contributions is not None:
                 ledger = contributions["roadmap_goal_manifest"]
                 contributions["roadmap_goal_manifest"] = reference(ledger)
+            changelog = value.get("changelog")
+            if isinstance(changelog, dict) and isinstance(changelog.get("path"), str):
+                changelog_logical = changelog["path"]
+                if (
+                    changelog_logical in coordinate_map
+                    if coordinate_map is not None
+                    else any(item.logical == changelog_logical for item in self.files)
+                ):
+                    changelog["path"] = reference(changelog_logical)
             return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode()
         if logical == "docs/roadmap/release-goals.json":
             value = json.loads(content)
@@ -741,10 +751,31 @@ class ProjectScaffoldPlacement:
 
 
 def project_scaffold_placement(
-    root, logical_files, *, layout=ScaffoldLayout.DERIVED_CONTAINED
+    root,
+    logical_files,
+    *,
+    layout=ScaffoldLayout.DERIVED_CONTAINED,
+    agent_entrypoints=None,
 ):
     if type(layout) is not ScaffoldLayout:
         raise TypeError("explicit typed internal scaffold layout required")
+    contained = layout is ScaffoldLayout.DERIVED_CONTAINED
+    if agent_entrypoints is None:
+        resolved_entrypoints = () if contained else _ROOT_DELEGATES
+    else:
+        invalid = [
+            item
+            for item in agent_entrypoints
+            if not isinstance(item, str) or item not in _ROOT_DELEGATES
+        ]
+        if invalid:
+            _fail(
+                "invalid_delegate",
+                f"unsupported root agent entrypoint(s): {', '.join(map(str, invalid))}",
+            )
+        resolved_entrypoints = tuple(
+            item for item in _ROOT_DELEGATES if item in set(agent_entrypoints)
+        )
     paths = []
     for path in logical_files:
         if len(paths) >= _MAX_FILES:
@@ -758,7 +789,6 @@ def project_scaffold_placement(
         _fail("file_bound", "finite scaffold inventory exceeds its entry bound")
     canonical_relative_posix_paths(paths, label="owned scaffold file")
     root = Path(os.path.abspath(root))
-    contained = layout is ScaffoldLayout.DERIVED_CONTAINED
     context = ProjectContext(root, root / "litai" if contained else root)
     rows = []
     for logical in paths:
@@ -779,9 +809,15 @@ def project_scaffold_placement(
                 f"template has no finite ownership role: {logical}",
             )
         if logical in _ROOT_DELEGATES:
-            role, coordinate = "root-delegate", logical
+            if not contained or logical in resolved_entrypoints:
+                role, coordinate = "root-delegate", logical
+            else:
+                role, coordinate = "framework", "litai/" + logical
         elif logical == "CHANGELOG.md":
-            role, coordinate = "application-seed", logical
+            if contained:
+                role, coordinate = "framework", "litai/CHANGELOG.md"
+            else:
+                role, coordinate = "application-seed", logical
         else:
             role = "framework-ignore" if logical == ".gitignore" else "framework"
             coordinate = "litai/" + logical if contained else logical
@@ -789,4 +825,6 @@ def project_scaffold_placement(
     canonical_relative_posix_paths(
         (row.coordinate for row in rows), label="placed scaffold file"
     )
-    return ProjectScaffoldPlacement(context, layout, tuple(rows))
+    return ProjectScaffoldPlacement(
+        context, layout, tuple(rows), agent_entrypoints=resolved_entrypoints
+    )

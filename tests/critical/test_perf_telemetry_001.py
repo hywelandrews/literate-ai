@@ -449,7 +449,14 @@ class PerfTelemetry001ControlsTests(unittest.TestCase):
             obj1 = wt1 / "_build"
             obj1.mkdir()
 
-            with mock.patch.dict(os.environ, {"LITAI_STATE_DIR": str(state_dir)}):
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "LITAI_STATE_DIR": str(state_dir),
+                    "BUILD_DIR": "generated",
+                    "OBJ_DIR": "_build",
+                },
+            ):
                 # 4a: Bit-for-bit ActionNodeReceiptBoundary isolation
                 boundary = ActionNodeReceiptBoundary(
                     action_id="comp-a:build",

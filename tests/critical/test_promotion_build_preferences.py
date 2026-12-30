@@ -7,6 +7,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
+from literate_ai.adapters.retained_layout import LEGACY_WRAPPER_SHIM_SELECTOR
 from literate_ai.cli.errors import CliFailure
 from literate_ai.cli.source_to_specification import _inherited_promotion_build
 from literate_ai.projects import (
@@ -40,6 +41,10 @@ class PromotionBuildPreferencesTests(unittest.TestCase):
     def test_exact_parent_selection_and_manifest_bytes_are_guarded(self):
         with tempfile.TemporaryDirectory() as directory:
             project = self.project(Path(directory).resolve())
+            self.assertIn(
+                (LEGACY_WRAPPER_SHIM_SELECTOR,),
+                project.definition.component_flavor_selectors.values(),
+            )
             selected, guard = _inherited_promotion_build(project)
             self.assertEqual(
                 selected.selection.coordinate_uri, "flavor://literate-ai/build-make"
@@ -69,7 +74,10 @@ class PromotionBuildPreferencesTests(unittest.TestCase):
             definition = replace(
                 snapshot.definition,
                 component_flavor_selectors={
-                    "components/legacy-project-wrapper": ("+make",)
+                    component: (*selectors, "+make")
+                    for component, selectors in (
+                        snapshot.definition.component_flavor_selectors.items()
+                    )
                 },
             )
             store.update(snapshot, definition)

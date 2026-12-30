@@ -37,7 +37,11 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
     ):
         from literate_ai.adapters.lifecycle_lock import project_lifecycle_lock_path
 
-        primary = project_lifecycle_lock_path(self.root)
+        primary = (
+            self.root
+            / "litai"
+            / project_lifecycle_lock_path(self.root).relative_to(self.root)
+        )
         primary.parent.mkdir(parents=True)
         for path in (primary, primary.with_name(primary.name + ".owner.json")):
             with self.subTest(path=path):
@@ -131,7 +135,7 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
                     "content_identity"
                 ],
             )
-            self.assertFalse(changed["result"]["apply_supported"])
+            self.assertTrue(changed["result"]["apply_supported"])
 
     @unittest.skipIf(os.name == "nt", "POSIX original namespace foundation")
     def test_selected_plan_refuses_source_change_during_harness_inspection(self):
@@ -232,7 +236,7 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
             self.assertEqual(
                 plan["conversion"]["retained_placement"],
                 {
-                    "wrapper_component": "components/scheduler-wrapper",
+                    "wrapper_component": "litai/components/scheduler-wrapper",
                     "implementation_directory": "scheduler",
                     "source_collisions": [],
                 },
@@ -264,7 +268,7 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
                 "--profile",
                 "convert",
                 "--implementation-directory",
-                "COMPONENTS",
+                "LITAI",
                 "--wrapper-component",
                 "components/scheduler-wrapper",
             )
@@ -296,7 +300,7 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
             self.assertEqual(
                 root_envelope["result"]["conversion"]["retained_placement"],
                 {
-                    "wrapper_component": "components/legacy-project-wrapper",
+                    "wrapper_component": "litai/components/legacy-project-wrapper",
                     "implementation_directory": ".",
                     "source_collisions": [],
                 },
@@ -308,7 +312,7 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
             self.assertEqual(self.snapshot(), before)
 
     def test_selected_wrapper_source_collision_is_reported_without_writes(self):
-        (self.root / "Components/scheduler-wrapper").mkdir(parents=True)
+        (self.root / "litai" / "Components/scheduler-wrapper").mkdir(parents=True)
         with chdir(self.root):
             before = self.snapshot()
             status, envelope = invoke(
@@ -324,7 +328,7 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
             )
             self.assertEqual(status, 0, envelope)
             self.assertIn(
-                "components/scheduler-wrapper",
+                "litai/components/scheduler-wrapper",
                 envelope["result"]["conversion"]["retained_placement"][
                     "source_collisions"
                 ],
@@ -332,7 +336,7 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
             self.assertIn(
                 {
                     "code": "retained-layout.source-collision",
-                    "path": "components/scheduler-wrapper",
+                    "path": "litai/components/scheduler-wrapper",
                 },
                 envelope["result"]["blockers"],
             )
@@ -342,9 +346,11 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
         (self.root / "AGENTS.md").write_text(
             "Original instructions\n", encoding="utf-8"
         )
-        (self.root / "docs").mkdir()
-        (self.root / "docs/README.md").write_text("Original guide\n", encoding="utf-8")
-        (self.root / ".literate").mkdir()
+        (self.root / "litai" / "docs").mkdir(parents=True)
+        (self.root / "litai" / "docs/README.md").write_text(
+            "Original guide\n", encoding="utf-8"
+        )
+        (self.root / "litai" / ".literate").mkdir(parents=True)
         with chdir(self.root):
             before = self.snapshot()
             status, envelope = invoke(
@@ -361,7 +367,7 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
                 envelope["result"]["conversion"]["retained_placement"][
                     "source_collisions"
                 ],
-                ["AGENTS.md", "docs/README.md"],
+                ["litai/docs/README.md"],
             )
             self.assertFalse(envelope["result"]["apply_supported"])
             self.assertEqual(self.snapshot(), before)
@@ -394,24 +400,24 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
 
     def test_exact_framework_file_and_blocked_ancestor_are_collisions(self):
         for coordinate in (
-            ".literate/retained-layout.json",
-            ".literate/initialization-origin.json",
-            ".literate/initialization-baseline.json",
-            ".literate/harness-inventory.json",
-            ".literate/legacy-harness-baseline.json",
-            ".literate/legacy-wrapper-parity.json",
-            ".literate/legacy-lift-shift.json",
-            ".literate/imports.json",
-            ".literate/repository-parent.json",
-            ".literate/repository-lineage.json",
-            "docs/decisions/0001-legacy-project-lift-and-shift.md",
-            "docs/decisions/0002-native-literate-ai-rewrite.md",
-            "docs/roadmap/native-rewrite-program.md",
-            "skills/specification-to-source/legacy-project-shim/SKILL.md",
-            "flavors/legacy-project-shim/flavor.md",
-            "flavors/legacy-project-shim/openspec/spec.md",
-            "workflows/legacy-adoption/workflow.md",
-            "routing/legacy-adoption.json",
+            "litai/.literate/retained-layout.json",
+            "litai/.literate/initialization-origin.json",
+            "litai/.literate/initialization-baseline.json",
+            "litai/.literate/harness-inventory.json",
+            "litai/.literate/legacy-harness-baseline.json",
+            "litai/.literate/legacy-wrapper-parity.json",
+            "litai/.literate/legacy-lift-shift.json",
+            "litai/.literate/imports.json",
+            "litai/.literate/repository-parent.json",
+            "litai/.literate/repository-lineage.json",
+            "litai/docs/decisions/0001-legacy-project-lift-and-shift.md",
+            "litai/docs/decisions/0002-native-literate-ai-rewrite.md",
+            "litai/docs/roadmap/native-rewrite-program.md",
+            "litai/skills/specification-to-source/legacy-project-shim/SKILL.md",
+            "litai/flavors/legacy-project-shim/flavor.md",
+            "litai/flavors/legacy-project-shim/openspec/spec.md",
+            "litai/workflows/legacy-adoption/workflow.md",
+            "litai/routing/legacy-adoption.json",
         ):
             with self.subTest(coordinate=coordinate):
                 original = self.root / coordinate
@@ -437,8 +443,8 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
                     )
                     self.assertEqual(self.snapshot(), before)
                 original.unlink()
-        (self.root / ".literate").rmdir()
-        (self.root / ".literate").write_bytes(b"original ancestor file\n")
+        (self.root / "litai" / ".literate").rmdir()
+        (self.root / "litai" / ".literate").write_bytes(b"original ancestor file\n")
         with chdir(self.root):
             before = self.snapshot()
             status, envelope = invoke(
@@ -454,7 +460,7 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
             collisions = envelope["result"]["conversion"]["retained_placement"][
                 "source_collisions"
             ]
-            self.assertIn(".literate/retained-layout.json", collisions)
+            self.assertIn("litai/.literate/retained-layout.json", collisions)
             self.assertEqual(self.snapshot(), before)
 
     @unittest.skipUnless(os.name != "nt" and shutil.which("make"), "POSIX Make fixture")
@@ -481,11 +487,13 @@ class OnboardReadOnlyPlanTests(unittest.TestCase):
             )
             self.assertEqual(status, 0, applied)
             retained = (
-                self.root / "components/legacy-project-wrapper/implementation/app.py"
+                self.root
+                / "litai/components/legacy-project-wrapper/implementation/app.py"
             )
             self.assertEqual(retained.read_bytes(), before["app.py"][1])
-            # Applying remains mutagenic and retains ordinary timing diagnostics.
-            self.assertTrue(read_performance_spans(self.root / "_build"))
+            # Applying remains mutagenic and writes timing spans inside litai/_build.
+            self.assertTrue(read_performance_spans(self.root / "litai" / "_build"))
+            self.assertFalse((self.root / "_build").exists())
 
     def test_explicit_object_root_does_not_make_read_only_plan_write(self):
         with chdir(self.root):

@@ -209,7 +209,9 @@ def plan_retained_scope_refresh(selected: Path) -> dict[str, Any]:
         _fail("project_missing", "no canonical project is discoverable")
     root = project.root
     monorepo_refresh_required = False
-    monorepo_path = root / ".literate" / "monorepo-components" / "installation.json"
+    monorepo_path = project.context.framework_path(
+        ".literate/monorepo-components/installation.json"
+    )
     if monorepo_path.exists() or monorepo_path.is_symlink():
         from literate_ai.adapters.monorepo_adoption import MonorepoAdoptionError
         from literate_ai.adapters.monorepo_components import (

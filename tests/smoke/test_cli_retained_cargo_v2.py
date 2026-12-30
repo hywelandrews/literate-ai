@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from dataclasses import replace
@@ -50,6 +51,12 @@ class RetainedCargoCliV2Tests(unittest.TestCase):
 
     def _base_v2_setup(self, base: Path, *, with_exclusion: bool = False):
         self.enterContext(patch("literate_ai.cli.dispatch.maybe_host_self_update"))
+        isolated_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("LITAI_") and k not in {"CARGO_HOME", "RUSTUP_HOME"}
+        }
+        self.enterContext(patch.dict(os.environ, isolated_env, clear=True))
         fixture_override = None
         perm = _id("cli-exclusion-permission")
         if with_exclusion:

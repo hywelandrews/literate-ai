@@ -123,6 +123,10 @@ from literate_ai.contracts.retained_cargo_workspace_v2 import (
 from literate_ai.contracts.retained_libraries import RetainedLibraryGatePolicy
 from literate_ai.projects import discover_project
 from tests.support.authored_coding_cli import AuthoredCodingCLI
+from tests.support.authored_diamond_cache import (
+    get_or_build_authored_diamond_archive,
+    stable_model_free_path,
+)
 
 
 def _test_distribution() -> InstalledFrameworkDistribution:
@@ -775,7 +779,7 @@ def _create_retained_cargo_consumer(
     loaded = load_project(root)
     importer_project_id = loaded.definition.project_id
     implementation = json.loads(
-        (root / ".literate/legacy-lift-shift.json").read_bytes()
+        loaded.context.framework_path(".literate/legacy-lift-shift.json").read_bytes()
     )["implementation_directory"]
     workspace = root / implementation
     (workspace / "src").mkdir(parents=True, exist_ok=True)
@@ -897,6 +901,24 @@ def _create_retained_cargo_consumer(
             check=True,
             capture_output=True,
             text=True,
+        )
+        # Prime Cargo's home-directory lockfiles (e.g. `.package-cache-mutate`)
+        # before custody capture when the qualified archive came from a warm
+        # cache hit that did not invoke Cargo in this test's fresh `cargo_home`.
+        subprocess.run(
+            [
+                "cargo",
+                "check",
+                "--workspace",
+                "--offline",
+                "--locked",
+                "--target-dir",
+                str(extracted_stage / "cargo-prime-target"),
+            ],
+            cwd=workspace,
+            env=tool_env,
+            check=True,
+            capture_output=True,
         )
     finally:
         shutil.rmtree(workspace / "pkgs")
@@ -1290,7 +1312,12 @@ class AuthoredDiamondE2ETestBase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
         # Project once, before toolchain identity captures invocation paths.
-        tool_path = _model_free_path(host_path, self.base)
+        tool_path = stable_model_free_path(
+            host_path,
+            fallback_base=self.base,
+            projector=_model_free_path,
+        )
+        self.tool_path = tool_path
         for name in CODING_CLIS:
             self.assertIsNone(shutil.which(name, path=tool_path), name)
         for name in ("cargo", "rustc", "git", "make"):
@@ -1370,54 +1397,67 @@ class AuthoredDiamondE2ETestBase(unittest.TestCase):
         code, plan_res = _invoke_cli(self._plan_argv(), env=self.producer_env)
         self.assertEqual(code, 0, plan_res)
         plan_identity = plan_res["plan_identity"]
-        code, apply_res = _invoke_cli(
-            [
-                "project",
-                "qualify",
-                "apply",
-                "litai/components/gamma",
-                "--project",
-                str(self.provider_root),
-                "--target",
-                "host",
-                *self._provider_flavor_args(),
-                "--acknowledge-plan",
-                plan_identity,
-                "--allow-host-execution",
-                "--scratch-parent",
-                str(self.scratch_parent),
-            ],
-            env=self.producer_env,
-        )
-        self.assertEqual(code, 0, apply_res)
-        self.assertTrue(apply_res["qualified"])
-        self.assertEqual(apply_res["origin"], "authored")
-        self.assertEqual(
-            self.cli.executions,
-            6,
-            f"expected 6 node generations, got {self.cli.calls()}",
-        )
-        reference = AuthoredQualificationReference.from_dict(apply_res["reference"])
-        attempt_dir = self.provider_root / apply_res["archive_store_path"]
-        self.assertTrue((attempt_dir / "reference.json").is_file())
-        self.assertTrue((attempt_dir / "retirement.json").is_file())
-        retirement_doc = json.loads(
-            (attempt_dir / "retirement.json").read_text(encoding="utf-8")
-        )
-        self.assertFalse(Path(retirement_doc["scratch_root"]).exists())
 
-        archive_src = (
-            attempt_dir
-            / "blobs/sha256"
-            / reference.archive.digest[:2]
-            / reference.archive.digest
+        def _build_fresh() -> tuple[AuthoredQualificationReference, bytes]:
+            apply_code, apply_res = _invoke_cli(
+                [
+                    "project",
+                    "qualify",
+                    "apply",
+                    "litai/components/gamma",
+                    "--project",
+                    str(self.provider_root),
+                    "--target",
+                    "host",
+                    *self._provider_flavor_args(),
+                    "--acknowledge-plan",
+                    plan_identity,
+                    "--allow-host-execution",
+                    "--scratch-parent",
+                    str(self.scratch_parent),
+                ],
+                env=self.producer_env,
+            )
+            self.assertEqual(apply_code, 0, apply_res)
+            self.assertTrue(apply_res["qualified"])
+            self.assertEqual(apply_res["origin"], "authored")
+            self.assertEqual(
+                self.cli.executions,
+                6,
+                f"expected 6 node generations, got {self.cli.calls()}",
+            )
+            ref = AuthoredQualificationReference.from_dict(apply_res["reference"])
+            attempt_dir = self.provider_root / apply_res["archive_store_path"]
+            self.assertTrue((attempt_dir / "reference.json").is_file())
+            self.assertTrue((attempt_dir / "retirement.json").is_file())
+            retirement_doc = json.loads(
+                (attempt_dir / "retirement.json").read_text(encoding="utf-8")
+            )
+            self.assertFalse(Path(retirement_doc["scratch_root"]).exists())
+
+            archive_src = (
+                attempt_dir
+                / "blobs/sha256"
+                / ref.archive.digest[:2]
+                / ref.archive.digest
+            )
+            return ref, archive_src.read_bytes()
+
+        cached = get_or_build_authored_diamond_archive(
+            plan_identity=plan_identity,
+            component_files=_diamond_component_files(),
+            builder=_build_fresh,
+            tool_path=self.tool_path,
         )
+        self._last_diamond_cache_hit = cached.cache_hit
+        self._expected_cli_executions = 0 if cached.cache_hit else 6
+        self.assertEqual(self.cli.executions, self._expected_cli_executions)
+
         relocated_dir = self.base / "relocated-archive"
         relocated_dir.mkdir()
         relocated_archive = relocated_dir / "diamond-qualified.zip"
-        archive_bytes = archive_src.read_bytes()
-        relocated_archive.write_bytes(archive_bytes)
-        return reference, archive_bytes, relocated_dir, relocated_archive
+        relocated_archive.write_bytes(cached.archive_bytes)
+        return cached.reference, cached.archive_bytes, relocated_dir, relocated_archive
 
     def _retained_argv(
         self,
@@ -1569,7 +1609,7 @@ class AuthoredDiamondQualificationE2ETests(AuthoredDiamondE2ETestBase):
                 reopened.membership.result.identity, reference.qualification_identity
             )
             self.assertEqual(receiving.plan.identity, reference.plan_identity)
-        self.assertEqual(self.cli.executions, 6)
+        self.assertEqual(self.cli.executions, self._expected_cli_executions)
 
         # 5. Real retained Cargo consumer: check -> materialize -> check.
         consumer_check = self.base / "consumer-check"

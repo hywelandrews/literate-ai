@@ -149,7 +149,10 @@ class FlavorResolver:
                         f"{target.value!r}"
                     )
                 required_base = set(descriptor.definition.applicable_capabilities)
-                if not required_base <= base_capabilities:
+                if (
+                    not descriptor.definition.allows_any_capability
+                    and not required_base <= base_capabilities
+                ):
                     reasons.append(
                         "base Component does not provide all applicability capabilities"
                     )

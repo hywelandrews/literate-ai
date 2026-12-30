@@ -40,6 +40,7 @@ from literate_ai.contracts.paths import (
 )
 
 LEGACY_WRAPPER_COMPONENT = "components/legacy-project-wrapper"
+LEGACY_WRAPPER_SHIM_SELECTOR = "+flavor://legacy-adoption/build-legacy-shim"
 RETAINED_LAYOUT_SCHEMA = "literate-ai/retained-layout@1"
 RETAINED_LAYOUT_PATH = ".literate/retained-layout.json"
 _MAX_LAYOUT_BYTES = 16 * 1024 * 1024
@@ -159,10 +160,11 @@ class RetainedLayoutDeclaration:
             if owned != sorted(owned):
                 raise ValueError("framework ownership paths must be sorted")
             if implementation == ".":
+                prefix = "litai/" if wrapper.startswith("litai/") else ""
                 required = {
-                    ".literate/initialization-baseline.json",
-                    ".literate/retained-layout.json",
-                    "literate.project.json",
+                    f"{prefix}.literate/initialization-baseline.json",
+                    f"{prefix}.literate/retained-layout.json",
+                    f"{prefix}literate.project.json",
                     f"{wrapper}/component.md",
                 }
                 if not required.issubset(owned):
@@ -300,9 +302,15 @@ def read_retained_layout_declaration(
 
     root = Path(project_root).absolute()
     if _observation is not None:
-        content = _observation.read(RETAINED_LAYOUT_PATH, optional=True)
+        observed_path = RETAINED_LAYOUT_PATH
+        content = _observation.read(observed_path, optional=True)
+        if content is None:
+            contained_path = f"litai/{RETAINED_LAYOUT_PATH}"
+            content = _observation.read(contained_path, optional=True)
+            if content is not None:
+                observed_path = contained_path
         if content is not None:
-            _observation.json_value(content, RETAINED_LAYOUT_PATH)
+            _observation.json_value(content, observed_path)
         return None if content is None else _parse_layout_bytes(content)
     try:
         require_safe_directory(root)
@@ -378,7 +386,10 @@ def resolve_legacy_implementation(
         coordinate = canonical_relative_posix_path(raw, label="retained implementation")
     except (TypeError, ValueError) as exc:
         raise RetainedLayoutError("retained implementation path is unsafe") from exc
-    if raw != f"{LEGACY_WRAPPER_COMPONENT}/implementation":
+    if raw not in {
+        f"{LEGACY_WRAPPER_COMPONENT}/implementation",
+        f"litai/{LEGACY_WRAPPER_COMPONENT}/implementation",
+    }:
         raise RetainedLayoutError(
             "legacy implementation requires its historical coordinate"
         )
@@ -639,21 +650,20 @@ def _require_declared_root_ownership(root, declaration, observation):
     baseline_path = retained_scaffold_path(
         root, ".literate/initialization-baseline.json"
     )
+    baseline_rel = baseline_path.relative_to(root).as_posix()
     if path_is_link_or_reparse(baseline_path) or not baseline_path.is_file():
         raise ValueError("root ownership lacks initialization baseline")
     baseline_bytes = (
         baseline_path.read_bytes()
         if observation is None
-        else observation.read(".literate/initialization-baseline.json")
+        else observation.read(baseline_rel)
     )
     if len(baseline_bytes) > _MAX_LAYOUT_BYTES:
         raise ValueError("root initialization baseline exceeds byte limit")
     baseline = ProjectInitializationBaseline.from_dict(
         json.loads(baseline_bytes)
         if observation is None
-        else observation.json_value(
-            baseline_bytes, ".literate/initialization-baseline.json"
-        )
+        else observation.json_value(baseline_bytes, baseline_rel)
     )
     owned_paths = set(declaration.framework_owned_paths)
     if not {item.path for item in baseline.files}.issubset(owned_paths):

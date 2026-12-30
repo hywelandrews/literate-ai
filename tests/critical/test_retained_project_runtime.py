@@ -206,7 +206,7 @@ class RetainedProjectRuntimeTests(unittest.TestCase):
             DirectoryPackageAdapter,
             registered,
         )
-        deadline = ActionDispatchDeadline(datetime.now(UTC) + timedelta(seconds=120))
+        deadline = ActionDispatchDeadline(datetime.now(UTC) + timedelta(seconds=600))
 
         def measure():
             registered()

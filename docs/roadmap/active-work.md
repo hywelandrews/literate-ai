@@ -5,10 +5,10 @@ linked roadmap documents. Follow `skills/agent/record-user-directed-work/SKILL.m
 before implementing substantive user direction. Check an item only when its evidence is
 recorded; Git preserves prior states.
 
-**Current development posture:** `1.5.2` is published on `release/1.5.x`, and
-`main` develops `1.6.0` (with deferred post-1.5.0 backlog and platform work
-tracked below). [`release-goals.json`](release-goals.json) remains the canonical
-release-goal manifest across release lines.
+**Current development posture:** `1.6.0` is published on `release/1.6.x`
+(which tracks `1.6.1` maintenance work), and `main` develops `1.7.0` (with
+deferred backlog and platform work tracked below). [`release-goals.json`](release-goals.json)
+remains the canonical release-goal manifest across release lines.
 
 **Historical archives (`docs/history/roadmap/`):**
 - [Completed 1.3.1 / 1.4.0 / 1.5.0 manifest evidence](../history/roadmap/completed-1.3-1.4-manifest-evidence.md)
@@ -2291,8 +2291,9 @@ the active queue.
   - [x] On Linux, verify both simulated device directions and the refusal controls. The 28 retained-input and eight dependency tests pass. The baseline rejects both simulated device changes.
   - [x] Verified on native macOS 26.7.4 ARM64 APFS system/data volume group (sealed `/` + `/System/Volumes/Data` firmlinked `/Users` and `/private/tmp`): all 16 `tests.critical.test_retained_input_walk` tests and 50/50 unmocked `discover_retained_project_inputs` + `verify_retained_project_inputs` cycles passed.
 
-### [ ] RETAINED-DARWIN-SELECTION-001 — Align retained Darwin dependency inspection with the action Xcode selection
+### [x] RETAINED-DARWIN-SELECTION-001 — Align retained Darwin dependency inspection with the action Xcode selection
 
+- **Release target:** 1.6.1
 - **Priority:** P1
 - **Owner:** Retained dependency observation
 - **GitHub issue:** [#770](https://github.com/jordanhubbard/literate-ai/issues/770)
@@ -2304,7 +2305,7 @@ the active queue.
   - [x] Thread the retained selection to the Mach-O inspector and keep reusable facts scoped to that selection.
 - **Evidence:**
   - [x] On Linux, `test_darwin_inspector_uses_retained_selection_and_still_refuses_scripts` verifies explicit and default selection under a conflicting caller environment, uncached system lookup, inspector environment, selection-scoped fact reuse, and script refusal.
-  - [ ] Qualify inspection against a native Xcode installation with a conflicting caller developer directory.
+  - [x] Qualified unmocked on native macOS ARM64 (`tests/critical/test_retained_project_dependencies.py`, 10/10 passing including `test_native_darwin_xcode_selection_ignores_conflicting_caller_developer_dir`) against both `/Applications/Xcode.app/Contents/Developer` (Xcode 27.3 / 27C47) and `/Library/Developer/CommandLineTools` with conflicting caller `DEVELOPER_DIR` and `DYLD_INSERT_LIBRARIES`: verified default selection, explicit switching between distinct `dyld_info` binaries, fail-closed rejection of invalid retained `DEVELOPER_DIR` despite valid caller `DEVELOPER_DIR`, and native Mach-O script refusal.
 
 ### [ ] RETAINED-AUTHORING-001 — Refresh retained input manifests incrementally
 
@@ -2332,7 +2333,7 @@ the active queue.
 - **Depends on:** none
 - **Completion prerequisites:** none
 - **Implementation:**
-  - [ ] Land the qualified backport [PR #767](https://github.com/jordanhubbard/literate-ai/pull/767) on `release/1.5.x`, including its documentation lock refresh.
+  - [x] Landed the Tier 3-qualified backport [PR #767](https://github.com/jordanhubbard/literate-ai/pull/767) on `release/1.5.x` at `f542ef3867d2b1a48304e9a525cb41204af56c40`, including its documentation lock refresh.
 - **Evidence:**
   - [x] Confirm that the adapter and regression test files at [`2e8ba2de`](https://github.com/jordanhubbard/literate-ai/commit/2e8ba2de41c8a518e28d229eddd6fecf5cf65a4c) are byte-identical to those from PR #765. The [native ARM64 APFS verification on main](https://github.com/jordanhubbard/literate-ai/blob/ffbfb7176cd2202259e9b8459cf1e293452616b5/docs/roadmap/active-work.md#L2292) recorded 16 retained-input tests and 50 unmocked discovery and verification cycles.
   - [x] Run `make python-check PYTHON_TEST_START_DIRECTORY=tests/critical PYTHON_TEST_PATTERN=test_retained_input_walk.py PYTHON_TEST_WORKERS=1` on Linux at `2e8ba2de`. All 16 tests passed, including both simulated device directions and refusal controls.
@@ -2353,3 +2354,130 @@ After this goal closes, run the release plan and publication gates on `release/1
   - [x] Validate reviewed policy bytes at the declared framework location using the shared release-policy rules.
 - **Evidence:**
   - [x] On Linux, `test_retained_project_release` checks policy location, root shadow, identity, encoding, and byte drift. `test_retained_receipt_promotion_public_journey` verifies read-only planning with `admitted: false` and `release_authority: original-source`, and confirms `release prepare` refuses with `release.native_profile_unsupported`.
+
+### [x] TEST-EFFICACY-001 — Eliminate POSIX unittest discovery blind spot across 7 pytest-only test modules
+
+- **Release target:** 1.6.1
+- **Priority:** P0
+- **Owner:** Python test runner and release-gate discovery
+- **Direction:** Ensure every test module under tests/ executes under make python-check on Linux, macOS, FreeBSD, and Windows rather than silently discovering 0 tests on POSIX.
+- **Conclusion:** Convert the 7 pytest-only top-level function modules (55 tests, +1,842 unique runtime fn-body lines including test_node_sdk_composition.py and test_skill_mixins.py) to unittest.TestCase and add an executable structural enforcer rejecting zero-discovered-test modules under python-check.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Convert tests/critical/test_node_sdk_composition.py, tests/smoke/test_skill_mixins.py, tests/e2e/test_cli_generate_sibling_reuse.py, tests/e2e/test_node_sdk_composition_e2e.py, tests/smoke/test_html_site.py, tests/smoke/test_documentation_changed_files.py, and tests/smoke/test_node_sdk_composition_contracts.py to unittest.TestCase.
+  - [x] Add an automated discovery enforcer (`tests/critical/test_unittest_discovery_hygiene.py`) verifying every tests/**/test*.py module discovers >=1 unittest test case and contains no top-level pytest-style test functions.
+- **Evidence:**
+  - [x] All 7 converted modules + `tests/critical/test_unittest_discovery_hygiene.py` discover 49 unittest test methods (55 test cases including subtests) and pass via `python -m unittest` on macOS (Node/npm/tsc-gated cases skip cleanly when npm is outside `>=9,<13`); `ruff check`, `ruff format --check`, `check_repository_layout.py`, `review_lifecycle_driver.py`, and `review_test_runner.py` pass. Full cross-platform CI verification runs on push to `main` and `release/1.6.x`.
+  - [x] Structural enforcer (`tests/critical/test_unittest_discovery_hygiene.py`, 5/5 passing) catches synthetic top-level pytest-only test modules (bare functions, dataclass-only helpers, and mixed modules) and passes across all 984 importable repository test modules.
+
+### [x] TEST-EFFICACY-002 — Share and cache _qualify_and_relocate_diamond Rust fixture across authored diamond E2E modules
+
+- **Release target:** 1.6.1
+- **Priority:** P1
+- **Owner:** Authored-diamond E2E test harness
+- **Direction:** Eliminate duplicate 3-crate Cargo compilation between test_authored_diamond_qualification_e2e.py and test_authored_diamond_retained_admit_e2e.py without weakening any custody or refusal assertions.
+- **Conclusion:** Cache the qualified diamond archive once per test session (content-addressed on fixture inputs and workspace state) so both E2E modules reuse the immutable built archive while preserving independent scratch copies and full negative controls (-60 CPU-min across 3 platforms).
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Extract a content-addressed session cache helper (`tests/support/authored_diamond_cache.py`) for `_qualify_and_relocate_diamond()` outputs with cross-process locking (`exclusive_cache_lock`), atomic publish, fail-closed SHA-256 + `plan_identity` verification, deterministic `stable_model_free_path` projection, and independent per-test scratch copies.
+  - [x] Wire both `tests/critical/test_authored_diamond_qualification_e2e.py` and `tests/critical/test_authored_diamond_retained_admit_e2e.py` to reuse the cached fixture (priming Cargo home lockfiles before custody capture on warm hits) and add unit coverage (`tests/smoke/test_authored_diamond_cache.py`, 5/5 passing) verifying cold miss, warm hit, corrupt-entry fail-closed rebuild, runtime-digest invalidation, and `LITAI_AUTHORED_DIAMOND_CACHE=0` bypass.
+- **Evidence:**
+  - [x] Verified live on macOS ARM64: cold `test_authored_diamond_qualification_e2e.py` (all 5 tests, 6 coding-CLI executions) passed in 389.6s and populated `_build/cache/authored-diamond-fixture/`; warm `test_authored_diamond_retained_admit_e2e.py` hit the verified cache (0 coding-CLI executions, skipping the ~385s duplicate 3-crate qualification apply) and passed full retained-Cargo `admit` + retirement refusals in 404.0s. `test_authored_diamond_cache.py` (5/5), `test_unittest_discovery_hygiene.py` (5/5), `ruff check`, `ruff format --check`, `check_repository_layout.py`, `review_lifecycle_driver.py`, and `review_test_runner.py` all pass; cross-platform CI runs on push to `main` and `release/1.6.x`.
+
+### [x] TEST-EFFICACY-003 — Reuse QUALIFIED_WHEEL_MANIFEST across wheel-building E2E modules
+
+- **Release target:** 1.6.1
+- **Priority:** P1
+- **Owner:** Wheel qualification and installed-CLI E2E suites
+- **Direction:** Stop rebuilding identical wheels and virtualenvs four separate times inside python-check before wheel-check runs.
+- **Conclusion:** Have test_project_layout_wheel_qualification.py, test_perf_telemetry_wheel.py, test_worker_lease_reconciliation_wheel.py, and test_retained_relocation_installed.py consume QUALIFIED_WHEEL_MANIFEST when provided (or fold their assertions into wheel-check), retaining standalone fallback when invoked directly (-25 CPU-min across 3 platforms).
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Provide a shared qualified-wheel fixture helper (`tests/support/qualified_wheel_fixture.py`, `tests/smoke/test_qualified_wheel_fixture.py`) honoring `QUALIFIED_WHEEL_MANIFEST` with fail-closed `staged_qualified_wheel` revision/SHA-256/origin verification and a content-addressed, cross-process-locked session wheel cache fallback (`exclusive_cache_lock`, atomic publish, isolated per-test copies).
+  - [x] Migrate all 4 wheel-building E2E modules (`test_project_layout_wheel_qualification.py`, `test_perf_telemetry_wheel.py`, `test_worker_lease_reconciliation_wheel.py`, `test_retained_relocation_installed.py`) and update `Makefile` `RELEASE_GATES` ordering (placing `wheel-check` before `python-check` and forwarding `QUALIFIED_WHEEL_MANIFEST` into `python-check`) so the qualified wheel is built once.
+- **Evidence:**
+  - [x] Verified on macOS ARM64: all 4 wheel E2E suites passed sharing a single built wheel (`test_perf_telemetry_wheel.py` cold 43s, `test_worker_lease_reconciliation_wheel.py` warm 18s, `test_retained_relocation_installed.py` warm 128s, `test_project_layout_wheel_qualification.py` warm 110s, 4/4 tests) with exactly 1 entry in `_build/cache/qualified-wheel-fixture/`; `test_qualified_wheel_fixture.py` (5/5), `test_ci_impact_run.py` (3/3), `test_unittest_discovery_hygiene.py` (5/5), `ruff check/format`, `check_repository_layout.py`, `review_lifecycle_driver.py`, and `review_test_runner.py` all pass; cross-platform CI runs on push to `main` and `release/1.6.x`.
+
+### [x] TEST-EFFICACY-004 — Consolidate dynamically-duplicate and >=97%-subsumed Python test modules
+
+- **Release target:** 1.6.1
+- **Priority:** P1
+- **Owner:** Python test suite (project_layout, action_link, and redundant E2E clusters)
+- **Direction:** Reduce intra-suite redundancy across the 46 dynamically-duplicate / >=97%-subsumed modules while preserving every distinct behavioral assertion.
+- **Conclusion:** Merge rare distinct assertions from zero-unique-line and >=97%-subsumed modules (starting with the 69-module project_layout cluster and 6-module action_link cluster) into their faster sibling modules and remove pure duplicate harnesses (-83 CPU-min across 3 platforms).
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Audit and consolidate top subsumed `project_layout` modules (`test_project_layout_component_composition.py` -> `test_project_layout_initialized_component_capture.py` with mode-preserving `_LOCK_ARTIFACT_CACHE`; `test_project_layout_creation_composition.py` -> `test_project_layout_finite_creations.py`; `test_project_layout_converter_input_custody.py`, `test_project_layout_converter_address_custody.py`, `test_project_layout_retained_callback_custody.py` -> `test_project_layout_bounded_retained_source.py`; `test_project_layout_ingress_callback_custody.py` -> `test_project_layout_framework_ingress.py`; `test_project_layout_recorded_component.py` -> `test_project_layout_recorded_composition.py`; `test_project_layout_framework_plan.py` & `test_project_layout_framework_result.py` -> `test_project_layout_framework_selection.py` with `setUpClass` immutable JSON fixtures) and hoist read-only callback loops to eliminate redundant per-subtest fixture rebuilds.
+  - [x] Consolidate all 6 `action_link` modules (`test_action_link_{record,result,proof,dependencies,receiver}.py` -> `test_action_link.py`, 25 tests sharing one `setUpModule` immutable `AcceptWorkerResultTests` fixture with per-test isolated CAS/jobs directories) and prune all 14 removed modules from `.github/ci-module-durations.json` and `.github/ci-macos-module-durations.json` without losing any distinct error-code or negative-control assertion.
+- **Evidence:**
+  - [x] Verified on macOS ARM64: all 25 consolidated `test_action_link` tests pass in 8.5s (down from 49.0s local / 86.2s CI, -83%); consolidated `project_layout` clusters + all downstream callers (`test_project_layout_initialized_component_capture` 27 tests in 38s vs 690.9s CI, `test_project_layout_finite_creations` 35 tests in 16.4s vs 260.3s CI, `test_project_layout_bounded_retained_source` + `test_project_layout_framework_ingress` 46 tests in 18.7s vs 757.8s CI, `test_project_layout_framework_selection` 28 tests in 3.0s vs 63.5s CI, `test_project_layout_recorded_composition` 14 tests, `test_project_layout_framework_component_journey`, `test_project_layout_resident_ignore`, `test_project_layout_mixed_component_channels`, `test_project_layout_framework_transaction`, `test_command_linker`, `test_unittest_discovery_hygiene`, `test_ci_action_pins`) all pass alongside `ruff check`, `ruff format --check`, `check_repository_layout.py`, `review_lifecycle_driver.py`, and `review_test_runner.py`.
+
+### [x] TEST-EFFICACY-005 — Tier heavyweight zero-bug-signal test modules behind litai test-impact and nightly full matrix
+
+- **Release target:** 1.6.1
+- **Priority:** P2
+- **Owner:** CI qualification matrix and litai test-impact
+- **Direction:** Cut routine PR and release-iteration python-check CPU time by ~35% without losing coverage on touching changes or nightly qualification.
+- **Conclusion:** Introduce an explicit tier manifest classifying the 58 heavyweight (>5 min 3P) zero-bug-signal / low-unique-line modules (retained_layout, html_tree, project_layout, authored_qualification, retained_cargo_receiving_native_v2, etc.) so touching PRs run them via litai test-impact and scheduled nightly/full-matrix runs execute the complete set (-608.4 CPU-min).
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Define a declarative test-tier manifest (`.github/ci-test-tiers.json` classifying 58 heavyweight >=5 min 3P modules totaling 1,398.5 CPU-min / 65.9% of `python-check`) and integrate it with `Makefile` (`PYTHON_TEST_TIER=full|impact`, `PYTHON_TEST_TIER_BASE`, `LITAI_RELEASE_GATE=1` forced `full`), `scripts/select_ci_profile.py` (`excluded_test_modules_for_run`), `.github/workflows/ci.yml` (`--include-heavyweight-tiers`), and `src/literate_ai/test_impact.py` (`load_test_tier_manifest`, `select_heavyweight_test_exclusions`) so touching changes always trigger impacted heavyweight modules and shared-core/manifest edits fail closed.
+  - [x] Upgrade `.github/workflows/ci.yml` scheduled full-matrix qualification to nightly (`0 7 * * *`) and document tier override flags (`PYTHON_TEST_TIER=full|impact`, `PYTHON_TEST_TIER_BASE`, `LITAI_TEST_TIER=full`) in `Makefile` and `docs/user/troubleshooting.md`.
+- **Evidence:**
+  - [x] `tests/critical/test_test_tier_manifest.py` (8 tests), `tests/critical/test_ci_action_pins.py` (29 tests), `tests/critical/test_ci_impact_run.py` (3 tests), `tests/smoke/test_test_impact.py` (12 tests), `tests/critical/test_unittest_discovery_hygiene.py` (5 tests), `ruff check`, `ruff format --check`, `check_repository_layout.py`, `review_lifecycle_driver.py`, `review_test_runner.py`, and `litai docs check --changed` all pass, verifying touching changes select affected heavyweight modules, routine PRs exclude unimpacted heavyweight modules (>600 CPU-min savings), and nightly/push/release/override modes run 100% of modules.
+
+### [x] TEST-EFFICACY-006 — De-flake top pure-flake tests and close top 10 TCB/CORE runtime coverage gaps
+
+- **Release target:** 1.6.1
+- **Priority:** P2
+- **Owner:** Framework TCB/CORE test reliability and coverage
+- **Direction:** Eliminate recurring timeout/flake churn and add fast, targeted unit tests for high-risk uncovered TCB/CORE runtime code.
+- **Conclusion:** Stabilize the 5 highest-flake modules (test_remote_standard_toolchains.py, test_retained_receiver_planning.py, test_retained_project_execution.py, test_cli_retained_cargo_v2.py, test_test_impact.py) and add fast deterministic unit tests covering the top 10 TCB/CORE runtime gaps (+2,000+ runtime fn-body lines).
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] De-flake `tests/smoke/test_remote_standard_toolchains.py` (deterministic snapshot UTC timestamp, scrubbed ambient `LITAI_*` env, 120s hardware probe timeout) and stabilize timeout/concurrency/path/env assumptions in `tests/critical/test_retained_receiver_planning.py` (60s foreign-process fork timeout, named 600s wire deadline), `tests/critical/test_retained_project_execution.py` (resolved temp root, 120s C fixture compile timeout), `tests/smoke/test_cli_retained_cargo_v2.py` (isolated `LITAI_*`/Cargo/Rustup env), and `tests/smoke/test_test_impact.py` (shared `_clean_subprocess_env` stripping `LITAI_RELEASE_GATE`/`LITAI_TEST_*`, `--workers 1` preventing nested worker storms, 180s subprocess timeout, resolved temp roots).
+  - [x] Add fast deterministic unit test module `tests/critical/test_tcb_core_runtime_contracts.py` (15 tests, 0.58s total) covering `src/literate_ai/cli/retained_unit_execution.py`, `adapters/lifecycle/local.py`, `cli/execution_workers.py`, `adapters/dependencies/python_install.py`, `cli/retained_unit_verification.py`, `application/receipt_evidence_matrix.py`, `application/receipt_evidence_pipeline.py`, `adapters/lifecycle/standard_mix.py`, `adapters/lifecycle/standard_local_service_acceptance.py`, and `adapters/lifecycle/standard_python.py`.
+- **Evidence:**
+  - [x] Verified 3x repeated parallel stress runs of `test_remote_standard_toolchains`, `test_cli_retained_cargo_v2`, `test_test_impact`, and `test_tcb_core_runtime_contracts` (3 x 35 = 105 tests passed, 0 flakes), full parallel pass of `test_retained_receiver_planning` + `test_retained_project_execution` (36 tests, 1 expected FreeBSD-only skip), `test_tcb_core_runtime_contracts` standalone in 0.581s (budget <30s), `test_unittest_discovery_hygiene` (5/5), `ruff check`, `ruff format --check`, `check_repository_layout.py`, `review_lifecycle_driver.py`, and `review_test_runner.py`.
+
+### [x] PROJECT-LAYOUT-002 — Enforce 100% litai/ containment for all Literate AI files and directories
+
+- **Release target:** 1.6.1
+- **Priority:** P0
+- **Owner:** Framework core: adopted-project layout, onboarding, discovery, migration, and lifecycle consumers
+- **Direction:** Enforce 100% containment of all Literate AI-owned files and directories inside the single canonical `litai/` subdirectory so derived and adopted projects have zero top-level Literate AI pollution (no top-level `.literate/`, `literate.project.json`, `litai.harness.mk`, `SKILL.md`, `components/`, `_build/`, `generated/`, `.litai-locks/`, `.codegraph/`, etc.). Treat `CLAUDE.md`, `AGENT.md`, `AGENTS.md`, `CHANGELOG.md`, and `.cursor` rules as project-owned unless clear provenance proves Literate AI added them unmodified to a project without those files (in which case they are owned by Literate AI and move into `litai/`); never create them at the top level by default.
+- **Conclusion:** Close the four gaps left after `PROJECT-LAYOUT-001`: (1) contain `litai onboard adopt --profile convert` / `litai init --convert` 100% inside `litai/` instead of defaulting to `LEGACY_ROOT_FIXTURE`; (2) make root coding-agent delegates opt-in only and place Literate AI-created `CHANGELOG.md` inside `litai/` (omitting it on adoption); (3) fix remaining runtime adapters that wrote `_build/`, `generated/`, `.litai-locks/`, `.codegraph/`, `.literate/*`, or `literate.release.json` to `project_root` instead of `framework_root`; and (4) add provenance-gated ownership and stray top-level Literate AI file consolidation for both legacy root-layout and already-contained `litai/` projects in `derived_layout_migration.py`.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Contain `litai init --convert` / `litai onboard adopt --profile convert` (harness inventory, baseline, parity, lift-shift, shim authority, retained layout, monorepo components, rewrite program, and locks) 100% under `litai/` with zero top-level `.literate/` or framework files.
+  - [x] Gate root coding-agent delegates (`AGENT.md`, `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/literate-ai.mdc`, `agents/openai.yaml`) behind explicit opt-in, omit `CHANGELOG.md` on adoption (placing seed `CHANGELOG.md` inside `litai/` on greenfield creation), and enforce provenance-only ownership so project-owned `CLAUDE.md`, `AGENT.md`, `AGENTS.md`, `CHANGELOG.md`, and `.cursor` rules are never marked Literate AI-owned or moved.
+  - [x] Fix runtime adapters (`cli/dispatch.py`, `project_releases.py`, `repository_lifecycle.py`, `remote_execution.py`, `repository_refresh_application.py`, `peer_work.py`, `adapters/cache/filesystem.py`, `selected_evidence_publication.py`, `monorepo_components.py`, `retained_relocation.py`, `retained_command_renewal.py`, `retained_harness_readmission.py`, `retained_scope_refresh.py`, `retained_cargo_wrapper_v2.py`, `authored_retained_cargo.py`, `native_project_updates.py`, `native_child_replacement.py`, `contracts/retained_python.py`) to resolve framework state through `framework_root` (`litai/`), and add stray top-level Literate AI file consolidation for already-contained `litai/` projects in `derived_layout_migration.py`.
+- **Evidence:**
+  - [x] Fresh `litai onboard adopt --profile convert` (both quarantine and `--implementation-directory .`), `litai onboard adopt --profile native`, `litai onboard create`, and `litai init` leave zero unapproved top-level Literate AI files or directories outside `litai/`, and pass verify/lock/plan/test/status/update checks.
+  - [x] Migration and containment-cleanup tests prove stray top-level `.literate/` and Literate AI files consolidate safely into `litai/`, provenance-verified unmodified Literate AI-created `CLAUDE.md`/`AGENT.md`/`AGENTS.md`/`CHANGELOG.md`/`.cursor/rules/literate-ai.mdc` move into `litai/`, and project-owned or customized files are never moved or claimed.
+
+### [x] ADOPT-WRAPPER-FLAVORS-001 — Resolve the converted wrapper build and host Flavors
+
+- **Priority:** P1
+- **Owner:** conversion and Component lock planning
+- **GitHub issue:** [#781](https://github.com/jordanhubbard/literate-ai/issues/781)
+- **Decision:** [ADR 0094](../decisions/0094-host-flavor-applicability.md)
+- **Direction:** A freshly converted repository must lock its generated wrapper and reach the retained lifecycle authority gate.
+- **Conclusion:** Persist the wrapper shim selector, declare the OS slot, and use shape-independent applicability for concrete host Flavors. Retained execution qualification belongs to RETAINED-PROJECT-001.
+- **Depends on:** none
+- **Completion prerequisites:** none
+- **Implementation:**
+  - [x] Persist the shim on normal and selected conversion paths and declare the host slot.
+  - [x] Record the host applicability decision and update the concrete OS Flavor catalogs.
+  - [x] Preserve inherited promotion build preferences when conversion records its wrapper shim.
+- **Evidence:**
+  - [x] Linux ARM64: a Rust+C fixture converted with Cargo defaults, passed `litai lock --check`, and `litai build` reached `rebuild.conversion_authority_not_qualified`.
+  - [x] Linux ARM64: Make and Cargo `litai spec accept` journeys inherited the parent build Flavor, and the promotion preference tests refused a genuine Component-specific build selector alongside the shim.
+  - [x] Reconciled with main at `53895b025`. A clean Linux ARM64 run passed 55 focused tests, including the Rust+C authority-gate reproducer and both inherited promotion journeys. The four lifecycle-driver files passed independent OpenCode review on the aligned macOS worker before the pin was refreshed.

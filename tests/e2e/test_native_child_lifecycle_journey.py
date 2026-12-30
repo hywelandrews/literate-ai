@@ -282,7 +282,7 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
         run_tag: str,
         return_value: int,
     ) -> dict[str, object]:
-        child_root = self.root / ".literate/native-projects" / folder
+        child_root = self.root / "litai/.literate/native-projects" / folder
         child_root.mkdir(parents=True)
         component, flavors = locked_fixtures._generation_fixture(child_root)
         # Align the child's platform OS Flavor with the host parent OS.
@@ -553,7 +553,9 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
 
     def _run_consumer_for_project_id(self, project_id: str) -> int:
         registry = json.loads(
-            (self.root / conversion.NATIVE_PROJECTS_FILE).read_text(encoding="utf-8")
+            (self.root / "litai" / conversion.NATIVE_PROJECTS_FILE).read_text(
+                encoding="utf-8"
+            )
         )
         matches = [
             entry for entry in registry["projects"] if entry["project_id"] == project_id
@@ -617,7 +619,7 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
         self.assertTrue(add_plan["renewal"]["consumer_acceptance_required"])
         # Planning must be strictly read-only.
         self.assertEqual(
-            (self.root / conversion.NATIVE_PROJECTS_FILE).read_bytes(),
+            (self.root / "litai" / conversion.NATIVE_PROJECTS_FILE).read_bytes(),
             before_parent.registry_bytes,
         )
 
@@ -860,8 +862,8 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
         )
         self.assertEqual(status, 0, envelope)
         plan = envelope["result"]
-        registry_path = self.root / conversion.NATIVE_PROJECTS_FILE
-        authority_path = self.root / conversion.CONVERSION_AUTHORITY_FILE
+        registry_path = self.root / "litai" / conversion.NATIVE_PROJECTS_FILE
+        authority_path = self.root / "litai" / conversion.CONVERSION_AUTHORITY_FILE
         before_registry = registry_path.read_bytes()
         before_authority = authority_path.read_bytes()
 
@@ -885,7 +887,7 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
         candidate_extra.unlink()
 
         parent_source = (
-            self.root / "components/legacy-project-wrapper/implementation/app.py"
+            self.root / "litai/components/legacy-project-wrapper/implementation/app.py"
         )
         original_source = parent_source.read_bytes()
         parent_source.write_bytes(b"print('mutated')\n")
@@ -933,12 +935,12 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
         self.assertEqual(status, 0, envelope)
         plan = envelope["result"]
         before_parent = read_current_parent(self.root)
-        reg_path = self.root / conversion.NATIVE_PROJECTS_FILE
-        auth_path = self.root / conversion.CONVERSION_AUTHORITY_FILE
+        reg_path = self.root / "litai" / conversion.NATIVE_PROJECTS_FILE
+        auth_path = self.root / "litai" / conversion.CONVERSION_AUTHORITY_FILE
         before_reg_ino = reg_path.lstat().st_ino
         before_auth_ino = auth_path.lstat().st_ino
 
-        foreign = self.root / ".literate/operator-foreign.txt"
+        foreign = self.root / "litai/.literate/operator-foreign.txt"
         foreign.write_bytes(b"preserve me\n")
 
         # Prepare publication and simulate crash after first file rename.
@@ -971,7 +973,7 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
             self.root, publication_identity=pub_id
         )
         attempt_dir = (
-            self.root / ".literate/native-child-publications" / pending["attempt"]
+            self.root / "litai/.literate/native-child-publications" / pending["attempt"]
         )
         # Move only the first target into place to create a genuine mixed state.
         os.replace(reg_path, attempt_dir / "0.before")
@@ -1087,16 +1089,16 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
             evidence_identities=(conversion._current_receipt_identity(project),),
         )
         before_auth = (
-            retained_parent / conversion.CONVERSION_AUTHORITY_FILE
+            retained_parent / "litai" / conversion.CONVERSION_AUTHORITY_FILE
         ).read_bytes()
 
         sel = self._write_selection("retained-sel", self.child_a_v1)
         for operation_argv in (
-            ("plan-add", ".literate/native-projects/new"),
+            ("plan-add", "litai/.literate/native-projects/new"),
             (
                 "plan-revise",
-                ".literate/native-projects/a-v1",
-                ".literate/native-projects/a-v2",
+                "litai/.literate/native-projects/a-v1",
+                "litai/.literate/native-projects/a-v2",
             ),
         ):
             status, env = invoke(
@@ -1115,7 +1117,9 @@ class QualifiedNativeChildLifecycleJourneyTests(unittest.TestCase):
             self.assertIn("escalate", env["error"]["message"].lower())
         # Parent authority remains untouched at RETAINED.
         self.assertEqual(
-            (retained_parent / conversion.CONVERSION_AUTHORITY_FILE).read_bytes(),
+            (
+                retained_parent / "litai" / conversion.CONVERSION_AUTHORITY_FILE
+            ).read_bytes(),
             before_auth,
         )
         self.assertEqual(store.load_optional().stage, ConversionAuthorityStage.RETAINED)

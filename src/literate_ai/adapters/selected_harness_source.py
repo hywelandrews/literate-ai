@@ -106,19 +106,28 @@ def _initial_tree(value):
 
 def _metadata(access):
     values, frames = {}, []
+    prefix = ""
+    try:
+        initial_raw, _ = _read_file(
+            access.directory(("litai", ".literate"))[0],
+            "initialization-baseline.json",
+            _PAYLOAD_LIMITS.max_file_bytes,
+        )
+        prefix = "litai/"
+    except FileNotFoundError:
+        initial_raw, _ = _read_file(
+            access.directory((".literate",))[0],
+            "initialization-baseline.json",
+            _PAYLOAD_LIMITS.max_file_bytes,
+        )
     names = [
-        INITIALIZATION_BASELINE_FILE,
-        INITIAL_RETAINED_SOURCE_PATH,
-        _LIFT_SHIFT_PATH,
-        RETAINED_LAYOUT_PATH,
+        prefix + INITIALIZATION_BASELINE_FILE,
+        prefix + INITIAL_RETAINED_SOURCE_PATH,
+        prefix + _LIFT_SHIFT_PATH,
+        prefix + RETAINED_LAYOUT_PATH,
     ]
     # These are freshness inputs, never source exclusions. Bind actual current
     # initialized authority outside directory implementations as well as at root.
-    initial_raw, _ = _read_file(
-        access.directory((".literate",))[0],
-        "initialization-baseline.json",
-        _PAYLOAD_LIMITS.max_file_bytes,
-    )
     initial = ProjectInitializationBaseline.from_dict(json.loads(initial_raw))
     names = sorted(set(names) | {item.path for item in initial.files})
     if len(names) > _PAYLOAD_LIMITS.max_entries:
@@ -132,6 +141,8 @@ def _metadata(access):
             _PAYLOAD_LIMITS.max_file_bytes,
         )
         values[name] = raw
+        if prefix and name.startswith(prefix):
+            values.setdefault(name.removeprefix(prefix), raw)
         total += len(raw)
         if total > _PAYLOAD_LIMITS.max_total_bytes:
             raise ValueError("Selected authority freshness exceeds its byte bound")
@@ -255,7 +266,8 @@ def capture_selected_harness_source(project_root, *, runtime_origin=None):
         matches = [
             record
             for record in baseline.files
-            if record.path == INITIAL_RETAINED_SOURCE_PATH
+            if record.path
+            in {INITIAL_RETAINED_SOURCE_PATH, f"litai/{INITIAL_RETAINED_SOURCE_PATH}"}
         ]
         if len(matches) != 1 or (
             matches[0].size != len(snapshot_raw)

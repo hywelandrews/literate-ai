@@ -76,7 +76,7 @@ OPENSPEC ?= $(OPENSPEC_RUNTIME_DIR)/node_modules/.bin/openspec
 SAMPLE_PYTHON := tests/conformance/support/sample_runner.py scripts/run_samples.py tests/conformance/support/self_hosting_proof.py scripts/run_source_to_specification_fixtures.py scripts/capture_migration_baseline.py scripts/refresh_migration_characterization.py scripts/fanout_samples.py scripts/remote_sample_worker.py scripts/remote_source_guard.py scripts/install_litai.py scripts/uninstall_litai.py scripts/installed_project_smoke.py scripts/installed_roundtrip.py scripts/run_checkpointed_gates.py scripts/run_checkpointed_unittests.py scripts/check_public_export.py
 PACKAGE_SAMPLE_PATTERNS ?= --sample hello-component --sample generated-library --sample dependency-planner
 MATRIX_FLAVORS ?= --flavor=os.*
-RELEASE_GATES := repository-layout-check public-export-check python-check lint openspec-check documentation-check wheel-check installed-e2e install-check installed-project-e2e samples test-receipt-current
+RELEASE_GATES := repository-layout-check public-export-check lint openspec-check documentation-check wheel-check python-check installed-e2e install-check installed-project-e2e samples test-receipt-current
 RELEASE_CHECKPOINT := $(OBJ_DIR)/release-checkpoint.json
 PYTHON_TEST_SHARD_SUFFIX = $(if $(strip $(PYTHON_TEST_SHARD)),-shard-$(subst /,-of-,$(PYTHON_TEST_SHARD)))
 PYTHON_TEST_CHECKPOINT = $(OBJ_DIR)/python-test-checkpoint$(PYTHON_TEST_SHARD_SUFFIX).json
@@ -88,6 +88,10 @@ PYTHON_TEST_WORKERS ?= auto
 PYTHON_TEST_WORKER_TIMEOUT ?= 3600
 PYTHON_TEST_MODULES_FILE ?=
 PYTHON_TEST_EXCLUDE_MODULES_FILE ?=
+# Test tier selection: `full` (default, 100% of modules) or `impact` (exclude
+# unimpacted heavyweight modules from .github/ci-test-tiers.json via litai test-impact).
+PYTHON_TEST_TIER ?= full
+PYTHON_TEST_TIER_BASE ?= origin/main
 PYTHON_TEST_SHARD ?=
 PYTHON_TEST_DURATIONS_PATH ?= $(wildcard .test_durations)
 PYTHON_TEST_EXTRA_ARGS ?=
@@ -105,6 +109,7 @@ override PYTHON_TEST_START_DIRECTORY := tests
 override PYTHON_TEST_PATTERN := test*.py
 override PYTHON_TEST_MODULES_FILE :=
 override PYTHON_TEST_EXCLUDE_MODULES_FILE :=
+override PYTHON_TEST_TIER := full
 override PYTHON_TEST_SHARD :=
 override PYTHON_TEST_DURATIONS_PATH := $(wildcard .test_durations)
 override PYTHON_TEST_EXTRA_ARGS :=
@@ -201,11 +206,12 @@ public-export-check: python-version ## Reject tracked NVIDIA-internal references
 python-version: ## Require a supported system Python from PATH.
 	$(PYTHON_COMMAND) -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
 
-python-check: python-version $(DEV_PREREQUISITE) ## Validate the Python framework package.
+python-check: python-version $(DEV_PREREQUISITE) ## Validate the Python framework package (set PYTHON_TEST_TIER=impact|full to control heavyweight tiering).
 	$(RUN_PYTHON_COMMAND) -X pycache_prefix="$(OBJ_DIR)/pycache" -m compileall -q src tests
 	$(RUN_PYTHON_COMMAND) -m py_compile $(SAMPLE_PYTHON)
 	$(RUN_PYTHON_COMMAND) scripts/check_host_path_policy.py .
-	LITAI_REQUIRE_PINNED_PIP_WHEEL=1 PYTHONPATH=src $(STEP) python-check -- $(RUN_PYTHON_COMMAND) scripts/run_checkpointed_unittests.py --state "$(PYTHON_TEST_CHECKPOINT)" --start-directory "$(PYTHON_TEST_START_DIRECTORY)" --pattern "$(PYTHON_TEST_PATTERN)" --verbosity "$(PYTHON_TEST_VERBOSITY)" --workers "$(PYTHON_TEST_WORKERS)" --worker-timeout "$(PYTHON_TEST_WORKER_TIMEOUT)" --report "$(PYTHON_TEST_REPORT)" $(if $(strip $(PYTHON_TEST_MODULES_FILE)),--modules-file "$(PYTHON_TEST_MODULES_FILE)",) $(if $(strip $(PYTHON_TEST_EXCLUDE_MODULES_FILE)),--exclude-modules-file "$(PYTHON_TEST_EXCLUDE_MODULES_FILE)",) $(if $(strip $(PYTHON_TEST_SHARD)),--shard "$(PYTHON_TEST_SHARD)",) $(if $(strip $(PYTHON_TEST_DURATIONS_PATH)),--durations-path "$(PYTHON_TEST_DURATIONS_PATH)",) $(PYTHON_TEST_EXTRA_ARGS)
+	$(if $(and $(filter impact,$(PYTHON_TEST_TIER)),$(if $(strip $(PYTHON_TEST_EXCLUDE_MODULES_FILE)),,1)),$(RUN_PYTHON_COMMAND) scripts/select_ci_profile.py --write-exclude-modules "$(OBJ_DIR)/python-test-tier-exclude.txt" --include-heavyweight-tiers --tier-override impact --base-sha "$(PYTHON_TEST_TIER_BASE)",@true)
+	$(if $(strip $(QUALIFIED_WHEEL_MANIFEST)),QUALIFIED_WHEEL_MANIFEST="$(QUALIFIED_WHEEL_MANIFEST)",) LITAI_REQUIRE_PINNED_PIP_WHEEL=1 PYTHONPATH=src $(STEP) python-check -- $(RUN_PYTHON_COMMAND) scripts/run_checkpointed_unittests.py --state "$(PYTHON_TEST_CHECKPOINT)" --start-directory "$(PYTHON_TEST_START_DIRECTORY)" --pattern "$(PYTHON_TEST_PATTERN)" --verbosity "$(PYTHON_TEST_VERBOSITY)" --workers "$(PYTHON_TEST_WORKERS)" --worker-timeout "$(PYTHON_TEST_WORKER_TIMEOUT)" --report "$(PYTHON_TEST_REPORT)" $(if $(strip $(PYTHON_TEST_MODULES_FILE)),--modules-file "$(PYTHON_TEST_MODULES_FILE)",) $(if $(strip $(PYTHON_TEST_EXCLUDE_MODULES_FILE)),--exclude-modules-file "$(PYTHON_TEST_EXCLUDE_MODULES_FILE)",$(if $(filter impact,$(PYTHON_TEST_TIER)),--exclude-modules-file "$(OBJ_DIR)/python-test-tier-exclude.txt",)) $(if $(strip $(PYTHON_TEST_SHARD)),--shard "$(PYTHON_TEST_SHARD)",) $(if $(strip $(PYTHON_TEST_DURATIONS_PATH)),--durations-path "$(PYTHON_TEST_DURATIONS_PATH)",) $(PYTHON_TEST_EXTRA_ARGS)
 
 .PHONY: fast-check
 fast-check: python-version $(DEV_PREREQUISITE) ## Fast (<2m) local pre-push gate: ruff check, contract checks, and impact tests.

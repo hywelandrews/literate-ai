@@ -147,9 +147,9 @@ def main():
     plan = cli(*adopt)
     require(plan["writes"] is False, "adoption plan must be read-only")
     cli(*adopt, "--apply", "--acknowledge", "--expect-plan", plan["plan_identity"])
-    source = project / "components/legacy-project-wrapper/implementation"
+    source = project / "litai/components/legacy-project-wrapper/implementation"
     original = {name: (source / name).read_bytes() for name in authored}
-    manifest = project / "literate.project.json"
+    manifest = project / "litai/literate.project.json"
     runs = []
 
     def receipt(name):
@@ -219,19 +219,19 @@ def main():
         str(project),
     )
     historical = {
-        p: p.read_bytes() for p in (project / ".literate").glob("legacy-*.json")
+        p: p.read_bytes() for p in (project / "litai/.literate").glob("legacy-*.json")
     }
     require(len(historical) == 3, "three immutable adoption records required")
 
     def authority_snapshot():
-        paths = [manifest, project / "verification/current.json"]
-        paths.extend(p for p in (project / ".literate").rglob("*") if p.is_file())
+        paths = [manifest, project / "litai/verification/current.json"]
+        paths.extend(p for p in (project / "litai/.literate").rglob("*") if p.is_file())
         paths.extend(source / name for name in authored)
         return {p.relative_to(project).as_posix(): p.read_bytes() for p in paths}
 
     records = []
     for previous, name in (("alpha", "beta"), ("beta", "gamma")):
-        old_receipt = (project / "verification/current.json").read_bytes()
+        old_receipt = (project / "litai/verification/current.json").read_bytes()
         definition = json.loads(manifest.read_bytes())
         require(
             definition["project_id"] == previous, "unexpected current project identity"
@@ -295,7 +295,7 @@ def main():
         history = project / applied["history"]
         records.append((history, history.read_bytes()))
         require(
-            (project / "verification/current.json").read_bytes() == old_receipt,
+            (project / "litai/verification/current.json").read_bytes() == old_receipt,
             "old receipt rewritten",
         )
         cli(

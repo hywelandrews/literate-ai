@@ -359,6 +359,23 @@ class WorkerCapabilityTests(unittest.TestCase):
                 check=True,
             )
             self.assertEqual(result.stdout.strip(), expected)
+        for cim_arch, expected in ((9, "x86_64"), (12, "arm64")):
+            result = subprocess.run(
+                [
+                    shell,
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    f"$env:PROCESSOR_ARCHITECTURE=$null; "
+                    f"$cpus=@([pscustomobject]@{{Architecture={cim_arch}}}); "
+                    f"{arch_line}; $arch",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            )
+            self.assertEqual(result.stdout.strip(), expected)
 
 
 if __name__ == "__main__":

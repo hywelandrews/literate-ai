@@ -7,9 +7,7 @@ display_name: "Portable FreeBSD Host"
 primary_axis: "platform.os"
 target: "freebsd"
 secondary_constraints: []
-applicable_capabilities:
-  - "application.portable-json"
-  - "sample.portable-app"
+applicable_capabilities: ["*"]
 provides:
   - name: "platform.os.freebsd"
     version: "1.0.0"

@@ -1,0 +1,490 @@
+{
+  "schema": "literate-ai/ci-test-tiers@1",
+  "description": "Declarative heavyweight (>=5 min 3P) test tier manifest for TEST-EFFICACY-005. Routine PRs run impacted modules via litai test-impact (fail-closed on core/shared changes); main pushes, release/* branches, tags, nightly scheduled runs, and PYTHON_TEST_TIER=full / LITAI_TEST_TIER=full overrides run 100% of modules.",
+  "policy": {
+    "threshold_3p_minutes": 5.0,
+    "pr_selection": "impact-gated-fail-closed",
+    "nightly_schedule_cron": "0 7 * * *",
+    "full_matrix_triggers": [
+      "push:main",
+      "branch:release/*",
+      "tag:v*",
+      "schedule:nightly",
+      "workflow_dispatch:tier-3",
+      "override:PYTHON_TEST_TIER=full",
+      "override:LITAI_TEST_TIER=full"
+    ]
+  },
+  "summary": {
+    "heavyweight_module_count": 58,
+    "heavyweight_baseline_1p_seconds": 27970.9,
+    "heavyweight_baseline_3p_minutes": 1398.5,
+    "share_of_total_python_check_pct": 65.9
+  },
+  "heavyweight_impact_gated": [
+    {
+      "module": "tests.critical.test_authored_diamond_qualification_e2e",
+      "path": "tests/critical/test_authored_diamond_qualification_e2e.py",
+      "cluster": "authored_diamond",
+      "baseline_1p_seconds": 2351.8,
+      "baseline_3p_minutes": 117.6,
+      "test_count": 3
+    },
+    {
+      "module": "tests.critical.test_authored_diamond_retained_admit_e2e",
+      "path": "tests/critical/test_authored_diamond_retained_admit_e2e.py",
+      "cluster": "authored_diamond",
+      "baseline_1p_seconds": 2350.0,
+      "baseline_3p_minutes": 117.5,
+      "test_count": 1
+    },
+    {
+      "module": "tests.critical.test_authored_execution_plan_guard",
+      "path": "tests/critical/test_authored_execution_plan_guard.py",
+      "cluster": "authored_qualification",
+      "baseline_1p_seconds": 114.9,
+      "baseline_3p_minutes": 5.7,
+      "test_count": 6
+    },
+    {
+      "module": "tests.critical.test_authored_qualification_comparison",
+      "path": "tests/critical/test_authored_qualification_comparison.py",
+      "cluster": "authored_qualification",
+      "baseline_1p_seconds": 185.9,
+      "baseline_3p_minutes": 9.3,
+      "test_count": 6
+    },
+    {
+      "module": "tests.critical.test_authored_qualification_execution",
+      "path": "tests/critical/test_authored_qualification_execution.py",
+      "cluster": "authored_qualification",
+      "baseline_1p_seconds": 452.9,
+      "baseline_3p_minutes": 22.6,
+      "test_count": 8
+    },
+    {
+      "module": "tests.critical.test_authored_qualification_planning",
+      "path": "tests/critical/test_authored_qualification_planning.py",
+      "cluster": "authored_qualification",
+      "baseline_1p_seconds": 179.1,
+      "baseline_3p_minutes": 9.0,
+      "test_count": 7
+    },
+    {
+      "module": "tests.critical.test_authored_qualification_projection",
+      "path": "tests/critical/test_authored_qualification_projection.py",
+      "cluster": "authored_qualification",
+      "baseline_1p_seconds": 713.4,
+      "baseline_3p_minutes": 35.7,
+      "test_count": 12
+    },
+    {
+      "module": "tests.critical.test_authored_qualification_publication",
+      "path": "tests/critical/test_authored_qualification_publication.py",
+      "cluster": "authored_qualification",
+      "baseline_1p_seconds": 267.0,
+      "baseline_3p_minutes": 13.3,
+      "test_count": 15
+    },
+    {
+      "module": "tests.critical.test_authored_qualification_run_observation",
+      "path": "tests/critical/test_authored_qualification_run_observation.py",
+      "cluster": "authored_qualification",
+      "baseline_1p_seconds": 125.9,
+      "baseline_3p_minutes": 6.3,
+      "test_count": 5
+    },
+    {
+      "module": "tests.critical.test_authored_qualification_runner_boundary",
+      "path": "tests/critical/test_authored_qualification_runner_boundary.py",
+      "cluster": "authored_qualification",
+      "baseline_1p_seconds": 339.4,
+      "baseline_3p_minutes": 17.0,
+      "test_count": 8
+    },
+    {
+      "module": "tests.critical.test_command_link_dependencies",
+      "path": "tests/critical/test_command_link_dependencies.py",
+      "cluster": "action_workers",
+      "baseline_1p_seconds": 611.0,
+      "baseline_3p_minutes": 30.6,
+      "test_count": 1
+    },
+    {
+      "module": "tests.critical.test_harness_tree_git_scope",
+      "path": "tests/critical/test_harness_tree_git_scope.py",
+      "cluster": "harness_tree",
+      "baseline_1p_seconds": 130.9,
+      "baseline_3p_minutes": 6.5,
+      "test_count": 9
+    },
+    {
+      "module": "tests.critical.test_independent_promotion_authoring",
+      "path": "tests/critical/test_independent_promotion_authoring.py",
+      "cluster": "promotion_authoring",
+      "baseline_1p_seconds": 727.7,
+      "baseline_3p_minutes": 36.4,
+      "test_count": 15
+    },
+    {
+      "module": "tests.critical.test_node_sdk_composition",
+      "path": "tests/critical/test_node_sdk_composition.py",
+      "cluster": "node_sdk",
+      "baseline_1p_seconds": 483.9,
+      "baseline_3p_minutes": 24.2,
+      "test_count": 16
+    },
+    {
+      "module": "tests.critical.test_project_layout_framework_cli",
+      "path": "tests/critical/test_project_layout_framework_cli.py",
+      "cluster": "project_layout",
+      "baseline_1p_seconds": 381.2,
+      "baseline_3p_minutes": 19.1,
+      "test_count": 4
+    },
+    {
+      "module": "tests.critical.test_project_layout_framework_ingress",
+      "path": "tests/critical/test_project_layout_framework_ingress.py",
+      "cluster": "project_layout",
+      "baseline_1p_seconds": 142.3,
+      "baseline_3p_minutes": 7.1,
+      "test_count": 9
+    },
+    {
+      "module": "tests.critical.test_project_layout_recorded_composition",
+      "path": "tests/critical/test_project_layout_recorded_composition.py",
+      "cluster": "project_layout",
+      "baseline_1p_seconds": 421.1,
+      "baseline_3p_minutes": 21.1,
+      "test_count": 9
+    },
+    {
+      "module": "tests.critical.test_project_layout_recorded_target",
+      "path": "tests/critical/test_project_layout_recorded_target.py",
+      "cluster": "project_layout",
+      "baseline_1p_seconds": 166.8,
+      "baseline_3p_minutes": 8.3,
+      "test_count": 2
+    },
+    {
+      "module": "tests.critical.test_project_layout_recorded_wrapper_source",
+      "path": "tests/critical/test_project_layout_recorded_wrapper_source.py",
+      "cluster": "project_layout",
+      "baseline_1p_seconds": 202.2,
+      "baseline_3p_minutes": 10.1,
+      "test_count": 16
+    },
+    {
+      "module": "tests.critical.test_project_scale_limits",
+      "path": "tests/critical/test_project_scale_limits.py",
+      "cluster": "scale_limits",
+      "baseline_1p_seconds": 370.9,
+      "baseline_3p_minutes": 18.5,
+      "test_count": 7
+    },
+    {
+      "module": "tests.critical.test_repository_refresh_inputs",
+      "path": "tests/critical/test_repository_refresh_inputs.py",
+      "cluster": "repository_refresh",
+      "baseline_1p_seconds": 235.6,
+      "baseline_3p_minutes": 11.8,
+      "test_count": 7
+    },
+    {
+      "module": "tests.critical.test_retained_project_environment",
+      "path": "tests/critical/test_retained_project_environment.py",
+      "cluster": "retained_harness",
+      "baseline_1p_seconds": 116.6,
+      "baseline_3p_minutes": 5.8,
+      "test_count": 11
+    },
+    {
+      "module": "tests.critical.test_retained_receiver_planning",
+      "path": "tests/critical/test_retained_receiver_planning.py",
+      "cluster": "retained_harness",
+      "baseline_1p_seconds": 1705.7,
+      "baseline_3p_minutes": 85.3,
+      "test_count": 9
+    },
+    {
+      "module": "tests.critical.test_retained_relocation",
+      "path": "tests/critical/test_retained_relocation.py",
+      "cluster": "retained_harness",
+      "baseline_1p_seconds": 432.3,
+      "baseline_3p_minutes": 21.6,
+      "test_count": 8
+    },
+    {
+      "module": "tests.critical.test_reviewed_source_assets",
+      "path": "tests/critical/test_reviewed_source_assets.py",
+      "cluster": "source_assets",
+      "baseline_1p_seconds": 199.7,
+      "baseline_3p_minutes": 10.0,
+      "test_count": 7
+    },
+    {
+      "module": "tests.critical.test_shadow_lifecycle_custody",
+      "path": "tests/critical/test_shadow_lifecycle_custody.py",
+      "cluster": "shadow_lifecycle",
+      "baseline_1p_seconds": 473.0,
+      "baseline_3p_minutes": 23.7,
+      "test_count": 11
+    },
+    {
+      "module": "tests.critical.test_shadow_sync_custody",
+      "path": "tests/critical/test_shadow_sync_custody.py",
+      "cluster": "shadow_lifecycle",
+      "baseline_1p_seconds": 331.1,
+      "baseline_3p_minutes": 16.6,
+      "test_count": 14
+    },
+    {
+      "module": "tests.e2e.test_accepted_retained_source_export",
+      "path": "tests/e2e/test_accepted_retained_source_export.py",
+      "cluster": "retained_harness",
+      "baseline_1p_seconds": 2332.2,
+      "baseline_3p_minutes": 116.6,
+      "test_count": 7
+    },
+    {
+      "module": "tests.e2e.test_adopted_promotion_journey",
+      "path": "tests/e2e/test_adopted_promotion_journey.py",
+      "cluster": "adopted_promotion",
+      "baseline_1p_seconds": 134.2,
+      "baseline_3p_minutes": 6.7,
+      "test_count": 3
+    },
+    {
+      "module": "tests.e2e.test_cargo_onboard_baseline",
+      "path": "tests/e2e/test_cargo_onboard_baseline.py",
+      "cluster": "cargo_adoption",
+      "baseline_1p_seconds": 154.7,
+      "baseline_3p_minutes": 7.7,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_cli_arbitrary_source",
+      "path": "tests/e2e/test_cli_arbitrary_source.py",
+      "cluster": "cli_e2e",
+      "baseline_1p_seconds": 235.7,
+      "baseline_3p_minutes": 11.8,
+      "test_count": 6
+    },
+    {
+      "module": "tests.e2e.test_cli_generate_sibling_reuse",
+      "path": "tests/e2e/test_cli_generate_sibling_reuse.py",
+      "cluster": "cli_e2e",
+      "baseline_1p_seconds": 102.6,
+      "baseline_3p_minutes": 5.1,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_cli_repository_locks",
+      "path": "tests/e2e/test_cli_repository_locks.py",
+      "cluster": "cli_e2e",
+      "baseline_1p_seconds": 220.7,
+      "baseline_3p_minutes": 11.0,
+      "test_count": 3
+    },
+    {
+      "module": "tests.e2e.test_command_build_worker",
+      "path": "tests/e2e/test_command_build_worker.py",
+      "cluster": "action_workers",
+      "baseline_1p_seconds": 216.0,
+      "baseline_3p_minutes": 10.8,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_command_execute_provider",
+      "path": "tests/e2e/test_command_execute_provider.py",
+      "cluster": "action_workers",
+      "baseline_1p_seconds": 148.6,
+      "baseline_3p_minutes": 7.4,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_native_child_lifecycle_journey",
+      "path": "tests/e2e/test_native_child_lifecycle_journey.py",
+      "cluster": "native_child",
+      "baseline_1p_seconds": 1890.4,
+      "baseline_3p_minutes": 94.5,
+      "test_count": 5
+    },
+    {
+      "module": "tests.e2e.test_native_child_parent_reader",
+      "path": "tests/e2e/test_native_child_parent_reader.py",
+      "cluster": "native_child",
+      "baseline_1p_seconds": 185.0,
+      "baseline_3p_minutes": 9.3,
+      "test_count": 3
+    },
+    {
+      "module": "tests.e2e.test_native_child_replacement",
+      "path": "tests/e2e/test_native_child_replacement.py",
+      "cluster": "native_child",
+      "baseline_1p_seconds": 1174.3,
+      "baseline_3p_minutes": 58.7,
+      "test_count": 11
+    },
+    {
+      "module": "tests.e2e.test_native_project_bootstrap",
+      "path": "tests/e2e/test_native_project_bootstrap.py",
+      "cluster": "native_project",
+      "baseline_1p_seconds": 260.4,
+      "baseline_3p_minutes": 13.0,
+      "test_count": 8
+    },
+    {
+      "module": "tests.e2e.test_native_project_removal",
+      "path": "tests/e2e/test_native_project_removal.py",
+      "cluster": "native_project",
+      "baseline_1p_seconds": 349.5,
+      "baseline_3p_minutes": 17.5,
+      "test_count": 26
+    },
+    {
+      "module": "tests.e2e.test_native_sdk_acquisition",
+      "path": "tests/e2e/test_native_sdk_acquisition.py",
+      "cluster": "native_sdk",
+      "baseline_1p_seconds": 276.1,
+      "baseline_3p_minutes": 13.8,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_native_sdk_closure",
+      "path": "tests/e2e/test_native_sdk_closure.py",
+      "cluster": "native_sdk",
+      "baseline_1p_seconds": 493.9,
+      "baseline_3p_minutes": 24.7,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_native_sdk_dependencies",
+      "path": "tests/e2e/test_native_sdk_dependencies.py",
+      "cluster": "native_sdk",
+      "baseline_1p_seconds": 141.9,
+      "baseline_3p_minutes": 7.1,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_native_sdk_execution",
+      "path": "tests/e2e/test_native_sdk_execution.py",
+      "cluster": "native_sdk",
+      "baseline_1p_seconds": 730.9,
+      "baseline_3p_minutes": 36.5,
+      "test_count": 2
+    },
+    {
+      "module": "tests.e2e.test_native_sdk_external_workspace",
+      "path": "tests/e2e/test_native_sdk_external_workspace.py",
+      "cluster": "native_sdk",
+      "baseline_1p_seconds": 232.5,
+      "baseline_3p_minutes": 11.6,
+      "test_count": 16
+    },
+    {
+      "module": "tests.e2e.test_native_sdk_library",
+      "path": "tests/e2e/test_native_sdk_library.py",
+      "cluster": "native_sdk",
+      "baseline_1p_seconds": 446.9,
+      "baseline_3p_minutes": 22.3,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_native_sdk_packaged_execution",
+      "path": "tests/e2e/test_native_sdk_packaged_execution.py",
+      "cluster": "native_sdk",
+      "baseline_1p_seconds": 285.8,
+      "baseline_3p_minutes": 14.3,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_native_sdk_service",
+      "path": "tests/e2e/test_native_sdk_service.py",
+      "cluster": "native_sdk",
+      "baseline_1p_seconds": 307.9,
+      "baseline_3p_minutes": 15.4,
+      "test_count": 1
+    },
+    {
+      "module": "tests.e2e.test_native_sdk_source_build",
+      "path": "tests/e2e/test_native_sdk_source_build.py",
+      "cluster": "native_sdk",
+      "baseline_1p_seconds": 202.6,
+      "baseline_3p_minutes": 10.1,
+      "test_count": 3
+    },
+    {
+      "module": "tests.e2e.test_project_layout_auto_migration",
+      "path": "tests/e2e/test_project_layout_auto_migration.py",
+      "cluster": "project_layout",
+      "baseline_1p_seconds": 709.2,
+      "baseline_3p_minutes": 35.5,
+      "test_count": 5
+    },
+    {
+      "module": "tests.e2e.test_repository_refresh_application",
+      "path": "tests/e2e/test_repository_refresh_application.py",
+      "cluster": "repository_refresh",
+      "baseline_1p_seconds": 534.7,
+      "baseline_3p_minutes": 26.7,
+      "test_count": 5
+    },
+    {
+      "module": "tests.e2e.test_repository_refresh_cli",
+      "path": "tests/e2e/test_repository_refresh_cli.py",
+      "cluster": "repository_refresh",
+      "baseline_1p_seconds": 224.0,
+      "baseline_3p_minutes": 11.2,
+      "test_count": 2
+    },
+    {
+      "module": "tests.e2e.test_retained_command_renewal",
+      "path": "tests/e2e/test_retained_command_renewal.py",
+      "cluster": "retained_harness",
+      "baseline_1p_seconds": 165.0,
+      "baseline_3p_minutes": 8.3,
+      "test_count": 2
+    },
+    {
+      "module": "tests.e2e.test_retained_harness_readmission",
+      "path": "tests/e2e/test_retained_harness_readmission.py",
+      "cluster": "retained_harness",
+      "baseline_1p_seconds": 120.0,
+      "baseline_3p_minutes": 6.0,
+      "test_count": 11
+    },
+    {
+      "module": "tests.smoke.test_cli_retained_cargo_v2",
+      "path": "tests/smoke/test_cli_retained_cargo_v2.py",
+      "cluster": "retained_harness",
+      "baseline_1p_seconds": 237.8,
+      "baseline_3p_minutes": 11.9,
+      "test_count": 2
+    },
+    {
+      "module": "tests.smoke.test_remote_standard_toolchains",
+      "path": "tests/smoke/test_remote_standard_toolchains.py",
+      "cluster": "action_workers",
+      "baseline_1p_seconds": 158.5,
+      "baseline_3p_minutes": 7.9,
+      "test_count": 6
+    },
+    {
+      "module": "tests.smoke.test_retained_cargo_test_execution",
+      "path": "tests/smoke/test_retained_cargo_test_execution.py",
+      "cluster": "retained_harness",
+      "baseline_1p_seconds": 978.9,
+      "baseline_3p_minutes": 48.9,
+      "test_count": 2
+    },
+    {
+      "module": "tests.smoke.test_worktree_audit_journal",
+      "path": "tests/smoke/test_worktree_audit_journal.py",
+      "cluster": "worktree_audit",
+      "baseline_1p_seconds": 107.7,
+      "baseline_3p_minutes": 5.4,
+      "test_count": 10
+    }
+  ]
+}

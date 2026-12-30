@@ -1265,6 +1265,7 @@ def _inherited_promotion_build(project):
         _load_flavors,
         _resolve_path,
     )
+    from literate_ai.adapters.retained_layout import LEGACY_WRAPPER_SHIM_SELECTOR
     from literate_ai.application.flavor_selection import (
         FlavorSelectionError,
         apply_flavor_selectors,
@@ -1317,6 +1318,9 @@ def _inherited_promotion_build(project):
             requested.append(effective)
         for values in project.definition.component_flavor_selectors.values():
             for raw in values:
+                # Conversion records this selector to dispatch the retained harness.
+                if raw == LEGACY_WRAPPER_SHIM_SELECTOR:
+                    continue
                 _, alias = parse_flavor_selector_body(raw[1:])
                 if alias in aliases:
                     raise CliFailure(

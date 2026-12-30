@@ -123,7 +123,7 @@ _NATIVE_CACHE_SCHEMA = "literate-ai/local-retained-native-caches@1"
 def _optional_python_bridge_authority(
     project: LoadedProject,
 ) -> VerifiedPythonBridgeAuthority | None:
-    bridge_file = project.root / RETAINED_PYTHON_BRIDGE_FILE
+    bridge_file = project.context.framework_path(RETAINED_PYTHON_BRIDGE_FILE)
     if not bridge_file.exists() and not bridge_file.is_symlink():
         return None
     try:

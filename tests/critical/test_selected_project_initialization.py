@@ -105,6 +105,17 @@ class SelectedInitializationTests(unittest.TestCase):
     def documents(self, prepared):
         return {row.path: row for row in prepared.metadata}
 
+    def test_custom_wrapper_uses_shim_with_detected_project_defaults(self):
+        prepared = self.prepare(flavor_selectors=("+flavor://literate-ai/build-cargo",))
+        manifest = self.value(self.documents(prepared), "literate.project.json")
+        self.assertIn(
+            "+flavor://literate-ai/build-cargo", manifest["default_flavor_selectors"]
+        )
+        self.assertEqual(
+            manifest["component_flavor_selectors"],
+            {"components/chosen": ["+flavor://legacy-adoption/build-legacy-shim"]},
+        )
+
     def value(self, files, path):
         return json.loads(files[path].content)
 
@@ -371,36 +382,39 @@ class SelectedInitializationTests(unittest.TestCase):
         self.assertEqual(manifest["lifecycle_driver"], driver.to_dict())
         self.assertFalse((self.root / "literate.project.json").exists())
 
-    def test_wrapper_selects_the_legacy_shim_over_detected_build_flavors(self):
+    def test_wrapper_component_selects_the_legacy_shim(self):
         prepared = self.prepare()
+        shim = "+flavor://legacy-adoption/build-legacy-shim"
 
         self.assertEqual(
             prepared.authoring.definition.component_flavor_selectors,
-            {"components/chosen": preparation.LEGACY_WRAPPER_SHIM_SELECTORS},
+            {"components/chosen": (shim,)},
         )
         manifest = self.value(self.documents(prepared), "literate.project.json")
         self.assertEqual(
             manifest["component_flavor_selectors"],
-            {"components/chosen": list(preparation.LEGACY_WRAPPER_SHIM_SELECTORS)},
+            {"components/chosen": [shim]},
         )
 
     def test_wrapper_component_selector_survives_a_declared_default_build_flavor(self):
-        prepared = self.prepare(
-            flavor_selectors=(
-                "+flavor://literate-ai/build-cargo",
-                "+flavor://literate-ai/lang-rust",
-            )
+        defaults = (
+            "+flavor://literate-ai/build-cargo",
+            "+flavor://literate-ai/lang-rust",
         )
+        prepared = self.prepare(flavor_selectors=defaults)
+        shim = "+flavor://legacy-adoption/build-legacy-shim"
 
-        # The detected build Flavor stays available to the project, but the wrapper
-        # keeps its own selector so the shim, not build-cargo, fills its build slot.
-        self.assertEqual(
-            prepared.authoring.definition.default_flavor_selectors,
-            ("+flavor://literate-ai/build-cargo", "+flavor://literate-ai/lang-rust"),
-        )
+        project_defaults = prepared.authoring.definition.default_flavor_selectors
+        for selector in defaults:
+            self.assertIn(selector, project_defaults)
         self.assertEqual(
             prepared.authoring.definition.component_flavor_selectors,
-            {"components/chosen": preparation.LEGACY_WRAPPER_SHIM_SELECTORS},
+            {"components/chosen": (shim,)},
+        )
+        manifest = self.value(self.documents(prepared), "literate.project.json")
+        self.assertEqual(manifest["default_flavor_selectors"], list(project_defaults))
+        self.assertEqual(
+            manifest["component_flavor_selectors"], {"components/chosen": [shim]}
         )
 
     def test_inherited_catalog_collision_refuses_after_actual_provider_resolution(self):

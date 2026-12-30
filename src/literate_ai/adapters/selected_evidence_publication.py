@@ -93,8 +93,21 @@ def _payloads(source, evidence):
             "Fresh selected baseline/parity did not pass their actual producers"
         )
     root = source.project_root
-    inventory = json.loads(_bytes(root, ".literate/harness-inventory.json"))
-    lift = json.loads(_bytes(root, LIFT_PATH))
+    from literate_ai.projects import ProjectConfigurationStore
+
+    fw_ctx = ProjectConfigurationStore.context(root)
+
+    def _fw_rel(rel: str) -> str:
+        return fw_ctx.framework_path(rel).relative_to(root).as_posix()
+
+    inventory_rel = _fw_rel(".literate/harness-inventory.json")
+    lift_rel = _fw_rel(LIFT_PATH)
+    baseline_rel = _fw_rel(".literate/legacy-harness-baseline.json")
+    parity_rel = _fw_rel(".literate/legacy-wrapper-parity.json")
+    init_baseline_rel = _fw_rel(INITIALIZATION_BASELINE_FILE)
+
+    inventory = json.loads(_bytes(root, inventory_rel))
+    lift = json.loads(_bytes(root, lift_rel))
     if lift.get("state") != "placed-awaiting-evidence-renewal":
         raise ValueError(
             "Initial evidence publication requires pending placement evidence"
@@ -106,19 +119,18 @@ def _payloads(source, evidence):
     lift["baseline_identity"] = canonical_identity(baseline).uri
     lift["phase_11_parity_identity"] = canonical_identity(parity).uri
     updates = {
-        ".literate/legacy-harness-baseline.json": canonical_json_bytes(baseline)
-        + b"\n",
-        ".literate/legacy-wrapper-parity.json": canonical_json_bytes(parity) + b"\n",
+        baseline_rel: canonical_json_bytes(baseline) + b"\n",
+        parity_rel: canonical_json_bytes(parity) + b"\n",
         **{
             name: text.encode("utf-8")
             for name, text in legacy_shim_authority(
                 inventory, baseline, wrapper_component=source.layout.wrapper_component
             ).items()
         },
-        LIFT_PATH: canonical_json_bytes(lift) + b"\n",
+        lift_rel: canonical_json_bytes(lift) + b"\n",
     }
     initial = ProjectInitializationBaseline.from_dict(
-        json.loads(_bytes(root, INITIALIZATION_BASELINE_FILE))
+        json.loads(_bytes(root, init_baseline_rel))
     )
     if not set(updates).issubset({item.path for item in initial.files}):
         raise ValueError("Evidence renewal targets are not initialized framework files")
@@ -137,9 +149,7 @@ def _payloads(source, evidence):
             for item in initial.files
         ),
     )
-    updates[INITIALIZATION_BASELINE_FILE] = (
-        canonical_json_bytes(initial.to_dict()) + b"\n"
-    )
+    updates[init_baseline_rel] = canonical_json_bytes(initial.to_dict()) + b"\n"
     changed = {
         name: content
         for name, content in updates.items()

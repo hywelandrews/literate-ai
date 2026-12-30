@@ -200,6 +200,7 @@ lists the per-project fields and their defaults.
 - [Accepted standalone real-time HTML observability web application in `_build/index.html`](decisions/0091-standalone-realtime-html-observability-site.md)
 - [Proposed heading references for generated source](decisions/0092-heading-references-for-generated-source.md)
 - [Proposed Java language Flavor, phased from dependency-free JDK to declarative Maven](decisions/0093-java-language-flavor.md)
+- [Proposed host Flavor applicability rules](decisions/0094-host-flavor-applicability.md)
 - [Source trust and build-security plan](security/source-trust-and-build-policy.md)
 
 ## Migration and roadmap

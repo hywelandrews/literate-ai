@@ -383,12 +383,27 @@ persistent SSH worker fleet (`litai release check --target local`): reset every 
 checkpoint whenever you resync it to new source before trusting its next release
 attestation, even when the automatic pin comparison would invalidate most prior work.
 
-### Configure parallel test execution
+### Configure parallel test execution and heavyweight test tiers
 
 `make python-check` uses `PYTHON_TEST_WORKERS=auto` (the available CPU count).
 Use `make python-check PYTHON_TEST_WORKERS=4` to bound concurrency, or `1` for
 serial debugging. Each run retains its ordered case totals in
 `OBJ_DIR/python-test-report.json` (override `PYTHON_TEST_REPORT` to choose a path).
+
+Heavyweight (>5 min 3-platform) subsystem test modules are declared in
+`.github/ci-test-tiers.json`. On routine pull requests, CI runs impacted
+heavyweight modules via `litai test-impact` (failing closed to 100% of modules
+when shared core, security, storage, test harness, or tier-manifest files change),
+while `main` pushes, `release/*` branches, tags, and the nightly scheduled CI
+matrix (`cron: "0 7 * * *"`) always run 100% of modules.
+
+For local runs:
+
+- `make python-check` (default `PYTHON_TEST_TIER=full`) runs 100% of modules.
+- `make python-check PYTHON_TEST_TIER=impact` excludes unimpacted heavyweight
+  modules relative to `PYTHON_TEST_TIER_BASE` (default `origin/main`).
+- `PYTHON_TEST_TIER=full` or `LITAI_TEST_TIER=full` forces full-matrix execution
+  (and `LITAI_RELEASE_GATE=1` always overrides `PYTHON_TEST_TIER := full`).
 The installed checkpoint adapter accepts `python --workers N`
 and `--worker-timeout SECONDS` (a finite, positive per-module deadline, default
 3600 seconds). The Python `run_unittest_suite` API keeps its serial default so

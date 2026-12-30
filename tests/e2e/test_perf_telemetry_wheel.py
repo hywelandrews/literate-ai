@@ -19,6 +19,8 @@ import unittest
 import venv
 from pathlib import Path
 
+from tests.support.qualified_wheel_fixture import acquire_qualified_wheel
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -37,6 +39,8 @@ def _sanitized_env(extra: dict[str, str] | None = None) -> dict[str, str]:
             "PIP_TARGET",
             "PIP_PREFIX",
             "PIP_USER",
+            "BUILD_DIR",
+            "OBJ_DIR",
         }
         and key.casefold()
         not in {"makeflags", "mflags", "makeoverrides", "gnumakeflags"}
@@ -45,27 +49,6 @@ def _sanitized_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     if extra:
         env.update(extra)
     return env
-
-
-def _stage_package_source(destination: Path) -> None:
-    destination.mkdir(parents=True, exist_ok=True)
-    for filename in (
-        "pyproject.toml",
-        "LICENSE",
-        "README.md",
-        "MANIFEST.in",
-        "setup.cfg",
-    ):
-        source = REPO_ROOT / filename
-        if source.is_file():
-            shutil.copy2(source, destination / filename)
-    ignore = shutil.ignore_patterns(
-        "__pycache__", "*.pyc", "*.pyo", "_distribution_origin.json"
-    )
-    for dirname in ("src", "schemas"):
-        shutil.copytree(REPO_ROOT / dirname, destination / dirname, ignore=ignore)
-    backend_dst = destination / "tools" / "build_backend"
-    shutil.copytree(REPO_ROOT / "tools" / "build_backend", backend_dst, ignore=ignore)
 
 
 def _run(
@@ -109,40 +92,13 @@ class InstalledWheelPerfTelemetryTests(unittest.TestCase):
     def test_non_editable_wheel_perf_cli_and_longitudinal_html(self) -> None:
         with tempfile.TemporaryDirectory(prefix="litai-perf-wheel-") as tmp:
             work = Path(tmp).resolve()
-            source_dir = work / "source"
             wheel_dir = work / "wheels"
             wheel_dir.mkdir()
-            _stage_package_source(source_dir)
-
-            build_env = _sanitized_env(
-                {
-                    "LITAI_BUILD_REPOSITORY_URL": (
-                        "https://github.com/jordanhubbard/literate-ai"
-                    ),
-                    "LITAI_BUILD_GIT_REVISION": _git_head(),
-                }
-            )
-            _run(
-                sys.executable,
-                "-m",
-                "pip",
-                "--disable-pip-version-check",
-                "wheel",
-                "--no-deps",
-                "--wheel-dir",
-                str(wheel_dir),
-                str(source_dir),
-                cwd=work,
-                env=build_env,
-                timeout=600,
-            )
-            wheels = list(wheel_dir.glob("literate_ai-*.whl"))
-            self.assertEqual(len(wheels), 1, wheels)
+            with acquire_qualified_wheel(REPO_ROOT, work_dir=wheel_dir) as acquired:
+                wheel_path = acquired.wheel_path
 
             venv_dir = work / "venv"
-            venv.EnvBuilder(
-                with_pip=False, symlinks=(os.name != "nt")
-            ).create(venv_dir)
+            venv.EnvBuilder(with_pip=False, symlinks=(os.name != "nt")).create(venv_dir)
             scripts = venv_dir / ("Scripts" if os.name == "nt" else "bin")
             venv_python = scripts / ("python.exe" if os.name == "nt" else "python")
             litai = scripts / ("litai.exe" if os.name == "nt" else "litai")
@@ -158,7 +114,7 @@ class InstalledWheelPerfTelemetryTests(unittest.TestCase):
                 "--no-deps",
                 "--no-index",
                 "--force-reinstall",
-                str(wheels[0]),
+                str(wheel_path),
                 cwd=work,
                 env=_sanitized_env(),
             )

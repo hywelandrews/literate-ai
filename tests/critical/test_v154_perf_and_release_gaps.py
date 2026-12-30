@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Lock
 from unittest.mock import patch
 
 from literate_ai.contracts import canonical_identity
@@ -120,9 +120,17 @@ class ContentAddressedReleaseArtifactReuseTests(unittest.TestCase):
     def test_overlapping_manifest_writes_publish_complete_json(self) -> None:
         replace = Path.replace
         barrier = Barrier(2)
+        entered: set[Path] = set()
+        entered_lock = Lock()
 
         def overlapping_replace(temporary: Path, destination: Path) -> Path:
-            barrier.wait(timeout=10)
+            should_wait = False
+            with entered_lock:
+                if temporary not in entered:
+                    entered.add(temporary)
+                    should_wait = True
+            if should_wait:
+                barrier.wait(timeout=10)
             return replace(temporary, destination)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -141,6 +149,30 @@ class ContentAddressedReleaseArtifactReuseTests(unittest.TestCase):
 
             self.assertIn(json.loads(destination.read_text(encoding="utf-8")), payloads)
             self.assertEqual(list(destination.parent.iterdir()), [destination])
+
+    def test_replace_with_windows_retry_recovers_transient_permission_error(
+        self,
+    ) -> None:
+        real_replace = Path.replace
+        attempts = 0
+
+        def flaky_replace(temporary: Path, destination: Path) -> Path:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise PermissionError(13, "Access is denied")
+            return real_replace(temporary, destination)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / ".manifest.json.tmp"
+            destination = Path(tmp) / "manifest.json"
+            source.write_text('{"ok": true}\n', encoding="utf-8")
+            with patch.object(Path, "replace", flaky_replace):
+                qrf._replace_with_windows_retry(source, destination, platform_name="nt")
+            self.assertEqual(attempts, 2)
+            self.assertEqual(
+                json.loads(destination.read_text(encoding="utf-8")), {"ok": True}
+            )
 
     def _seed_valid_cache(
         self, root: Path, *, revision: str, version: str

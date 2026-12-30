@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,30 @@ def _host_stamp(revision: str, version: str) -> dict[str, str]:
     }
 
 
+def _replace_with_windows_retry(
+    temporary: Path,
+    destination: Path,
+    *,
+    platform_name: str | None = None,
+) -> None:
+    if (os.name if platform_name is None else platform_name) != "nt":
+        temporary.replace(destination)
+        return
+    # On Windows, MoveFileExW transiently fails with ERROR_ACCESS_DENIED (5)
+    # or ERROR_SHARING_VIOLATION (32) during overlapping atomic replaces.
+    deadline = time.monotonic() + 2.0
+    delay = 0.005
+    while True:
+        try:
+            temporary.replace(destination)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.05)
+
+
 def _atomic_write_json(destination: Path, payload: dict[str, Any]) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
@@ -48,7 +73,7 @@ def _atomic_write_json(destination: Path, payload: dict[str, Any]) -> None:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             json.dump(payload, stream, indent=2, sort_keys=True)
             stream.write("\n")
-        temporary.replace(destination)
+        _replace_with_windows_retry(temporary, destination)
     finally:
         temporary.unlink(missing_ok=True)
 

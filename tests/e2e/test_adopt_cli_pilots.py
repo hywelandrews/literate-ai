@@ -255,8 +255,10 @@ class LegacyConversionCompatibilityTests(unittest.TestCase):
             str(plan["result"]["plan_identity"]),
         )
         self.assertEqual(status, 0, applied)
-        self.assertTrue((via_onboard / "literate.project.json").is_file())
-        impl_onboard = via_onboard / "components/legacy-project-wrapper/implementation"
+        self.assertTrue((via_onboard / "litai" / "literate.project.json").is_file())
+        impl_onboard = (
+            via_onboard / "litai/components/legacy-project-wrapper/implementation"
+        )
         for relative, content in expected_onboard.items():
             self.assertEqual((impl_onboard / relative).read_bytes(), content)
 
@@ -282,8 +284,8 @@ class LegacyConversionCompatibilityTests(unittest.TestCase):
             "main",
         )
         self.assertEqual(status, 0, init_applied)
-        self.assertTrue((via_init / "literate.project.json").is_file())
-        impl_init = via_init / "components/legacy-project-wrapper/implementation"
+        self.assertTrue((via_init / "litai" / "literate.project.json").is_file())
+        impl_init = via_init / "litai/components/legacy-project-wrapper/implementation"
         for relative, content in expected_init.items():
             self.assertEqual((impl_init / relative).read_bytes(), content)
 

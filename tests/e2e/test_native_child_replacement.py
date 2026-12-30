@@ -73,7 +73,9 @@ class NativeChildReplacementJourneyTests(unittest.TestCase):
             "--project",
             str(self.parent),
         )
-        self.source = self.parent / "components/legacy-project-wrapper/implementation"
+        self.source = (
+            self.parent / "litai/components/legacy-project-wrapper/implementation"
+        )
         self.key = self.root / "trust.key"
         self.key.write_bytes(KEY)
         bundle, review = self.reviewed("initial")
@@ -91,7 +93,7 @@ class NativeChildReplacementJourneyTests(unittest.TestCase):
         else:
             first = self.success(*self.arguments(bundle, review, "first"))
         self.child = Path(first["promoted_project"]["project_target"])
-        self.registry = self.parent / NATIVE_PROJECTS_FILE
+        self.registry = self.parent / "litai" / NATIVE_PROJECTS_FILE
         self.success(
             "project",
             "convert-stage",
@@ -390,7 +392,7 @@ class NativeChildReplacementJourneyTests(unittest.TestCase):
         )
         self.assertEqual((self.child / "concurrent.txt").read_text(), "external edit")
         records = list(
-            (self.parent / ".literate/native-updates").glob("r-*/record.json")
+            (self.parent / "litai/.literate/native-updates").glob("r-*/record.json")
         )
         self.assertEqual(len(records), 1)
         self.assertEqual(json.loads(records[0].read_text())["plan"], plan)

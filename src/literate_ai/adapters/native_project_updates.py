@@ -133,9 +133,10 @@ def _capture_unchecked(parent_path: Path, child_path: Path) -> _RegisteredChild:
         relative = absolute_child.relative_to(parent.root)
     child = parent.root / relative
     require_native_project_path(parent, ProjectConfigurationStore.manifest_path(child))
-    registry = _read(parent.root / NATIVE_PROJECTS_FILE)
+    registry_path = parent.context.framework_path(NATIVE_PROJECTS_FILE)
+    registry = _read(registry_path)
     roots = _native_project_roots(parent)
-    if _read(parent.root / NATIVE_PROJECTS_FILE) != registry:
+    if _read(registry_path) != registry:
         _error("registered_metadata_changed", "registry changed during observation")
     child_snapshot = ProjectConfigurationStore.discover(child)
     if child_snapshot is not None:
@@ -177,31 +178,34 @@ def _capture_unchecked(parent_path: Path, child_path: Path) -> _RegisteredChild:
     )
 
 
+def _parent_for_native_child_candidate(candidate: Path) -> Path | None:
+    if (
+        candidate.parent.name != "native-projects"
+        or candidate.parent.parent.name != ".literate"
+    ):
+        return None
+    framework_root = candidate.parent.parent.parent
+    registry = framework_root / NATIVE_PROJECTS_FILE
+    if not (registry.exists() or registry.is_symlink()):
+        return None
+    if framework_root.name == "litai":
+        parent = framework_root.parent
+        if ProjectConfigurationStore.context(parent).framework_root == framework_root:
+            return parent
+    return framework_root
+
+
 def registered_parent_for_child(project: Path) -> Path | None:
     """Identify a direct registered-child location without accepting registry drift."""
     lexical = project.absolute()
     for candidate in (lexical, *lexical.parents):
-        if (
-            candidate.parent.name == "native-projects"
-            and candidate.parent.parent.name == ".literate"
-        ):
-            parent = candidate.parent.parent.parent
-            registry = parent / NATIVE_PROJECTS_FILE
-            if registry.exists() or registry.is_symlink():
-                return parent
+        parent = _parent_for_native_child_candidate(candidate)
+        if parent is not None:
+            return parent
     snapshot = ProjectConfigurationStore.discover(project)
     if snapshot is None:
         return None
-    child = snapshot.root
-    if (
-        child.parent.name == "native-projects"
-        and child.parent.parent.name == ".literate"
-    ):
-        parent = child.parent.parent.parent
-        registry = parent / NATIVE_PROJECTS_FILE
-        if registry.exists() or registry.is_symlink():
-            return parent
-    return None
+    return _parent_for_native_child_candidate(snapshot.root)
 
 
 def plan_registered_standard_rebind(
@@ -276,7 +280,7 @@ def apply_registered_standard_rebind(
     ):
         _error("plan_invalid", "registered-child rebind plan is invalid")
     initial = _capture(parent, child)
-    registry_path = initial.parent.root / NATIVE_PROJECTS_FILE
+    registry_path = initial.parent.context.framework_path(NATIVE_PROJECTS_FILE)
     try:
         with exclusive_cache_lock(registry_path.with_suffix(".lock")):
             captured = _capture(parent, child)
@@ -320,10 +324,10 @@ def _retain_rebind_metadata(
         },
     }
     identity = canonical_identity(document).uri
-    relative = Path(".literate/native-updates") / (
-        str(plan["identity"])[7:23] + ".json"
+    path = captured.parent.context.framework_path(
+        Path(".literate/native-updates") / (str(plan["identity"])[7:23] + ".json")
     )
-    path = captured.parent.root / relative
+    relative = path.relative_to(captured.parent.root)
     require_native_project_path(captured.parent, path)
     ensure_safe_directory(path.parent)
     content = canonical_json_bytes(document) + b"\n"
@@ -352,7 +356,7 @@ def _apply_locked(
 ) -> dict[str, object]:
     parent = captured.parent
     child = captured.child
-    registry_path = parent.root / NATIVE_PROJECTS_FILE
+    registry_path = parent.context.framework_path(NATIVE_PROJECTS_FILE)
     manifest_path = ProjectConfigurationStore.manifest_path(child)
     rebind = _validated_plan(plan["rebind"])
     proposed = replace(

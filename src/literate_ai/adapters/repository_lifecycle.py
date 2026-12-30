@@ -286,7 +286,11 @@ def run_repository_lifecycle(
         prior = json.loads(resume.read_bytes())
         if prior.get("plan_identity") != expected_plan_identity:
             _fail("resume receipt does not match the exact current plan")
-    output = root / "_build" / "lifecycle"
+    from literate_ai.projects import ProjectConfigurationStore
+
+    output = (
+        ProjectConfigurationStore.context(root).framework_root / "_build" / "lifecycle"
+    )
     for directory in (output.parent, output):
         if directory.is_symlink():
             _fail("lifecycle output directories cannot be symlinks")

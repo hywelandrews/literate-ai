@@ -990,6 +990,16 @@ def _parser() -> JsonArgumentParser:
             metavar="SHA256",
             help="require the applied plan to match this reviewed plan identity",
         )
+        onboard_parser.add_argument(
+            "--agent-entrypoints",
+            action="append",
+            default=None,
+            metavar="PATH|all|none",
+            help=(
+                "explicitly opt into top-level coding-agent delegate files "
+                "(omitted by default so all Literate AI files stay under litai/)"
+            ),
+        )
     onboard_create.add_argument("--empty", action="store_true")
     onboard_create.add_argument(
         "--type", dest="project_type", choices=list(project_types)
@@ -1753,6 +1763,16 @@ def _parser() -> JsonArgumentParser:
         help=(
             "with --convert, name the repository-relative wrapper Component directory "
             "under a declared component_root"
+        ),
+    )
+    initialize.add_argument(
+        "--agent-entrypoints",
+        action="append",
+        default=None,
+        metavar="PATH|all|none",
+        help=(
+            "explicitly opt into top-level coding-agent delegate files "
+            "(omitted by default so all Literate AI files stay under litai/)"
         ),
     )
     initialize.add_argument(
@@ -4628,6 +4648,12 @@ def _perf_build_root(args: argparse.Namespace) -> Path | None:
     """
 
     project = getattr(args, "project", None)
+    if project is None and getattr(args, "command", None) in {
+        "init",
+        "onboard",
+        "update",
+    }:
+        project = getattr(args, "path", None)
     if project is None:
         return None
     try:
@@ -4647,7 +4673,15 @@ def _perf_build_root(args: argparse.Namespace) -> Path | None:
             obj_dir=getattr(args, "obj_dir", None),
         ).obj_dir
     except (CacheDirectoryError, ProjectError):
-        return project_root / "_build"
+        from literate_ai.projects import ProjectConfigurationStore
+
+        try:
+            return (
+                ProjectConfigurationStore.context(project_root).framework_root
+                / "_build"
+            )
+        except ProjectError:
+            return project_root / "_build"
 
 
 def _run_operator_mcp_discovery(args: Namespace, errors: TextIO) -> None:
@@ -4963,6 +4997,10 @@ def main(
                 try:
                     result, status = _handle(args)
                 finally:
+                    if args.command in {"init", "onboard", "update"}:
+                        refreshed_build_root = _perf_build_root(args)
+                        if refreshed_build_root is not None:
+                            recorder.set_build_root(refreshed_build_root)
                     if live_site_active:
                         from literate_ai.adapters.html_site import (
                             notify_live_site_event,

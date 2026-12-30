@@ -3257,7 +3257,7 @@ def _digest_text(value: str) -> str:
 def _release_perf_build_root(root: Path) -> Path:
     configured = os.environ.get("OBJ_DIR", "").strip()
     if not configured:
-        return root / "_build"
+        return ProjectConfigurationStore.context(root).framework_root / "_build"
     configured_path = Path(configured)
     return configured_path if configured_path.is_absolute() else root / configured_path
 
@@ -5647,7 +5647,11 @@ def _build_wheel(root: Path) -> Path | None:
                 f"Expected exactly one wheel, found {len(wheels)}",
             )
         wheel = wheels[0]
-        final = root / "_build" / wheel.name
+        final = (
+            ProjectConfigurationStore.context(root).framework_root
+            / "_build"
+            / wheel.name
+        )
         final.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(str(wheel), str(final))
         return final

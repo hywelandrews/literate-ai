@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from literate_ai.adapters.flavor_markdown import (
     FLAVOR_MARKDOWN_SCHEMA,
     parse_flavor_markdown,
 )
-from literate_ai.contracts import FlavorDefinition
+from literate_ai.contracts import FlavorAxis, FlavorCardinality, FlavorDefinition
 from literate_ai.contracts.authoring_markdown import (
     parse_authoring_markdown,
 )
+from literate_ai.contracts.flavors import FlavorSlot
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 
@@ -24,6 +26,24 @@ def resolved(path: Path) -> FlavorDefinition:
 
 
 class FlavorMarkdownTests(unittest.TestCase):
+    def test_shape_independent_host_flavor_requires_an_axis_match(self) -> None:
+        catalog = REPOSITORY / "flavors"
+        slot = FlavorSlot(
+            "os",
+            FlavorAxis.PLATFORM_OS,
+            FlavorCardinality.EXACTLY_ONE,
+            "legacy.pipeline",
+        )
+        build_slot = replace(slot, slot_id="build-system", axis=FlavorAxis.BUILD_SYSTEM)
+        for host in ("freebsd", "linux", "macos", "windows"):
+            with self.subTest(host=host):
+                definition = resolved(catalog / f"os-{host}" / "flavor.md")
+                self.assertTrue(definition.matches_slot(slot))
+                self.assertFalse(definition.matches_slot(build_slot))
+                build = replace(definition, primary_axis=FlavorAxis.BUILD_SYSTEM)
+                self.assertFalse(build.matches_slot(build_slot))
+        self.assertFalse(resolved(catalog / "os-base" / "flavor.md").matches_slot(slot))
+
     def test_repository_flavors_are_canonical_resolvable_markdown(self) -> None:
         paths = tuple(sorted((REPOSITORY / "flavors").glob("*/flavor.md")))
         self.assertTrue(paths, "repository must declare at least one Flavor")

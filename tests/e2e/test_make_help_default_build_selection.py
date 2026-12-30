@@ -151,13 +151,15 @@ class MakeHelpDefaultBuildSelectionTests(unittest.TestCase):
             self.assertEqual(result["project_id"], "repo")
             self.assertFalse((root / "setup.invoked").exists())
             inventory = json.loads(
-                (root / ".literate/harness-inventory.json").read_text(encoding="utf-8")
+                (root / "litai/.literate/harness-inventory.json").read_text(
+                    encoding="utf-8"
+                )
             )
             self.assertEqual(
                 inventory["commands"]["build"]["command"], "make -f Makefile build-all"
             )
             baseline = json.loads(
-                (root / ".literate/legacy-harness-baseline.json").read_text(
+                (root / "litai/.literate/legacy-harness-baseline.json").read_text(
                     encoding="utf-8"
                 )
             )
@@ -171,7 +173,8 @@ class MakeHelpDefaultBuildSelectionTests(unittest.TestCase):
             self.assertFalse(
                 (
                     root
-                    / "components/legacy-project-wrapper/implementation/setup.invoked"
+                    / "litai/components/legacy-project-wrapper/implementation"
+                    / "setup.invoked"
                 ).exists()
             )
 

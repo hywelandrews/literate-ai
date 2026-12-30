@@ -73,7 +73,9 @@ def scratch_review_fixture(
         fixture.setUp()
     try:
         implementation = json.loads(
-            (project / ".literate/legacy-lift-shift.json").read_bytes()
+            loaded.context.framework_path(
+                ".literate/legacy-lift-shift.json"
+            ).read_bytes()
         )["implementation_directory"]
         common = replace(fixture.plan, workspace_root=implementation)
         budget = RetainedCargoInputBudget(1000, 4000, 64 * 1024**2, 128 * 1024**2)
@@ -105,7 +107,7 @@ def scratch_review_fixture(
             custody,
         )
         if build_outputs:
-            ignore = project / ".gitignore"
+            ignore = project / implementation / ".gitignore"
             ignore.write_text(
                 ignore.read_text() + "".join("**/" + p + "/\n" for p in build_outputs)
             )

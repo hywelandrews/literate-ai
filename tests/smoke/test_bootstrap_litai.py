@@ -88,8 +88,7 @@ class GeneratedBootstrapTests(GeneratedBootstrapFixture):
             skill.index("docs/user/bootstrap.md"), skill.index("`litai doctor`")
         )
         for name in ("AGENTS.md", "CLAUDE.md"):
-            entrypoint = (self.root / name).read_text()
-            self.assertIn("litai/SKILL.md", entrypoint)
+            self.assertFalse((self.root / name).exists())
         before = (self.root / "litai/literate.project.json").read_bytes()
         process = subprocess.run(
             [sys.executable, "-I", str(self.script), "--json"],
@@ -330,7 +329,7 @@ class GeneratedBootstrapTests(GeneratedBootstrapFixture):
                     side_effect=older_template,
                 ),
             ):
-                initialize_root(target)
+                initialize_root(target, agent_entrypoints=("AGENTS.md", "CLAUDE.md"))
             custom = (
                 b"# Project agent rules\n\n"
                 b"Preserve our workflow. Read litai/SKILL.md.\n"

@@ -756,7 +756,7 @@ class ProjectTaskProtocolTests(unittest.TestCase):
     # Criterion 6: Queue-first guidance, singular/plural delegates, skill parity
     def test_criterion_6_queue_first_delegates_and_template_parity(self) -> None:
         proj_root = Path(self.tmp.name).resolve() / "init-proj"
-        initialize_root(proj_root)
+        initialize_root(proj_root, agent_entrypoints=("AGENT.md", "AGENTS.md"))
         # Verify singular AGENT.md and plural AGENTS.md both delegate to SKILL.md.
         self.assertTrue((proj_root / "AGENT.md").is_file())
         self.assertTrue((proj_root / "AGENTS.md").is_file())

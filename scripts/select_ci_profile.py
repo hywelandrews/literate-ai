@@ -57,6 +57,7 @@ _CI_POLICY_FILES = frozenset(
         ".github/ci-macos-module-durations.json",
         ".github/ci-matrix.json",
         ".github/ci-module-durations.json",
+        ".github/ci-test-tiers.json",
         ".github/dependabot.yml",
         ".github/receipt-evidence-steps.json",
         ".github/workflows/ci.yml",
@@ -651,6 +652,57 @@ def excluded_test_modules_for_packs(
         return ()
     by_pack = tier2_ecosystem_test_modules(normalized, root=root)
     merged = {module for modules in by_pack.values() for module in modules}
+    return tuple(sorted(merged))
+
+
+def excluded_test_modules_for_run(
+    packs: Sequence[str],
+    *,
+    repo_root: Path | None = None,
+    include_heavyweight_tiers: bool = False,
+    event: str = "",
+    full_qualification: bool = False,
+    changed_paths: Sequence[str] | None = None,
+    tier_override: str | None = None,
+) -> tuple[str, ...]:
+    """Combine Tier-2 pack exclusions with impact-gated heavyweight exclusions.
+
+    Heavyweight exclusions from ``.github/ci-test-tiers.json`` apply only when
+    ``include_heavyweight_tiers`` is enabled AND either ``event == "pull_request"``
+    (with ``full_qualification=False``) or ``tier_override == "impact"`` (local
+    opt-in). Full-matrix events (``push``, ``schedule``, ``release/*``, tags,
+    ``tier-3``) and ``tier_override == "full"`` always yield zero heavyweight
+    exclusions.
+    """
+
+    root = repo_root if repo_root is not None else _REPO_ROOT
+    merged = set(excluded_test_modules_for_packs(packs, root=root))
+    effective_override = (
+        (
+            tier_override
+            if tier_override is not None and tier_override != ""
+            else os.environ.get("LITAI_TEST_TIER")
+            or os.environ.get("PYTHON_TEST_TIER")
+            or ""
+        )
+        .strip()
+        .lower()
+    )
+    if (
+        include_heavyweight_tiers
+        and not full_qualification
+        and effective_override != "full"
+        and (event == "pull_request" or effective_override == "impact")
+    ):
+        from literate_ai.test_impact import select_heavyweight_test_exclusions
+
+        selection = select_heavyweight_test_exclusions(
+            root,
+            changed_paths,
+            full_matrix=False,
+            tier_override=effective_override or "impact",
+        )
+        merged.update(selection.excluded_heavyweight)
     return tuple(sorted(merged))
 
 
@@ -1512,10 +1564,54 @@ def _main(argv: Sequence[str] | None = None) -> int:
         default="",
         help="GitHub Actions event name for verdict verification",
     )
+    parser.add_argument(
+        "--include-heavyweight-tiers",
+        action="store_true",
+        help=(
+            "also exclude unimpacted heavyweight modules from "
+            ".github/ci-test-tiers.json via litai test-impact on PR or "
+            "PYTHON_TEST_TIER=impact runs"
+        ),
+    )
+    parser.add_argument(
+        "--base-sha",
+        default="",
+        help="base Git SHA/ref for heavyweight tier impact calculation",
+    )
+    parser.add_argument(
+        "--head-sha",
+        default="",
+        help="head Git SHA for heavyweight tier impact calculation",
+    )
+    parser.add_argument(
+        "--tier-override",
+        default="",
+        help="explicit test tier override (full or impact)",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.write_exclude_modules is not None:
         pack_list = [p.strip() for p in args.packs.split(",") if p.strip()]
-        modules = excluded_test_modules_for_packs(pack_list)
+        full_qual = str(args.full_qualification).strip().lower() == "true"
+        event_name = args.event or os.environ.get("CI_EVENT", "")
+        changed: Sequence[str] | None = None
+        if args.include_heavyweight_tiers:
+            base_sha = args.base_sha or os.environ.get("CI_BASE_SHA", "")
+            head_sha = args.head_sha or os.environ.get("CI_HEAD_SHA", "")
+            if base_sha and head_sha:
+                changed = _changed_paths(base_sha, head_sha, push=event_name == "push")
+            elif base_sha:
+                from literate_ai.test_impact import discover_changed_paths
+
+                changed = discover_changed_paths(_REPO_ROOT, base_ref=base_sha)
+        modules = excluded_test_modules_for_run(
+            pack_list,
+            repo_root=_REPO_ROOT,
+            include_heavyweight_tiers=args.include_heavyweight_tiers,
+            event=event_name,
+            full_qualification=full_qual,
+            changed_paths=changed,
+            tier_override=args.tier_override or None,
+        )
         args.write_exclude_modules.parent.mkdir(parents=True, exist_ok=True)
         args.write_exclude_modules.write_text(
             "".join(f"{module}\n" for module in modules),

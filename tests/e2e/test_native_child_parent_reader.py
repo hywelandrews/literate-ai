@@ -48,7 +48,7 @@ class NativeChildParentReaderTests(unittest.TestCase):
         child = child_fixtures.RetainedProviderAuthorityTests()
         child.setUp()
         self.addCleanup(child.doCleanups)
-        destination = self.root / ".literate/native-projects/a"
+        destination = self.root / "litai/.literate/native-projects/a"
         destination.parent.mkdir(exist_ok=True)
         shutil.copytree(child.root, destination)
         snapshot = ProjectConfigurationStore(self.root).read()
@@ -89,6 +89,10 @@ class NativeChildParentReaderTests(unittest.TestCase):
     def test_parent_reopens_wrapper_and_declared_platform_without_execution(
         self,
     ):
+        self.assertIn(
+            "+flavor://literate-ai/build-make",
+            self.parent.project.definition.default_flavor_selectors,
+        )
         with mock.patch(
             "subprocess.Popen", side_effect=AssertionError("reader executed a process")
         ):
@@ -125,7 +129,9 @@ class NativeChildParentReaderTests(unittest.TestCase):
 
     def test_actual_retained_source_drift_refuses_before_any_metadata_move(self):
         identity = self.prepare()
-        source = self.root / "components/legacy-project-wrapper/implementation/app.py"
+        source = (
+            self.root / "litai/components/legacy-project-wrapper/implementation/app.py"
+        )
         source.write_bytes(b"foreign retained source edit\n")
         with self.assertRaises(QualifiedNativeChildError):
             publication.recover_native_child_publication(
@@ -136,11 +142,15 @@ class NativeChildParentReaderTests(unittest.TestCase):
                 validate=lambda: read_current_parent(self.root),
             )
         self.assertEqual(
-            (self.root / conversion.NATIVE_PROJECTS_FILE).read_bytes(),
+            self.parent.project.context.framework_path(
+                conversion.NATIVE_PROJECTS_FILE
+            ).read_bytes(),
             self.parent.registry_bytes,
         )
         self.assertEqual(
-            (self.root / conversion.CONVERSION_AUTHORITY_FILE).read_bytes(),
+            self.parent.project.context.framework_path(
+                conversion.CONVERSION_AUTHORITY_FILE
+            ).read_bytes(),
             self.parent.state_bytes,
         )
         self.assertEqual(source.read_bytes(), b"foreign retained source edit\n")

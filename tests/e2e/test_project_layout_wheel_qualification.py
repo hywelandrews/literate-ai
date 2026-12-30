@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.support.qualified_wheel_fixture import acquire_qualified_wheel
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -86,29 +88,10 @@ class InstalledWheelProjectLayoutQualificationTests(unittest.TestCase):
         wheel_dir = cls.work / "wheels"
         wheel_dir.mkdir()
 
-        # Build a real wheel with embedded origin provenance outside the checkout
-        # (matching scripts/wheel_smoke.py).
-        build_env = {
-            **os.environ,
-            "LITAI_BUILD_REPOSITORY_URL": "https://github.com/jordanhubbard/literate-ai",
-            "LITAI_BUILD_GIT_REVISION": _git_head(),
-        }
-        _run(
-            sys.executable,
-            "-m",
-            "pip",
-            "wheel",
-            "--no-deps",
-            "--wheel-dir",
-            str(wheel_dir),
-            str(REPO_ROOT),
-            cwd=cls.work,
-            env=build_env,
-        )
-        wheels = list(wheel_dir.glob("literate_ai-*.whl"))
-        if len(wheels) != 1:
-            raise AssertionError(f"expected 1 built wheel, found {wheels}")
-        cls.wheel = wheels[0]
+        # Consume QUALIFIED_WHEEL_MANIFEST when provided (fail-closed) or reuse
+        # the content-addressed session wheel cache, copying into cls.work.
+        with acquire_qualified_wheel(REPO_ROOT, work_dir=wheel_dir) as acquired:
+            cls.wheel = acquired.wheel_path
 
         # Prepare a local bare parent clone (remotes stripped) for offline init --from.
         cls.local_parent = cls.work / "parent.git"
@@ -215,15 +198,7 @@ class InstalledWheelProjectLayoutQualificationTests(unittest.TestCase):
         self.assertTrue(init_env["ok"])
         self.assertEqual(
             sorted(p.name for p in project.iterdir()),
-            [
-                ".cursor",
-                "AGENT.md",
-                "AGENTS.md",
-                "CHANGELOG.md",
-                "CLAUDE.md",
-                "agents",
-                "litai",
-            ],
+            ["litai"],
         )
         self.assertTrue((project / "litai" / "literate.project.json").is_file())
         self.assertFalse((project / "literate.project.json").exists())

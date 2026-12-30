@@ -76,7 +76,7 @@ _INVENTORY_PATH = ".literate/harness-inventory.json"
 _BASELINE_PATH = ".literate/legacy-harness-baseline.json"
 _PARITY_PATH = ".literate/legacy-wrapper-parity.json"
 _INIT_BASELINE_PATH = ".literate/initialization-baseline.json"
-_SKIP_ROOT_NAMES = frozenset({".git", ".litai-locks", ".literate"})
+_SKIP_ROOT_NAMES = frozenset({".git", ".litai-locks", ".literate", "litai"})
 _RENAME_NOREPLACE = 1  # Linux renameat2(2)
 _RENAME_EXCL = 4  # macOS renamex_np(2)
 
@@ -624,6 +624,7 @@ def _collect_move_units_to_root(
             ".git",
             ".literate",
             ".litai-locks",
+            "litai",
             "literate.project.json",
             HARNESS_WRAPPER_FILENAME,
         )
@@ -867,7 +868,7 @@ def _collect_framework_files_for_root(
         owned.add(path)
     # Include all existing files under .literate/ and all top-level/wrapper files
     # owned by the framework (including newly written retained-layout.json).
-    literate_dir = root / ".literate"
+    literate_dir = ProjectConfigurationStore.context(root).framework_path(".literate")
     if literate_dir.is_dir():
         for entry in literate_dir.rglob("*"):
             if entry.is_file() and not path_is_link_or_reparse(entry):
@@ -881,7 +882,7 @@ def _collect_framework_files_for_root(
         if path_is_link_or_reparse(entry) or not entry.is_file():
             continue
         rel = entry.relative_to(root).as_posix()
-        if rel.startswith(".git/") or rel.startswith(".litai-locks/"):
+        if rel.startswith((".git/", ".litai-locks/", "litai/.litai-locks/")):
             continue
         if _is_under_any(rel, nested_projects):
             continue
@@ -990,12 +991,19 @@ def _plan_internal(
         _fail("ancestry_unsafe", f"project root ancestry is unsafe: {exc}")
     _require_no_pending_recovery(root)
 
+    fw_prefix = "litai/" if project.context.framework_root != root else ""
+
+    def _fw(rel: str) -> str:
+        return (
+            f"{fw_prefix}{rel}" if fw_prefix and not rel.startswith(fw_prefix) else rel
+        )
+
     lift_shift_path = project.context.framework_path(_LIFT_SHIFT_PATH)
     inventory_path = project.context.framework_path(_INVENTORY_PATH)
     baseline_path = project.context.framework_path(_BASELINE_PATH)
     parity_path = project.context.framework_path(_PARITY_PATH)
     init_baseline_path = project.context.framework_path(_INIT_BASELINE_PATH)
-    wrapper_mk_path = root / HARNESS_WRAPPER_FILENAME
+    wrapper_mk_path = project.context.framework_path(HARNESS_WRAPPER_FILENAME)
     manifest_path = ProjectConfigurationStore.manifest_path(root)
 
     lift_shift, lift_shift_raw = _read_json_file(
@@ -1031,7 +1039,17 @@ def _plan_internal(
     target_impl = (
         current_impl if implementation_directory is None else implementation_directory
     )
-    target_wrapper = current_wrapper if wrapper_component is None else wrapper_component
+    target_wrapper = (
+        current_wrapper
+        if wrapper_component is None
+        else (
+            f"{fw_prefix}{wrapper_component}"
+            if fw_prefix
+            and not wrapper_component.startswith(fw_prefix)
+            and wrapper_component.startswith("components/")
+            else wrapper_component
+        )
+    )
     try:
         selected_target = RetainedLayoutSelection.from_values(
             target_wrapper, target_impl
@@ -1251,7 +1269,7 @@ def _plan_internal(
     created_metadata_paths: set[str] = set()
     layout_path = project.context.framework_path(RETAINED_LAYOUT_PATH)
     if not layout_path.exists():
-        created_metadata_paths.add(RETAINED_LAYOUT_PATH)
+        created_metadata_paths.add(_fw(RETAINED_LAYOUT_PATH))
 
     if target_impl == ".":
         proposed_framework_owned = _collect_framework_files_for_root(
@@ -1279,12 +1297,12 @@ def _plan_internal(
     # into lift_shift/baseline/parity so there is no circularity.
     affected_files = sorted(
         {
-            RETAINED_LAYOUT_PATH,
-            _LIFT_SHIFT_PATH,
-            _BASELINE_PATH,
-            _PARITY_PATH,
-            HARNESS_WRAPPER_FILENAME,
-            _INIT_BASELINE_PATH,
+            _fw(RETAINED_LAYOUT_PATH),
+            _fw(_LIFT_SHIFT_PATH),
+            _fw(_BASELINE_PATH),
+            _fw(_PARITY_PATH),
+            _fw(HARNESS_WRAPPER_FILENAME),
+            _fw(_INIT_BASELINE_PATH),
             *removed_lock_paths,
             *(m.source_rel for m in wrapper_moves),
             *(m.dest_rel for m in wrapper_moves),
@@ -1442,15 +1460,15 @@ def _plan_internal(
         )
 
     add_update(
-        RETAINED_LAYOUT_PATH,
+        _fw(RETAINED_LAYOUT_PATH),
         layout_path.read_bytes() if layout_path.is_file() else None,
         new_layout_bytes,
     )
-    add_update(_LIFT_SHIFT_PATH, lift_shift_raw, new_lift_shift_bytes)
-    add_update(_BASELINE_PATH, baseline_raw, new_baseline_bytes)
-    add_update(_PARITY_PATH, parity_raw, new_parity_bytes)
-    add_update(HARNESS_WRAPPER_FILENAME, wrapper_mk_raw, new_wrapper_mk_bytes)
-    add_update(_INIT_BASELINE_PATH, init_baseline_raw, new_init_baseline_bytes)
+    add_update(_fw(_LIFT_SHIFT_PATH), lift_shift_raw, new_lift_shift_bytes)
+    add_update(_fw(_BASELINE_PATH), baseline_raw, new_baseline_bytes)
+    add_update(_fw(_PARITY_PATH), parity_raw, new_parity_bytes)
+    add_update(_fw(HARNESS_WRAPPER_FILENAME), wrapper_mk_raw, new_wrapper_mk_bytes)
+    add_update(_fw(_INIT_BASELINE_PATH), init_baseline_raw, new_init_baseline_bytes)
     for lock_file in sorted(wrapper_lock_files, key=lambda p: p.as_posix()):
         add_update(
             lock_file.relative_to(root).as_posix(),
@@ -1856,7 +1874,7 @@ def apply_relocate_implementation(
 
         with _DirectoryReservations() as reservations:
             reservations.reserve(root)
-            reservations.reserve(root / ".literate")
+            reservations.reserve(project.context.framework_path(".literate"))
             reservations.reserve(current_layout.wrapper_root)
             if not any(
                 m.source_rel == current_layout.implementation_directory
@@ -2009,7 +2027,11 @@ def apply_relocate_implementation(
                         old_wrapper_path.rmdir()
 
                 # Verify the newly committed layout resolves structurally!
-                new_lift_shift = json.loads((root / _LIFT_SHIFT_PATH).read_bytes())
+                new_lift_shift = json.loads(
+                    ProjectConfigurationStore.context(root)
+                    .framework_path(_LIFT_SHIFT_PATH)
+                    .read_bytes()
+                )
                 resolve_structural_layout(root, new_lift_shift)
 
             except BaseException as exc:

@@ -2,6 +2,8 @@
 
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from dataclasses import replace
@@ -218,6 +220,180 @@ class RetainedProjectDependencyTests(unittest.TestCase):
                     )
                     run.assert_called_once()
                     self.assertEqual(run.call_args.args[0], lookup)
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" and shutil.which("xcrun", path=os.defpath),
+        "requires native macOS xcrun/Xcode installation",
+    )
+    def test_native_darwin_xcode_selection_ignores_conflicting_caller_developer_dir(
+        self,
+    ):
+        xcrun = shutil.which("xcrun", path=os.defpath)
+        self.assertIsNotNone(xcrun)
+        native = Path("/usr/bin/true")
+        self.assertTrue(native.is_file())
+        shell = self.root / "build-shell"
+        shell.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        shell.chmod(0o755)
+        build = {"artifact_path": str(self.root)}
+
+        def probe_dyld_info(developer_dir: str | None) -> str | None:
+            env = {"PATH": os.defpath, "LC_ALL": "C"}
+            if developer_dir:
+                env["DEVELOPER_DIR"] = developer_dir
+            completed = subprocess.run(
+                [xcrun, "--no-cache", "--find", "dyld_info"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if completed.returncode != 0:
+                return None
+            resolved = Path(completed.stdout.strip())
+            if not resolved.is_file():
+                return None
+            return str(resolved.resolve())
+
+        def observed_macho_paths(observation: HostDependencyObservation) -> set[str]:
+            paths: set[str] = set()
+            for component in observation.components:
+                for prop in component.get("properties", ()):
+                    if prop.get("name") == "literate-ai:macho-resolved-path":
+                        paths.add(str(prop.get("value", "")))
+            return paths
+
+        default_dyld = probe_dyld_info(None)
+        if default_dyld is None:
+            self.skipTest("system default Xcode/CLT dyld_info unavailable")
+
+        installed_selections: dict[str, str] = {}
+        for candidate in (
+            "/Applications/Xcode.app/Contents/Developer",
+            "/Library/Developer/CommandLineTools",
+        ):
+            if Path(candidate).is_dir():
+                found = probe_dyld_info(candidate)
+                if found is not None:
+                    installed_selections[candidate] = found
+
+        bogus_dir = str(self.root / "Nonexistent.app/Contents/Developer")
+        alt_real_dir = next(
+            (
+                dev_dir
+                for dev_dir, dyld_path in installed_selections.items()
+                if dyld_path != default_dyld
+            ),
+            None,
+        )
+
+        with patch.object(
+            dependencies,
+            "PortableHostDependencyObserver",
+            PortableHostDependencyObserver,
+        ):
+            # 1. Default retained selection ignores conflicting caller DEVELOPER_DIR
+            #    (both bogus and an alternate real installation if present).
+            conflicting_callers = [bogus_dir]
+            if alt_real_dir is not None:
+                conflicting_callers.append(alt_real_dir)
+            for caller_dir in conflicting_callers:
+                with (
+                    self.subTest(mode="default", caller_dir=caller_dir),
+                    patch.dict(
+                        os.environ,
+                        {
+                            "DEVELOPER_DIR": caller_dir,
+                            "DYLD_INSERT_LIBRARIES": str(self.root / "caller.dylib"),
+                            "PATH": str(self.root / "caller-bin"),
+                        },
+                    ),
+                ):
+                    observer = dependencies._observer(
+                        ((str(native),),), {"PATH": os.defpath}, artifact_files=()
+                    )
+                    obs = observer.observe(build, root_ref=self.root_ref)
+                    paths = observed_macho_paths(obs)
+                    self.assertIn(default_dyld, paths)
+                    self.assertIn(str(native.resolve()), paths)
+                    if caller_dir in installed_selections:
+                        self.assertNotIn(installed_selections[caller_dir], paths)
+
+            # 2. Explicit retained DEVELOPER_DIR uses the selected Xcode/CLT even
+            #    when caller DEVELOPER_DIR points elsewhere.
+            observations_by_dyld: dict[str, HostDependencyObservation] = {}
+            for selected_dir, expected_dyld in installed_selections.items():
+                conflicting = next(
+                    (
+                        other_dir
+                        for other_dir, other_dyld in installed_selections.items()
+                        if other_dyld != expected_dyld
+                    ),
+                    bogus_dir,
+                )
+                with (
+                    self.subTest(
+                        mode="explicit",
+                        selected_dir=selected_dir,
+                        caller_dir=conflicting,
+                    ),
+                    patch.dict(
+                        os.environ,
+                        {
+                            "DEVELOPER_DIR": conflicting,
+                            "DYLD_INSERT_LIBRARIES": str(self.root / "caller.dylib"),
+                            "PATH": str(self.root / "caller-bin"),
+                        },
+                    ),
+                ):
+                    observer = dependencies._observer(
+                        ((str(native),),),
+                        {"PATH": os.defpath, "DEVELOPER_DIR": selected_dir},
+                        artifact_files=(),
+                    )
+                    obs = observer.observe(build, root_ref=self.root_ref)
+                    paths = observed_macho_paths(obs)
+                    self.assertIn(expected_dyld, paths)
+                    self.assertIn(str(native.resolve()), paths)
+                    if conflicting in installed_selections:
+                        self.assertNotIn(installed_selections[conflicting], paths)
+                    observations_by_dyld[expected_dyld] = obs
+
+            if len(observations_by_dyld) >= 2:
+                distinct = list(observations_by_dyld.values())
+                self.assertNotEqual(distinct[0], distinct[1])
+
+            # 3. Invalid retained DEVELOPER_DIR fails closed even when caller
+            #    DEVELOPER_DIR points to a valid Xcode installation.
+            valid_caller = next(iter(installed_selections), "")
+            with (
+                self.subTest(mode="invalid-retained-selection"),
+                patch.dict(
+                    os.environ,
+                    {"DEVELOPER_DIR": valid_caller} if valid_caller else {},
+                ),
+            ):
+                observer = dependencies._observer(
+                    ((str(native),),),
+                    {"PATH": os.defpath, "DEVELOPER_DIR": bogus_dir},
+                    artifact_files=(),
+                )
+                with self.assertRaises(DependencyObservationError):
+                    observer.observe(build, root_ref=self.root_ref)
+
+            # 4. Native inspector still refuses shell scripts.
+            with (
+                self.subTest(mode="refuse-script"),
+                patch.dict(os.environ, {"DEVELOPER_DIR": bogus_dir}),
+            ):
+                observer = dependencies._observer(
+                    ((str(shell),),), {"PATH": os.defpath}, artifact_files=()
+                )
+                with self.assertRaises(DependencyObservationError) as raised:
+                    observer.observe(build, root_ref=self.root_ref)
+                self.assertEqual(
+                    raised.exception.code, "dependencies.macos-toolchain-not-macho"
+                )
 
     def test_changed_command_environment_or_tool_set_refuses_before_observing(self):
         guard = self.guard()

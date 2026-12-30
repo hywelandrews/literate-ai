@@ -7,9 +7,7 @@ display_name: "Portable macOS Host"
 primary_axis: "platform.os"
 target: "macos"
 secondary_constraints: []
-applicable_capabilities:
-  - "application.portable-json"
-  - "sample.portable-app"
+applicable_capabilities: ["*"]
 provides:
   - name: "platform.os.macos"
     version: "1.0.0"

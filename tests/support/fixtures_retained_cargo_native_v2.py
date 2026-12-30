@@ -75,9 +75,14 @@ class NativeReceivingFixture(RetainedCargoImportTests):
 
         super().setUp(package_files=package_files)
         project = self.base / "converted"
-        implementation = json.loads(
-            (project / ".literate/legacy-lift-shift.json").read_bytes()
-        )["implementation_directory"]
+        lift_shift_path = (
+            project / "litai/.literate/legacy-lift-shift.json"
+            if (project / "litai/.literate/legacy-lift-shift.json").is_file()
+            else project / ".literate/legacy-lift-shift.json"
+        )
+        implementation = json.loads(lift_shift_path.read_bytes())[
+            "implementation_directory"
+        ]
         workspace = project / implementation
         rustup_home = _rustup_home_before_isolation()
         home = self.base / "native-cargo-home"

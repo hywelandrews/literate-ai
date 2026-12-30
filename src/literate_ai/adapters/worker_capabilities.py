@@ -288,7 +288,7 @@ $os=Get-CimInstance Win32_OperatingSystem
 $release=if($os.Caption -match 'Windows ([0-9]+)'){$Matches[1]}else{$os.Version}
 $cs=Get-CimInstance Win32_ComputerSystem
 $cpus=@(Get-CimInstance Win32_Processor)
-$arch=switch($env:PROCESSOR_ARCHITECTURE.ToLowerInvariant()){'amd64'{'x86_64'}'x64'{'x86_64'}'arm64'{'arm64'}default{$env:PROCESSOR_ARCHITECTURE}}  # noqa: E501
+$arch=switch((&{if($env:PROCESSOR_ARCHITECTURE){$env:PROCESSOR_ARCHITECTURE}elseif($cpus -and $cpus.Count -gt 0){switch([int]$cpus[0].Architecture){9{'x86_64'}12{'arm64'}0{'x86'}default{''}}}else{''}}).ToLowerInvariant()){'amd64'{'x86_64'}'x64'{'x86_64'}'arm64'{'arm64'}default{$_}}  # noqa: E501
 $smi=Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
 $devices=@(); $status='absent'; $diagnostic=$null
 if ($null -ne $smi) {

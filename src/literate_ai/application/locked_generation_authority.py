@@ -130,15 +130,7 @@ def _assert_flavor_selectors(
         eligible_revisions = tuple(
             item
             for item in flavor_catalog
-            if any(
-                slot.axis is item.definition.primary_axis
-                and (
-                    not item.definition.applicable_capabilities
-                    or slot.capability_contract
-                    in item.definition.applicable_capabilities
-                )
-                for slot in slots
-            )
+            if any(item.definition.matches_slot(slot) for slot in slots)
         )
         candidates = tuple(
             FlavorSelectionCandidate(
@@ -294,15 +286,9 @@ def project_locked_generation_authority(
                 definition = flavors_by_identity[
                     selected.flavor_revision.uri
                 ].definition
-                if (
-                    definition.primary_axis is not slot.axis
-                    or definition.supported_targets != (selected.value,)
-                    or (
-                        definition.applicable_capabilities
-                        and slot.capability_contract
-                        not in definition.applicable_capabilities
-                    )
-                ):
+                if not definition.matches_slot(
+                    slot
+                ) or definition.supported_targets != (selected.value,):
                     raise LockedGenerationAuthorityError(
                         "locked_generation.flavor_binding_invalid",
                         "locked Flavor revision does not satisfy its Component slot",

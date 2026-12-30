@@ -1,10 +1,12 @@
 # Current features and release posture
 
 This page is the version-aware map of Literate AI's operator-visible features.
-The source tree on `main` is the **1.6.0 development line**. The latest published
-release is **1.5.2**. A feature
-described as *current development* below may therefore be newer than the latest wheel.
-Use the [release page](https://github.com/jordanhubbard/literate-ai/releases/latest)
+The source tree on `main` is the **1.7.0 development line**, while the current
+maintenance release line is **1.6.x** (latest published release on the
+[release page](https://github.com/jordanhubbard/literate-ai/releases/latest)).
+A feature described as *current development* below may therefore be newer than
+the latest wheel. Use the
+[release page](https://github.com/jordanhubbard/literate-ai/releases/latest)
 for published artifacts and the [active queue](../roadmap/active-work.md) for unfinished
 qualification.
 
@@ -28,19 +30,14 @@ qualification.
 
 ## Current development emphasis
 
-The 1.6.0 line builds on the shipped `v1.5.0`/`v1.5.1`/`v1.5.2` release train (which
-delivered `litai/` containment, production action-DAG scheduling with verified
-LAN shared caches, native-child transactions, authored graph qualification,
-tiered CI, restored Linux/macOS/Windows Tier 3 qualification, Python 3.15
-wheels, adoption/update reliability fixes, refreshed 14-lab, short-course,
-overview, and conference collateral, SCC isolation with upstream
-dependency-closure test pin caching, documentation impact maps, and fast CI
-preflight with LPT sharding) rather than introducing a second
-orchestration system. Active 1.6.0 work includes remaining deferred platform and
-scale programs (`RETAINED-SCALE-LIMITS-001`, `RETAINED-UNIT-PACKAGE-001`,
-`HOST-WINARM-001`, `COMMAND-WORKER-001`, `WORKER-001`, `SDLC-001`, and
-`PERF-TELEMETRY-001`). Unchecked acceptance items on `main` are not release
-claims.
+The 1.6.x maintenance line builds on the shipped `v1.6.0` release (which delivered
+native Windows 11 ARM64 qualification, FreeBSD 15.1 retained unit packaging and
+disposable SSH worker qualification, longitudinal SDLC performance telemetry,
+standalone `_build/index.html` observability, tracked external skill mixins,
+NFS-portable locking, pre-adoption green-tree guards, and Pi Coding Agent support)
+with `litai/` containment hardening, native macOS Xcode selection qualification,
+test-suite efficacy/tiering improvements, and TCB/CORE runtime coverage.
+Unchecked acceptance items on `main` (`1.7.0` development) are not release claims.
 
 The 1.5.x release line (and earlier 1.3.1 patch line) has its own published release
 record and historical goal manifest. Work on `main` does not retroactively change a

@@ -281,13 +281,22 @@ def _require_hardlink_capability(stage) -> None:
         return
     candidates = []
     source_roots = {plan.root for _path, plan in stage._files.plans}
+    from literate_ai.projects import ProjectConfigurationStore, ProjectError
+
     for observed in (
         refresh.root_git,
         *(item for item in refresh.children if item.root in source_roots),
     ):
+        try:
+            lock_root = (
+                ProjectConfigurationStore.context(observed.root).framework_root
+                / ".litai-locks"
+            )
+        except ProjectError:
+            lock_root = observed.root / ".litai-locks"
         candidates.extend(
             (
-                observed.root / ".litai-locks",
+                lock_root,
                 observed.git_directory,
                 observed.common_directory,
             )

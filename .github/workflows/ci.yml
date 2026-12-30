@@ -21,7 +21,7 @@ on:
         default: ""
         type: string
   schedule:
-    - cron: "0 7 * * 0"
+    - cron: "0 7 * * *"
   push:
     branches: [main, "release/**", "!preserve/**"]
     tags: ["v*"]
@@ -551,9 +551,16 @@ jobs:
           }
           trap on_shard_exit EXIT
           EXCLUDE_FILE=""
-          if [ -n "$EXCLUDE_PACKS" ]; then
+          if [ -n "$EXCLUDE_PACKS" ] || { [ "$CI_EVENT_NAME" = "pull_request" ] && [ "$FULL_QUALIFICATION" != "true" ]; }; then
             EXCLUDE_FILE="$PWD/_build/tier2-exclude-modules.txt"
-            python scripts/select_ci_profile.py --write-exclude-modules "$EXCLUDE_FILE" --packs "$EXCLUDE_PACKS"
+            python scripts/select_ci_profile.py \
+              --write-exclude-modules "$EXCLUDE_FILE" \
+              --packs "$EXCLUDE_PACKS" \
+              --include-heavyweight-tiers \
+              --event "$CI_EVENT_NAME" \
+              --full-qualification "$FULL_QUALIFICATION" \
+              --base-sha "$CI_BASE_SHA" \
+              --head-sha "$CI_HEAD_SHA"
           fi
           PIN_CACHE_ARGS="--no-pin-cache"
           if [ "$FULL_QUALIFICATION" != "true" ]; then

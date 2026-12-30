@@ -101,7 +101,7 @@ class RetainedCargoAccountingTests(unittest.TestCase):
                     convert=True,
                 )
                 implementation = (
-                    project / "components/legacy-project-wrapper/implementation"
+                    project / "litai/components/legacy-project-wrapper/implementation"
                 )
                 makefile = implementation / "Makefile"
                 makefile.write_text(

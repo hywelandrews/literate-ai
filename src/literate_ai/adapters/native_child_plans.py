@@ -46,6 +46,8 @@ from literate_ai.adapters.retained_provider_authority import (
 )
 from literate_ai.application.flavor_selection import (
     apply_flavor_selectors,
+    flavor_candidate_aliases,
+    parse_flavor_selector_body,
     parse_scoped_flavor_selector,
 )
 from literate_ai.application.generation_preparation import GenerationPreparationRequest
@@ -107,12 +109,13 @@ def _platform_key(value: list[dict[str, object]]) -> str:
 
 
 def _parent_platform_constraints(project: LoadedProject, catalog) -> list[dict]:
-    """Retained wrappers have no OS slot; use their declared project target.
-
-    Resolve the actual current Flavor catalog and normal ordered selectors. The
-    retained receipt separately binds the executed harness and source authority.
-    """
-    revisions = {flavor.identity.uri: flavor for flavor in catalog.flavor_revisions}
+    """Resolve the declared platform, including for wrappers without an OS slot."""
+    platform_axes = {"platform.os", "platform.architecture"}
+    revisions = {
+        flavor.identity.uri: flavor
+        for flavor in catalog.flavor_revisions
+        if flavor.definition.primary_axis.value in platform_axes
+    }
     candidates = tuple(
         FlavorSelectionCandidate(
             candidate_identity=flavor.identity.uri,
@@ -124,16 +127,41 @@ def _parent_platform_constraints(project: LoadedProject, catalog) -> list[dict]:
         )
         for flavor in revisions.values()
     )
-    coordinate = catalog.root_authoring.coordinate.uri
-    selectors = []
-    for raw in (
-        *project.definition.default_flavor_selectors,
-        *project.flavor_selectors_for(catalog.root),
-    ):
-        scope, effective = parse_scoped_flavor_selector(raw)
-        if scope is None or scope == coordinate:
-            selectors.append(effective)
-    selected = apply_flavor_selectors(candidates, selectors)
+    authoring = catalog.root_authoring
+    aliases = {
+        alias
+        for candidate in candidates
+        for alias in flavor_candidate_aliases(candidate)
+    }
+    slot_axes = {
+        slot.slot_id: slot.axis.value
+        for slot in authoring.flavor_slots
+        if slot.axis.value in platform_axes
+    }
+
+    def platform_selectors(selectors: tuple[str, ...]) -> tuple[str, ...]:
+        result = []
+        for raw in selectors:
+            scope, effective = parse_scoped_flavor_selector(raw)
+            if scope is not None and scope != authoring.coordinate.uri:
+                continue
+            slot_id, alias = parse_flavor_selector_body(effective[1:])
+            if alias in aliases and (slot_id is None or slot_id in slot_axes):
+                result.append(effective)
+        return tuple(result)
+
+    defaults = apply_flavor_selectors(
+        candidates,
+        platform_selectors(project.definition.default_flavor_selectors),
+        slot_axes=slot_axes,
+    )
+    selected = apply_flavor_selectors(
+        candidates,
+        platform_selectors(project.flavor_selectors_for(catalog.root)),
+        initial=defaults,
+        initial_is_preferences=True,
+        slot_axes=slot_axes,
+    )
     result = [
         {
             "axis": item.axis,
@@ -143,7 +171,6 @@ def _parent_platform_constraints(project: LoadedProject, catalog) -> list[dict]:
             "revision": item.candidate_identity,
         }
         for item in selected
-        if item.axis in {"platform.os", "platform.architecture"}
     ]
     if not any(item["axis"] == "platform.os" for item in result):
         refuse(
@@ -154,7 +181,11 @@ def _parent_platform_constraints(project: LoadedProject, catalog) -> list[dict]:
 
 
 def _parent_wrapper(project: LoadedProject):
-    from .retained_layout import LEGACY_WRAPPER_COMPONENT, resolve_structural_layout
+    from .retained_layout import (
+        LEGACY_WRAPPER_COMPONENT,
+        LEGACY_WRAPPER_SHIM_SELECTOR,
+        resolve_structural_layout,
+    )
 
     wrapper = project.root / LEGACY_WRAPPER_COMPONENT
     lift_shift_path = project.context.framework_path(".literate/legacy-lift-shift.json")
@@ -165,13 +196,16 @@ def _parent_wrapper(project: LoadedProject):
     lock = current_component_lock(wrapper)
     reader = FilesystemLockedGenerationAuthorityReader()
     catalog = reader.load_catalog(wrapper, flavor_roots=project.roots("flavor"))
+    selectors = project.flavor_selectors_for(wrapper)
+    if LEGACY_WRAPPER_SHIM_SELECTOR not in (
+        *project.definition.default_flavor_selectors,
+        *selectors,
+    ):
+        selectors = (*selectors, LEGACY_WRAPPER_SHIM_SELECTOR)
     snapshot = reader.resolve(
         catalog,
         target_name=lock.target_name,
-        # Conversion explicitly selects its shim over the detected build default.
-        flavor_selectors=project.flavor_selectors_for(
-            wrapper, ("+flavor://legacy-adoption/build-legacy-shim",)
-        ),
+        flavor_selectors=selectors,
     )
     snapshot.require_unchanged()
     return snapshot, catalog

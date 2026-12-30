@@ -463,21 +463,24 @@ class AuthoredRetainedCargoWrapperContext:
             boundary=root,
             label=PROJECT_FILENAME,
         )
+        fw_ctx = reviewed.project.context
         for name, relative in _DOCUMENTS:
-            content = self._inputs.pin(root / relative, boundary=root, label=relative)
+            content = self._inputs.pin(
+                fw_ctx.framework_path(relative), boundary=root, label=relative
+            )
             if content not in {
                 documents[name]["bytes"],
                 documents[name]["bytes"] + b"\n",
             }:
                 raise ValueError("retained.cargo.authored-wrapper-documents-changed")
         self._inputs.pin(
-            root / "litai.harness.mk",
+            fw_ctx.framework_path("litai.harness.mk"),
             boundary=root,
             label="retained harness wrapper",
             expected_content=documents["wrapper"]["bytes"],
         )
         conversion_bytes = self._inputs.pin(
-            root / CONVERSION_AUTHORITY_FILE,
+            fw_ctx.framework_path(CONVERSION_AUTHORITY_FILE),
             boundary=root,
             label="retained conversion authority",
         )
@@ -611,7 +614,7 @@ def authored_retained_cargo_wrapper_context(
         documents = _load_retained_documents(project)
         _require_qualified_parity(documents)
         bindings = current_project_component_lock_bindings(project)
-        wrapper = project.root / "components/legacy-project-wrapper"
+        wrapper = project.context.framework_path("components/legacy-project-wrapper")
         selected = tuple((lock, c) for lock, c in bindings if c.root == wrapper)
         if len(selected) != 1:
             raise ValueError("retained.cargo.authored-current-wrapper-lock-required")

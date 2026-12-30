@@ -836,8 +836,18 @@ def validate_renewal_owner(
     """Bind the selection owner to the project's retained wrapper or Component."""
 
     canonical_owner = _canonical_relative_path(owner, label="owner")
-    monorepo_installation = (
-        root / ".literate" / "monorepo-components" / "installation.json"
+    from literate_ai.projects import ProjectConfigurationStore
+
+    fw_ctx = ProjectConfigurationStore.context(root)
+    fw_prefix = "litai/" if fw_ctx.framework_root != root else ""
+    if (
+        fw_prefix
+        and not canonical_owner.startswith(fw_prefix)
+        and canonical_owner.startswith("components/")
+    ):
+        canonical_owner = f"{fw_prefix}{canonical_owner}"
+    monorepo_installation = fw_ctx.framework_path(
+        ".literate/monorepo-components/installation.json"
     )
     if monorepo_installation.exists() or monorepo_installation.is_symlink():
         from literate_ai.adapters.monorepo_adoption import MonorepoAdoptionError
@@ -853,7 +863,7 @@ def validate_renewal_owner(
                 f"installed monorepo Component custody is invalid: {exc}",
             )
         components = list(installation["components"])
-        refined_owners = {f"components/{name}" for name in components}
+        refined_owners = {f"{fw_prefix}components/{name}" for name in components}
         if canonical_owner == layout.wrapper_component and len(components) > 1:
             _fail(
                 "owner_ambiguous",

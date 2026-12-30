@@ -2076,6 +2076,7 @@ def execute_harness_wrapper_parity(
     diagnostic_limit_chars: int = HARNESS_DIAGNOSTIC_CHARS,
     workspace_links: tuple[HarnessWorkspaceLink, ...] = (),
     source_context=None,
+    wrapper_path: Path | None = None,
 ) -> dict[str, object]:
     """Run the generated wrapper and compare each stage with direct baseline output."""
 
@@ -2112,7 +2113,15 @@ def execute_harness_wrapper_parity(
                 workspace_links
             )
         return skipped
-    wrapper = project_root / HARNESS_WRAPPER_FILENAME
+    if wrapper_path is not None:
+        wrapper = wrapper_path
+    else:
+        contained_wrapper = project_root / "litai" / HARNESS_WRAPPER_FILENAME
+        wrapper = (
+            contained_wrapper
+            if contained_wrapper.is_file() and not contained_wrapper.is_symlink()
+            else project_root / HARNESS_WRAPPER_FILENAME
+        )
     if not wrapper.is_file() or wrapper.is_symlink():
         raise HarnessBaselineError(
             "project.convert_wrapper_unavailable",
@@ -2123,6 +2132,11 @@ def execute_harness_wrapper_parity(
                 "phases": [],
             },
         )
+    wrapper_evidence = (
+        wrapper.relative_to(project_root).as_posix()
+        if wrapper.is_relative_to(project_root)
+        else HARNESS_WRAPPER_FILENAME
+    )
     report: dict[str, object] = {
         "schema": HARNESS_PARITY_SCHEMA,
         "state": "running",
@@ -2218,7 +2232,7 @@ def execute_harness_wrapper_parity(
                         if os.name == "nt"
                         else shlex.join(wrapper_argv)
                     ),
-                    "evidence": HARNESS_WRAPPER_FILENAME,
+                    "evidence": wrapper_evidence,
                 }
                 observed = _run_harness_command(
                     phase,
@@ -2284,8 +2298,21 @@ def legacy_shim_authority(
     wrapper_path = canonical_relative_posix_path(
         wrapper_component, label="retained wrapper Component"
     )
-    if len(wrapper_path.parts) != 2 or wrapper_path.parts[0] != "components":
-        raise ValueError("wrapper must be one Component under components/")
+    if len(wrapper_path.parts) == 2 and wrapper_path.parts[0] == "components":
+        prefix = ""
+    elif (
+        len(wrapper_path.parts) == 3
+        and wrapper_path.parts[0] == "litai"
+        and wrapper_path.parts[1] == "components"
+    ):
+        prefix = "litai/"
+    else:
+        raise ValueError(
+            "wrapper must be one Component under components/ or litai/components/"
+        )
+    wrapper_makefile = f"{prefix}{HARNESS_WRAPPER_FILENAME}"
+    baseline_evidence_path = f"{prefix}.literate/legacy-harness-baseline.json"
+    inventory_evidence_path = f"{prefix}.literate/harness-inventory.json"
 
     commands = inventory.get("commands")
     if not isinstance(commands, dict):
@@ -2335,17 +2362,21 @@ flavor_slots:
     axis: build.system
     cardinality: exactly-one
     capability_contract: legacy.pipeline
+  - slot_id: os
+    axis: platform.os
+    cardinality: exactly-one
+    capability_contract: legacy.pipeline
 entrypoints:
   - name: run
     kind: portable-application
-    path: litai.harness.mk
+    path: {wrapper_makefile}
 acceptance_contracts: []
 source_dependencies: []
 ---
 # Legacy Project Pipeline Wrapper
 
 This Component exposes the quarantined project's proven pipeline through the
-top-level `litai.harness.mk` boundary. Proven stages (direct baseline ran) are
+`{wrapper_makefile}` boundary. Proven stages (direct baseline ran) are
 {proven_list}; recorded but not executed are {unproven_list}; missing stages are
 {missing_list} and fail loudly rather than becoming silent no-ops.
 
@@ -2353,15 +2384,15 @@ top-level `litai.harness.mk` boundary. Proven stages (direct baseline ran) are
 
 Every proven wrapper stage SHALL exit successfully and produce the same observed
 legacy-tree identity as the corresponding direct Phase 1 baseline stage recorded in
-`.literate/legacy-harness-baseline.json`. Recorded stages that were not executed
+`{baseline_evidence_path}`. Recorded stages that were not executed
 (host-heavy or missing driver) have no baseline identity to match.
 
 #### Scenario: Wrapper stage matches direct execution
 
-- **WHEN** a proven stage is invoked through `litai.harness.mk`
+- **WHEN** a proven stage is invoked through `{wrapper_makefile}`
 - **THEN** its exit status and resulting legacy-tree identity match the direct baseline
 """
-    skill = """---
+    skill = f"""---
 name: "legacy-project-shim"
 description: >
   Generate and maintain wrappers around a Phase 1-qualified legacy project pipeline.
@@ -2376,7 +2407,7 @@ stages:
   - "generate"
 dependencies: []
 limitations:
-  - "Invoke only commands recorded in .literate/harness-inventory.json."
+  - "Invoke only commands recorded in {inventory_evidence_path}."
   - "Never weaken or skip a baseline stage; missing stages must fail loudly."
   - "Do not delete quarantined source before Phase 1.2 parity is recorded."
 trust: "repository-reviewed"
@@ -2474,11 +2505,11 @@ their resulting tree identities with the direct baseline before adoption proceed
     )
     return {
         f"{wrapper_component}/component.md": component,
-        "skills/specification-to-source/legacy-project-shim/SKILL.md": skill,
-        "flavors/legacy-project-shim/flavor.md": flavor,
-        "flavors/legacy-project-shim/openspec/spec.md": flavor_spec,
-        "workflows/legacy-adoption/workflow.md": workflow,
-        "routing/legacy-adoption.json": routing,
+        f"{prefix}skills/specification-to-source/legacy-project-shim/SKILL.md": skill,
+        f"{prefix}flavors/legacy-project-shim/flavor.md": flavor,
+        f"{prefix}flavors/legacy-project-shim/openspec/spec.md": flavor_spec,
+        f"{prefix}workflows/legacy-adoption/workflow.md": workflow,
+        f"{prefix}routing/legacy-adoption.json": routing,
     }
 
 
@@ -2827,7 +2858,10 @@ until each boundary earns transfer under ADR 0002.
 
 
 def prepare_native_rewrite_program(
-    lift_shift: dict[str, object], *, project_root: Path
+    lift_shift: dict[str, object],
+    *,
+    project_root: Path,
+    framework_root: Path | None = None,
 ) -> dict[str, object]:
     """Create Phase 2 decision and roadmap authority without rewriting source."""
 
@@ -2841,6 +2875,20 @@ def prepare_native_rewrite_program(
         raise ValueError(
             "native rewrite requires a direct, recorded retained implementation"
         ) from exc
+    if framework_root is None:
+        contained_manifest = project_root / "litai" / "literate.project.json"
+        resolved_framework_root = (
+            project_root / "litai"
+            if contained_manifest.is_file() and not contained_manifest.is_symlink()
+            else project_root
+        )
+    else:
+        resolved_framework_root = framework_root
+    prefix = (
+        resolved_framework_root.relative_to(project_root).as_posix() + "/"
+        if resolved_framework_root != project_root
+        else ""
+    )
     lift_shift_identity = (
         "sha256:"
         + hashlib.sha256(
@@ -2849,9 +2897,10 @@ def prepare_native_rewrite_program(
             )
         ).hexdigest()
     )
-    adr_relative = "docs/decisions/0002-native-literate-ai-rewrite.md"
-    roadmap_relative = "docs/roadmap/native-rewrite-program.md"
-    active = project_root / "docs" / "roadmap" / "active-work.md"
+    adr_relative = f"{prefix}docs/decisions/0002-native-literate-ai-rewrite.md"
+    roadmap_relative = f"{prefix}docs/roadmap/native-rewrite-program.md"
+    active_relative = f"{prefix}docs/roadmap/active-work.md"
+    active = project_root.joinpath(*Path(active_relative).parts)
     active_text = active.read_text(encoding="utf-8")
     item = f"""
 
@@ -2876,9 +2925,11 @@ def prepare_native_rewrite_program(
     from .roadmap_dependencies import require_project_roadmap_acyclic
 
     require_project_roadmap_acyclic(
-        project_root, {"docs/roadmap/active-work.md": proposed.encode("utf-8")}
+        project_root, {active_relative: proposed.encode("utf-8")}
     )
-    (project_root / adr_relative).write_text(
+    adr_file = project_root.joinpath(*Path(adr_relative).parts)
+    adr_file.parent.mkdir(parents=True, exist_ok=True)
+    adr_file.write_text(
         render_native_rewrite_adr(
             implementation_directory=implementation,
             lift_shift_identity=lift_shift_identity,
@@ -2886,14 +2937,16 @@ def prepare_native_rewrite_program(
         encoding="utf-8",
         newline="\n",
     )
-    (project_root / roadmap_relative).write_text(
+    roadmap_file = project_root.joinpath(*Path(roadmap_relative).parts)
+    roadmap_file.parent.mkdir(parents=True, exist_ok=True)
+    roadmap_file.write_text(
         render_native_rewrite_roadmap(implementation_directory=implementation),
         encoding="utf-8",
         newline="\n",
     )
     if proposed != active_text:
         active.write_text(proposed, encoding="utf-8", newline="\n")
-    docs_readme = project_root / "docs" / "README.md"
+    docs_readme = resolved_framework_root / "docs" / "README.md"
     links = (
         "- [Native rewrite decision](decisions/0002-native-literate-ai-rewrite.md)\n"
         "- [Native rewrite program](roadmap/native-rewrite-program.md)"
@@ -2933,6 +2986,7 @@ def lift_shift_legacy_project(
     implementation_directory: str | None = None,
     wrapper_component: str | None = None,
     layout_declaration: RetainedLayoutDeclaration | None = None,
+    framework_root: Path | None = None,
 ) -> dict[str, object]:
     """Move retained legacy authority into its implementation dir and prove parity."""
 
@@ -2940,11 +2994,28 @@ def lift_shift_legacy_project(
     moved = quarantine.get("moved")
     if not isinstance(directory, str) or not isinstance(moved, list):
         raise ValueError("lift-and-shift requires an exact quarantine manifest")
+    if framework_root is None:
+        contained_wrapper = project_root / "litai" / HARNESS_WRAPPER_FILENAME
+        resolved_framework_root = (
+            project_root / "litai"
+            if (contained_wrapper.is_file() and not contained_wrapper.is_symlink())
+            or (
+                wrapper_component is not None and wrapper_component.startswith("litai/")
+            )
+            else project_root
+        )
+    else:
+        resolved_framework_root = framework_root
+    prefix = (
+        resolved_framework_root.relative_to(project_root).as_posix() + "/"
+        if resolved_framework_root != project_root
+        else ""
+    )
     legacy_root = project_root / directory
     target_relative = (
         implementation_directory
         if implementation_directory is not None
-        else "components/legacy-project-wrapper/implementation"
+        else f"{prefix}components/legacy-project-wrapper/implementation"
     )
     if target_relative == ".":
         raise ValueError("root placement does not use quarantine lift-and-shift")
@@ -2973,7 +3044,7 @@ def lift_shift_legacy_project(
                     "vcs": mode,
                 }
             )
-        wrapper = project_root / HARNESS_WRAPPER_FILENAME
+        wrapper = resolved_framework_root / HARNESS_WRAPPER_FILENAME
         original_wrapper = wrapper.read_text(encoding="utf-8")
         implementation_relative = implementation.relative_to(project_root).as_posix()
         wrapper.write_text(
@@ -2992,6 +3063,7 @@ def lift_shift_legacy_project(
             timeout_seconds=timeout_seconds,
             diagnostic_limit_chars=diagnostic_limit_chars,
             workspace_links=workspace_links,
+            wrapper_path=wrapper,
         )
         # Only the exact empty quarantine directories are ours to remove.
         legacy_root.rmdir()
@@ -3033,8 +3105,8 @@ def lift_shift_legacy_project(
             )
         ).hexdigest()
     )
-    adr_relative = "docs/decisions/0001-legacy-project-lift-and-shift.md"
-    adr = project_root / adr_relative
+    adr_relative = f"{prefix}docs/decisions/0001-legacy-project-lift-and-shift.md"
+    adr = project_root.joinpath(*Path(adr_relative).parts)
     adr.parent.mkdir(parents=True, exist_ok=True)
     adr.write_text(
         render_lift_shift_adr(

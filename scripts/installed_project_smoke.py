@@ -270,7 +270,7 @@ def _assert_installed_release_protocol(
         cwd=project,
         environment=environment,
     )
-    _git(project, "add", "litai/literate.project.json", "CHANGELOG.md")
+    _git(project, "add", "litai/literate.project.json", "litai/CHANGELOG.md")
     _git(project, "commit", "-m", f"Prepare {plan_result['next_version']}")
     prepared_path = release_root / "prepared.json"
     checked = _run(
@@ -764,8 +764,7 @@ def _main() -> int:
             "litai/literate.project.json",
             "litai/literate.release.json",
             "litai/SKILL.md",
-            "AGENTS.md",
-            "CHANGELOG.md",
+            "litai/CHANGELOG.md",
             "litai/docs/roadmap/active-work.md",
             "litai/docs/user/test-matrix.md",
             "litai/literate.test.example.json",

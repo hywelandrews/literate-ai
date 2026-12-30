@@ -6,8 +6,10 @@ authority and generated source as a disposable, verifiable build artifact. The s
 from an installed release wheel, checks the host, and follows one reviewed onboarding
 plan into either a new project or an adopted source tree.
 
-The checked-out `main` branch is currently developing 1.6.0, while the latest published
-wheel is 1.5.0. See
+The checked-out `main` branch is currently developing 1.7.0, while the active
+stable release train is 1.6.x (see the
+[release page](https://github.com/jordanhubbard/literate-ai/releases/latest) for
+the latest published wheel). See
 [current features and release posture](current-features.md) before assuming a command
 or qualification described from `main` is already present in the published wheel.
 

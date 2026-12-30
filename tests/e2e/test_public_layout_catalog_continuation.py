@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
 from literate_ai.adapters.repository_lineage import REPOSITORY_PARENT_FILE
 from literate_ai.adapters.retained_layout import resolve_structural_layout
 from literate_ai.contracts import (
@@ -40,6 +41,7 @@ class PublicCatalogContinuationTests(unittest.TestCase):
                 flavor_selectors=retained._selectors(template),
                 source_intelligence_provider="none",
                 convert=True,
+                layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
             )
             upstream = workspace / "parent"
             upstream.mkdir()
@@ -95,6 +97,7 @@ class PublicCatalogContinuationTests(unittest.TestCase):
                     flavor_selectors=retained._selectors(project),
                     source_intelligence_provider="none",
                     convert=True,
+                    layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
                     parent_selection=RepositoryParentSelection.inherit((reference,)),
                 )
             commit_project(project)

@@ -1102,12 +1102,15 @@ def execute_remote_request(
     coverage_gaps: dict[str, object] | None = None
     observed_toolchains: tuple[ContentIdentity, ...]
     if request.action in {LifecycleDispatchAction.BUILD, LifecycleDispatchAction.TEST}:
+        from literate_ai.projects import ProjectConfigurationStore
+
+        fw_root = ProjectConfigurationStore.context(root).framework_root
         lifecycle_custody = custody or RemoteLifecycleCustody(
             root.parent,
             bind_cache_directories(
                 root,
-                build_dir=root / "generated",
-                obj_dir=root / "_build",
+                build_dir=fw_root / "generated",
+                obj_dir=fw_root / "_build",
             ),
             root.parent / "lifecycle-runtime",
             root.parent / "candidate-receipt.json",
@@ -1396,12 +1399,15 @@ def materialize_and_execute(
                 accepted_source_cache_archive,
             )
         else:
+            from literate_ai.projects import ProjectConfigurationStore
+
+            fw_root = ProjectConfigurationStore.context(project_root).framework_root
             lifecycle_custody = RemoteLifecycleCustody(
                 destination,
                 bind_cache_directories(
                     project_root,
-                    build_dir=project_root / "generated",
-                    obj_dir=project_root / "_build",
+                    build_dir=fw_root / "generated",
+                    obj_dir=fw_root / "_build",
                 ),
                 destination / "lifecycle-runtime",
                 destination / "candidate-receipt.json",

@@ -9,9 +9,16 @@ import unittest
 from pathlib import Path
 
 from literate_ai.adapters.agent_entrypoints import audit_agent_entrypoints
+from literate_ai.adapters.project_scaffold_placement import _ROOT_DELEGATES
 from literate_ai.cli import main
 from literate_ai.projects import load_project
-from tests.smoke.test_project_reparenting import initialize_root
+from tests.smoke.test_project_reparenting import (
+    initialize_root as _base_initialize_root,
+)
+
+
+def initialize_root(target: Path) -> None:
+    _base_initialize_root(target, agent_entrypoints=_ROOT_DELEGATES)
 
 
 def configure_custom_skill(root, *, repair_delegates=True):

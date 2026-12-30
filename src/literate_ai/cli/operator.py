@@ -515,6 +515,7 @@ def _init_namespace(args: Namespace, *, convert: bool) -> Namespace:
         root_plan=getattr(args, "root_plan", None),
         implementation_directory=getattr(args, "implementation_directory", None),
         wrapper_component=getattr(args, "wrapper_component", None),
+        agent_entrypoints=getattr(args, "agent_entrypoints", None),
         repository_fetch_total_seconds=getattr(
             args, "repository_fetch_total_seconds", None
         ),

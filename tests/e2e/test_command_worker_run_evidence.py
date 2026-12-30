@@ -85,8 +85,10 @@ def _write_receiver_launcher(directory: Path) -> Path:
     launcher = directory / "litai-worker"
     launcher.write_text(
         f"#!{sys.executable}\n"
-        "import sys\n"
+        "import os, sys\n"
         "from unittest.mock import patch\n"
+        f"os.environ['PATH'] = ({str(directory)!r} + os.pathsep"
+        " + os.environ.get('PATH', ''))\n"
         f"sys.path.insert(0, {str(SRC_ROOT)!r})\n"
         "from literate_ai.adapters.standard_lifecycle_binding import (\n"
         "    InstalledFrameworkDistribution,\n"

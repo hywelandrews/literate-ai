@@ -331,8 +331,8 @@ class ProjectCliTests(unittest.TestCase):
             self.assertFalse((target / ".codegraph" / "codegraph.db").is_file())
             self.assertEqual(result["source_intelligence"]["status"]["state"], "off")
             self.assertTrue(all(manifest[field] for field in PROJECT_ROOT_FIELDS))
-            self.assertTrue(
-                all((target / relative).is_file() for relative in OPTIONAL_AGENT_SHIMS)
+            self.assertFalse(
+                any((target / relative).exists() for relative in OPTIONAL_AGENT_SHIMS)
             )
             self.assertTrue(
                 all((target / relative).is_file() for relative in BAZEL_TEMPLATE_ASSETS)

@@ -624,6 +624,32 @@
       {
         "id": "SKILL-MIXIN-001"
       }
+    ],
+    "1.6.1": [
+      {
+        "id": "PROJECT-LAYOUT-002"
+      },
+      {
+        "id": "TEST-EFFICACY-001"
+      },
+      {
+        "id": "TEST-EFFICACY-002"
+      },
+      {
+        "id": "TEST-EFFICACY-003"
+      },
+      {
+        "id": "TEST-EFFICACY-004"
+      },
+      {
+        "id": "TEST-EFFICACY-005"
+      },
+      {
+        "id": "TEST-EFFICACY-006"
+      },
+      {
+        "id": "RETAINED-DARWIN-SELECTION-001"
+      }
     ]
   }
 }

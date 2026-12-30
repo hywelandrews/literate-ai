@@ -399,15 +399,17 @@ class RetainedPythonProviderBinding:
 
         if self.artifact_kind == "committed-cache":
             parts = provider_path.split("/")
-            if (
-                len(parts) != 3
-                or parts[0] != ".literate"
-                or parts[1] != "native-projects"
+            if not (
+                (len(parts) == 3 and parts[:2] == [".literate", "native-projects"])
+                or (
+                    len(parts) == 4
+                    and parts[:3] == ["litai", ".literate", "native-projects"]
+                )
             ):
                 fail(
                     f"{label}.provider_path",
                     "committed-cache providers must use "
-                    ".literate/native-projects/<name>",
+                    "[litai/].literate/native-projects/<name>",
                 )
             if not isinstance(self.authority_projection_identity, ContentIdentity):
                 fail(

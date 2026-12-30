@@ -548,7 +548,7 @@ class MacOsMachODependencyObserver:
                 command,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
-                timeout=30,
+                timeout=120,
                 check=False,
                 env=self._inspector_environment,
             )

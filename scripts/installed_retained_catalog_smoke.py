@@ -67,7 +67,7 @@ def fixture_snapshot(project: Path) -> dict:
 def selected_shim_status(project: Path, invoke) -> dict:
     """Configure our fixture, then observe public status without writes."""
     selector = "+flavor://legacy-adoption/build-legacy-shim"
-    shim = project / "flavors/legacy-project-shim/flavor.md"
+    shim = project / "litai/flavors/legacy-project-shim/flavor.md"
     definition = load_project(project)
     matches = [
         item
@@ -163,7 +163,7 @@ def adoption_evidence(project: Path, initialized: dict) -> dict:
         ("legacy-wrapper-parity.json", HARNESS_PARITY_SCHEMA),
         ("legacy-lift-shift.json", "literate-ai/legacy-lift-shift@1"),
     ):
-        relative = f".literate/{name}"
+        relative = f"litai/.literate/{name}"
         if relative not in initialized["created"]:
             raise RuntimeError("public adoption did not create its evidence record")
         content = (project / relative).read_bytes()
@@ -190,7 +190,7 @@ def adoption_evidence(project: Path, initialized: dict) -> dict:
     parity_identity = identity(parity)
     if shifted["phase_11_parity_identity"] != parity_identity:
         raise RuntimeError("lift-shift does not identify the saved wrapper parity")
-    adr_path = "docs/decisions/0001-legacy-project-lift-and-shift.md"
+    adr_path = "litai/docs/decisions/0001-legacy-project-lift-and-shift.md"
     if shifted["adr"] != adr_path:
         raise RuntimeError("lift-shift did not retain its expected authority record")
     adr = (project / adr_path).read_text(encoding="utf-8")
@@ -384,13 +384,13 @@ def main() -> int:
     if applied.get("applied") is not True:
         raise RuntimeError("installed adoption was not applied")
     evidence = adoption_evidence(project, initialized)
-    retained = project / "components/legacy-project-wrapper/implementation"
+    retained = project / "litai/components/legacy-project-wrapper/implementation"
     for name, content in dependencies.items():
         if (retained / name).read_bytes() != content:
             raise RuntimeError("installed adoption changed a retained dependency")
     validated = invoke("project", "validate", str(project))
     manifests = component_catalog_manifest_paths(
-        (project / "components", project / "samples"), boundary=project
+        (project / "litai/components", project / "litai/samples"), boundary=project
     )
     if not manifests or any(path.is_relative_to(retained) for path in manifests):
         raise RuntimeError(

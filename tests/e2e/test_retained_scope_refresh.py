@@ -48,7 +48,9 @@ class RetainedScopeRefreshTests(unittest.TestCase):
         self.base = Path(temporary.name).resolve()
         self.root = self.base / "project"
         shutil.copytree(self.template, self.root, symlinks=True)
-        self.source = self.root / "components/legacy-project-wrapper/implementation"
+        self.source = (
+            self.root / "litai/components/legacy-project-wrapper/implementation"
+        )
 
     def invoke(self, *arguments):
         return _invoke(
@@ -103,7 +105,7 @@ class RetainedScopeRefreshTests(unittest.TestCase):
 
     def qualified_child(self):
         project = load_project(self.root)
-        child = self.root / ".literate/native-projects/tiny"
+        child = self.root / "litai/.literate/native-projects/tiny"
         ProjectConfigurationStore(child).create(
             replace(project.definition, project_id="tiny-native")
         )
@@ -197,7 +199,7 @@ class RetainedScopeRefreshTests(unittest.TestCase):
 
     def test_qualified_scope_without_registered_children_remains_forbidden(self):
         self.qualified_child()
-        (self.root / refresh.NATIVE_PROJECTS_FILE).unlink()
+        (self.root / "litai" / refresh.NATIVE_PROJECTS_FILE).unlink()
         before = self.snapshot()
         code, result = self.invoke()
         self.assertEqual(code, 2, result)
@@ -220,7 +222,7 @@ class RetainedScopeRefreshTests(unittest.TestCase):
             refresh, "_component_projection_identities", return_value=(proof,)
         ):
             plan = self.plan()
-            registry = self.root / refresh.NATIVE_PROJECTS_FILE
+            registry = self.root / "litai" / refresh.NATIVE_PROJECTS_FILE
             registry.write_bytes(registry.read_bytes() + b"\n")
             before = self.snapshot()
             code, result = self.apply(plan)
@@ -231,7 +233,8 @@ class RetainedScopeRefreshTests(unittest.TestCase):
     def test_native_registry_drift_during_refresh_rolls_back_only_owned_metadata(self):
         _child, state, proof = self.qualified_child()
         (self.source / "new.txt").write_text("retained change")
-        registry = self.root / refresh.NATIVE_PROJECTS_FILE
+        registry_rel = Path("litai") / refresh.NATIVE_PROJECTS_FILE
+        registry = self.root / registry_rel
         original_update = refresh.ProjectConfigurationStore.update
 
         def change_registry(store, *args, **kwargs):
@@ -251,11 +254,11 @@ class RetainedScopeRefreshTests(unittest.TestCase):
         self.assertEqual(code, 2, result)
         after = self.snapshot()
         self.assertNotEqual(
-            after[Path(refresh.NATIVE_PROJECTS_FILE)],
-            before[Path(refresh.NATIVE_PROJECTS_FILE)],
+            after[registry_rel],
+            before[registry_rel],
         )
-        after.pop(Path(refresh.NATIVE_PROJECTS_FILE))
-        before.pop(Path(refresh.NATIVE_PROJECTS_FILE))
+        after.pop(registry_rel)
+        before.pop(registry_rel)
         self.assertEqual(after, before)
         self.assertEqual(
             refresh.FilesystemConversionAuthorityStore(self.root).load_optional(), state
@@ -269,7 +272,7 @@ class RetainedScopeRefreshTests(unittest.TestCase):
             "legacy-lift-shift.json",
         )
         history = {
-            name: (self.root / ".literate" / name).read_bytes()
+            name: (self.root / "litai/.literate" / name).read_bytes()
             for name in history_names
         }
         (self.source / "new.txt").write_text("new tracked-style source\n")
@@ -298,7 +301,9 @@ class RetainedScopeRefreshTests(unittest.TestCase):
             json.loads((self.root / result["result"]["history"]).read_bytes()), plan
         )
         for name, content in history.items():
-            self.assertEqual((self.root / ".literate" / name).read_bytes(), content)
+            self.assertEqual(
+                (self.root / "litai/.literate" / name).read_bytes(), content
+            )
         code, stale = _invoke(
             "project", "test-receipt", "require-current", "--project", str(self.root)
         )
@@ -333,7 +338,7 @@ class RetainedScopeRefreshTests(unittest.TestCase):
                 "-C",
                 str(self.root),
                 "add",
-                "components/legacy-project-wrapper/implementation",
+                "litai/components/legacy-project-wrapper/implementation",
             ],
             check=True,
             capture_output=True,
@@ -346,7 +351,7 @@ class RetainedScopeRefreshTests(unittest.TestCase):
                 "-C",
                 str(self.root),
                 "add",
-                "components/legacy-project-wrapper/implementation/newdir",
+                "litai/components/legacy-project-wrapper/implementation/newdir",
             ],
             check=True,
             capture_output=True,

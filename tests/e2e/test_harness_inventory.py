@@ -152,17 +152,18 @@ class ConvertHarnessSliceTests(unittest.TestCase):
                 baseline_diagnostic_chars=4096,
             )
 
-            # The conversion result names the evidence and the wrapper.
+            # Conversion result names the contained evidence and wrapper under litai/.
             summary = result["harness_inventory"]
             self.assertIsNotNone(summary)
-            self.assertEqual(summary["path"], ".literate/harness-inventory.json")
+            self.assertEqual(summary["path"], "litai/.literate/harness-inventory.json")
             self.assertIn("build", summary["commands"])
-            self.assertEqual(result["harness_wrapper"], HARNESS_WRAPPER_FILENAME)
-            self.assertIn(HARNESS_WRAPPER_FILENAME, result["created"])
+            contained_wrapper = f"litai/{HARNESS_WRAPPER_FILENAME}"
+            self.assertEqual(result["harness_wrapper"], contained_wrapper)
+            self.assertIn(contained_wrapper, result["created"])
             self.assertEqual(result["harness_parity"]["state"], "passed")
             self.assertEqual(result["harness_parity"]["phase_count"], 2)
             lift_shift = json.loads(
-                (target / ".literate" / "legacy-lift-shift.json").read_text(
+                (target / "litai" / ".literate" / "legacy-lift-shift.json").read_text(
                     encoding="utf-8"
                 )
             )
@@ -172,28 +173,28 @@ class ConvertHarnessSliceTests(unittest.TestCase):
                 4096,
             )
             expected_shims = {
-                "components/legacy-project-wrapper/component.md",
-                "flavors/legacy-project-shim/flavor.md",
-                "flavors/legacy-project-shim/openspec/spec.md",
-                "routing/legacy-adoption.json",
-                "skills/specification-to-source/legacy-project-shim/SKILL.md",
-                "workflows/legacy-adoption/workflow.md",
+                "litai/components/legacy-project-wrapper/component.md",
+                "litai/flavors/legacy-project-shim/flavor.md",
+                "litai/flavors/legacy-project-shim/openspec/spec.md",
+                "litai/routing/legacy-adoption.json",
+                "litai/skills/specification-to-source/legacy-project-shim/SKILL.md",
+                "litai/workflows/legacy-adoption/workflow.md",
             }
             self.assertEqual(set(result["shim_authority"]), expected_shims)
             self.assertTrue(all((target / path).is_file() for path in expected_shims))
 
             # The inventory document is on disk and every command cites evidence.
             document = json.loads(
-                (target / ".literate" / "harness-inventory.json").read_text(
+                (target / "litai" / ".literate" / "harness-inventory.json").read_text(
                     encoding="utf-8"
                 )
             )
             self.assertEqual(document["schema"], HARNESS_INVENTORY_SCHEMA)
             self.assertEqual(document["commands"]["build"]["evidence"], "Makefile")
             baseline = json.loads(
-                (target / ".literate" / "legacy-harness-baseline.json").read_text(
-                    encoding="utf-8"
-                )
+                (
+                    target / "litai" / ".literate" / "legacy-harness-baseline.json"
+                ).read_text(encoding="utf-8")
             )
             self.assertEqual(baseline["state"], "passed")
             self.assertEqual(baseline["timeout_seconds"], 37)
@@ -213,9 +214,9 @@ class ConvertHarnessSliceTests(unittest.TestCase):
                 )
             )
             parity = json.loads(
-                (target / ".literate" / "legacy-wrapper-parity.json").read_text(
-                    encoding="utf-8"
-                )
+                (
+                    target / "litai" / ".literate" / "legacy-wrapper-parity.json"
+                ).read_text(encoding="utf-8")
             )
             self.assertEqual(parity["state"], "passed")
             self.assertEqual(parity["timeout_seconds"], 37)
@@ -226,9 +227,11 @@ class ConvertHarnessSliceTests(unittest.TestCase):
                 self.assertEqual(phase["diagnostic_limit_chars"], 4096)
                 self.assertEqual(phase["source_tree"], phase["baseline_source_tree"])
 
-            # The wrapper is framework-owned at the top level and delegates to the
+            # The wrapper is framework-owned inside litai/ and delegates to the
             # quarantined legacy tree with the detected commands.
-            wrapper = (target / HARNESS_WRAPPER_FILENAME).read_text(encoding="utf-8")
+            wrapper = (target / "litai" / HARNESS_WRAPPER_FILENAME).read_text(
+                encoding="utf-8"
+            )
             implementation_dir = result["lift_shift"]["implementation_directory"]
             self.assertIn(f"LITAI_LEGACY := {implementation_dir}", wrapper)
             self.assertIn("make -f Makefile", wrapper)
@@ -244,9 +247,9 @@ class ConvertHarnessSliceTests(unittest.TestCase):
             )
             self.assertTrue((target / result["native_rewrite"]["adr"]).is_file())
             self.assertTrue((target / result["native_rewrite"]["roadmap"]).is_file())
-            active_work = (target / "docs" / "roadmap" / "active-work.md").read_text(
-                encoding="utf-8"
-            )
+            active_work = (
+                target / "litai" / "docs" / "roadmap" / "active-work.md"
+            ).read_text(encoding="utf-8")
             self.assertIn("ADOPT-002", active_work)
             self.assertIn("boundary inventory", active_work)
 
@@ -258,7 +261,7 @@ class ConvertHarnessSliceTests(unittest.TestCase):
                 ("test", "test.sentinel"),
             ):
                 completed = subprocess.run(
-                    ("make", "-f", HARNESS_WRAPPER_FILENAME, make_target),
+                    ("make", "-f", contained_wrapper, make_target),
                     cwd=target,
                     capture_output=True,
                     text=True,
@@ -418,7 +421,12 @@ class ConvertHarnessSliceTests(unittest.TestCase):
             )
 
             receipt = (
-                target / ".literate" / "monorepo-components" / "receipts" / "kit.json"
+                target
+                / "litai"
+                / ".literate"
+                / "monorepo-components"
+                / "receipts"
+                / "kit.json"
             )
             receipt.write_bytes(receipt.read_bytes() + b" ")
             with self.assertRaises(ProjectValidationError) as raised:
@@ -463,10 +471,12 @@ class ConvertHarnessSliceTests(unittest.TestCase):
                 synchronize_source_intelligence=False,
             )
             self.assertEqual(validation["authority_review"]["state"], "current")
-            onboarding = (target / "SKILL.md").read_text(encoding="utf-8")
+            onboarding = (target / "litai" / "SKILL.md").read_text(encoding="utf-8")
             self.assertIn("conversion report as the exact follow-up", onboarding)
             self.assertIn("framework-only conversion skill", onboarding)
-            self.assertFalse((target / "skills" / "agent" / "convert-project").exists())
+            self.assertFalse(
+                (target / "litai" / "skills" / "agent" / "convert-project").exists()
+            )
             derived = """---
 namespace: legacy-adoption
 version: 1.0.0
@@ -628,7 +638,7 @@ class DetectionToSelectorSliceTests(unittest.TestCase):
             )
 
             manifest = json.loads(
-                (target / "literate.project.json").read_text(encoding="utf-8")
+                (target / "litai" / "literate.project.json").read_text(encoding="utf-8")
             )
             self.assertIn(
                 "+flavor://literate-ai/build-cmake",
@@ -656,10 +666,12 @@ class RepoManConvertSliceTests(unittest.TestCase):
                 convert=True,
             )
 
-            self.assertTrue((target / "literate.project.json").is_file())
+            self.assertTrue((target / "litai" / "literate.project.json").is_file())
             self.assertEqual(result["harness_baseline"]["state"], "skipped")
             self.assertEqual(result["harness_parity"]["state"], "skipped")
-            wrapper = (target / HARNESS_WRAPPER_FILENAME).read_text(encoding="utf-8")
+            wrapper = (target / "litai" / HARNESS_WRAPPER_FILENAME).read_text(
+                encoding="utf-8"
+            )
             implementation_dir = result["lift_shift"]["implementation_directory"]
             self.assertIn(f"LITAI_LEGACY := {implementation_dir}", wrapper)
             self.assertIn("build.kit:", wrapper)
@@ -685,7 +697,7 @@ class RepoManConvertSliceTests(unittest.TestCase):
                 wrapper,
             )
             inventory = json.loads(
-                (target / ".literate" / "harness-inventory.json").read_text(
+                (target / "litai" / ".literate" / "harness-inventory.json").read_text(
                     encoding="utf-8"
                 )
             )
@@ -695,7 +707,7 @@ class RepoManConvertSliceTests(unittest.TestCase):
                 ["build", "build.kit", "build.rendering"],
             )
             manifest = json.loads(
-                (target / "literate.project.json").read_text(encoding="utf-8")
+                (target / "litai" / "literate.project.json").read_text(encoding="utf-8")
             )
             self.assertIn(
                 "+flavor://literate-ai/build-repo-man",
@@ -713,7 +725,7 @@ class RepoManConvertSliceTests(unittest.TestCase):
             self.assertEqual(result["lift_shift"]["state"], "passed")
             if os.name != "nt":
                 completed = subprocess.run(
-                    ("make", "-f", HARNESS_WRAPPER_FILENAME, "build.kit"),
+                    ("make", "-f", f"litai/{HARNESS_WRAPPER_FILENAME}", "build.kit"),
                     cwd=target,
                     capture_output=True,
                     text=True,

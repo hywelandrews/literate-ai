@@ -173,6 +173,13 @@ class PerformanceRecorder:
         except (OSError, UserPathError, RuntimeError):
             self._directory = None
 
+    def set_build_root(self, build_root: Path) -> None:
+        self.build_root = Path(build_root).absolute()
+        try:
+            self._directory = _state_log_directory(self.build_root)
+        except (OSError, UserPathError, RuntimeError):
+            self._directory = None
+
     @property
     def log_path(self) -> Path:
         if self._directory is None:

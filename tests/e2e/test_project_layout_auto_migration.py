@@ -106,20 +106,9 @@ class ProjectLayoutAutoMigrationE2ETests(unittest.TestCase):
             )
             self.assertEqual(code, 0, init_env)
 
-            # Top-level root stays clean: only delegates, CHANGELOG.md, and litai/.
+            # Top-level root stays 100% clean: only litai/ (root delegates are opt-in).
             top_entries = sorted(p.name for p in root.iterdir())
-            self.assertEqual(
-                top_entries,
-                [
-                    ".cursor",
-                    "AGENT.md",
-                    "AGENTS.md",
-                    "CHANGELOG.md",
-                    "CLAUDE.md",
-                    "agents",
-                    "litai",
-                ],
-            )
+            self.assertEqual(top_entries, ["litai"])
             self.assertTrue((root / "litai" / "literate.project.json").is_file())
             self.assertTrue((root / "litai" / "SKILL.md").is_file())
             self.assertFalse((root / "literate.project.json").exists())
@@ -159,7 +148,7 @@ class ProjectLayoutAutoMigrationE2ETests(unittest.TestCase):
             tempfile.TemporaryDirectory() as directory,
             patch.object(pi, "_git_origin", return_value=orig),
         ):
-            root = Path(directory) / "native-app"
+            root = Path(directory).resolve() / "native-app"
             root.mkdir()
             (root / "README.md").write_text("# Native App\n", encoding="utf-8")
             (root / "src").mkdir()

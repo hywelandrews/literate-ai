@@ -608,7 +608,7 @@ class SshExecutionTests(unittest.TestCase):
             )
             with patch.dict(os.environ, {"OBJ_DIR": str(obj_dir)}):
                 actual = SshLifecycleRequestHandler(runner).execute(
-                    worker(), request(), cwd=project
+                    worker(), replace(request(), timeout_seconds=180), cwd=project
                 )
 
             assert runner.last_manifest is not None

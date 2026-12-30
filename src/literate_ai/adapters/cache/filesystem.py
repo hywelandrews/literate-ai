@@ -1655,6 +1655,8 @@ def project_source_cache_protected_paths(project: LoadedProject) -> tuple[Path, 
     protected: list[Path] = [
         ProjectConfigurationStore.manifest_path(project.root),
         project.agent_skill,
+        project.context.framework_root / ".codegraph",
+        project.context.framework_root / "codegraph.db",
         project.root / ".codegraph",
         project.root / ".git",
     ]

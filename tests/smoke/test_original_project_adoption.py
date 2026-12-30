@@ -16,6 +16,7 @@ from literate_ai.adapters.original_project_adoption import (
     apply_original_project_adoption,
     plan_original_project_adoption,
 )
+from literate_ai.adapters.project_scaffold_placement import _ROOT_DELEGATES
 from literate_ai.contracts import canonical_json_bytes
 from literate_ai.contracts.operator_adoption import ConversionAuthorityStage
 from literate_ai.perf import read_performance_spans
@@ -34,7 +35,7 @@ class OriginalProjectAdoptionTests(unittest.TestCase):
         self.enterContext(
             mock.patch.dict(os.environ, {"OBJ_DIR": str(self.diagnostics)})
         )
-        initialize_root(self.root)
+        initialize_root(self.root, agent_entrypoints=_ROOT_DELEGATES)
         self.source = self.root / "usr.bin" / "sample" / "sample.c"
         self.source.parent.mkdir(parents=True)
         self.source.write_bytes(b"int main(void) { return 0; }\n")

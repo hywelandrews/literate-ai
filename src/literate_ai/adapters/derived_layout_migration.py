@@ -69,6 +69,7 @@ DERIVED_JOURNAL_DIRNAME = ".litai-layout-migration-journal"
 
 _ROOT_DELEGATE_SET = frozenset(_ROOT_DELEGATES)
 _ROOT_APPLICATION_FILES = frozenset({"CHANGELOG.md", ".gitignore"})
+_PROVENANCE_GATED_PROJECT_FILES = frozenset({*_ROOT_DELEGATES, "CHANGELOG.md"})
 _CATALOG_PRESERVE_PREFIXES = frozenset(
     {
         "components",
@@ -83,6 +84,7 @@ _CATALOG_PRESERVE_PREFIXES = frozenset(
 _KNOWN_TOP_LEVEL_FRAMEWORK_FILES = frozenset(
     {
         PROJECT_FILENAME,
+        "SKILL.md",
         "literate.release.json",
         "literate.test.json",
         "literate.test.example.json",
@@ -92,6 +94,48 @@ _KNOWN_TOP_LEVEL_FRAMEWORK_FILES = frozenset(
         "litai.harness.mk",
     }
 )
+_STRAY_TOP_LEVEL_FRAMEWORK_DIRS = (
+    ".literate",
+    ".litai-locks",
+    "_build/lifecycle",
+)
+
+
+def _build_effective_framework_baseline(
+    baseline_by_path: dict[str, ProjectInitializationBaselineFile],
+    update_bases_raw: bytes | None,
+) -> dict[str, str]:
+    effective: dict[str, str] = {
+        path: item.identity.uri for path, item in baseline_by_path.items()
+    }
+    if update_bases_raw is not None:
+        try:
+            existing_bases = json.loads(update_bases_raw.decode("utf-8"))
+            if isinstance(existing_bases, dict):
+                fw_map = existing_bases.get("framework")
+                if not isinstance(fw_map, dict) and isinstance(
+                    existing_bases.get("scopes"), dict
+                ):
+                    fw_map = existing_bases["scopes"].get("framework")
+                if isinstance(fw_map, dict):
+                    for base_path, base_uri in fw_map.items():
+                        if isinstance(base_path, str) and isinstance(base_uri, str):
+                            effective[base_path] = base_uri
+        except (UnicodeDecodeError, ValueError):
+            pass
+    return effective
+
+
+def _has_litai_creation_provenance(
+    relative: str,
+    raw: bytes,
+    *,
+    effective_framework_baseline: dict[str, str],
+) -> bool:
+    """Return True only when Literate AI has cryptographic provenance proving
+    it created ``relative`` unmodified (rather than belonging to the project)."""
+    expected_uri = effective_framework_baseline.get(relative)
+    return expected_uri is not None and _sha256_uri(raw) == expected_uri
 
 
 def _sha256_bytes(content: bytes) -> str:
@@ -142,6 +186,25 @@ def is_legacy_derived_root_project(selected: Path) -> bool:
     origin = root / ".literate" / "initialization-origin.json"
     baseline = root / ".literate" / "initialization-baseline.json"
     return origin.is_file() and baseline.is_file()
+
+
+def has_stray_top_level_litai_files(selected: Path) -> bool:
+    """Return True if an already-contained `litai/` project still has stray
+    top-level Literate AI files/directories that should consolidate into `litai/`."""
+    try:
+        snapshot = ProjectConfigurationStore.discover(selected)
+    except ProjectError:
+        return False
+    if snapshot is None or snapshot.definition.framework_directory is None:
+        return False
+    root = snapshot.root
+    if (root / "src" / "literate_ai").is_dir():
+        return False
+    try:
+        _prepare_contained_stray_cleanup_bundle(root, snapshot)
+    except ProjectLayoutPlanError:
+        return False
+    return True
 
 
 def _check_no_links_on_path(root: Path, relative: str) -> None:
@@ -458,10 +521,18 @@ def _rewrite_project_definition(
         for component_path, selectors in definition.component_flavor_selectors.items()
     }
 
+    configured_entrypoints = (
+        _ROOT_DELEGATES
+        if definition.agent_entrypoints is None
+        else definition.agent_entrypoints
+    )
     return replace(
         definition,
         framework_directory="litai",
         agent_skill=agent_skill,
+        agent_entrypoints=tuple(
+            entry for entry in configured_entrypoints if entry not in moved_files
+        ),
         component_roots=tuple(_prefix_root(r) for r in definition.component_roots),
         flavor_roots=tuple(_prefix_root(r) for r in definition.flavor_roots),
         skill_roots=tuple(_prefix_root(r) for r in definition.skill_roots),
@@ -513,6 +584,15 @@ def _rewrite_release_policy(
             and ledger in moved_files
         ):
             contributions["roadmap_goal_manifest"] = f"litai/{ledger}"
+    changelog = value.get("changelog")
+    if isinstance(changelog, dict):
+        changelog_path = changelog.get("path")
+        if (
+            isinstance(changelog_path, str)
+            and not changelog_path.startswith("litai/")
+            and changelog_path in moved_files
+        ):
+            changelog["path"] = f"litai/{changelog_path}"
     return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
@@ -611,10 +691,313 @@ def _find_migration_journal_root(selected: Path) -> Path | None:
     return None
 
 
+def _prepare_contained_stray_cleanup_bundle(
+    root: Path, snapshot: Any
+) -> tuple[Path, dict[str, Any], dict[str, Any]]:
+    """Inspect an already-contained `litai/` project for stray top-level
+    Literate AI files/directories and stage safe consolidation into `litai/`."""
+    if (root / "src" / "literate_ai").is_dir():
+        _fail(
+            "framework_repository",
+            "framework authoring repository does not migrate into litai/",
+        )
+    definition = snapshot.definition
+    if definition.framework_directory != "litai":
+        _fail(
+            "already_contained",
+            "project already uses a contained framework directory",
+        )
+    litai_root = root / "litai"
+    require_safe_directory(litai_root)
+
+    # Load provenance from litai/.literate/ when available so shared project
+    # files (CLAUDE.md, AGENT.md, AGENTS.md, CHANGELOG.md, .cursor/rules/...)
+    # are ONLY claimed if Literate AI has cryptographic provenance proving it
+    # created them unmodified.
+    baseline: ProjectInitializationBaseline | None = None
+    baseline_by_path: dict[str, ProjectInitializationBaselineFile] = {}
+    effective_framework_baseline: dict[str, str] = {}
+    baseline_path = litai_root / ".literate" / "initialization-baseline.json"
+    update_bases_path = litai_root / ".literate" / "update-bases.json"
+    update_bases_raw: bytes | None = None
+    if baseline_path.is_file() and not baseline_path.is_symlink():
+        try:
+            baseline = ProjectInitializationBaseline.from_dict(
+                json.loads(baseline_path.read_text(encoding="utf-8"))
+            )
+            baseline_by_path = {item.path: item for item in baseline.files}
+        except (OSError, ValueError, TypeError):
+            baseline = None
+    if update_bases_path.is_file() and not update_bases_path.is_symlink():
+        try:
+            update_bases_raw = update_bases_path.read_bytes()
+        except OSError:
+            update_bases_raw = None
+    effective_framework_baseline = _build_effective_framework_baseline(
+        baseline_by_path, update_bases_raw
+    )
+
+    excluded_prefixes = _retained_implementation_prefixes(root)
+    moved_files_set: set[str] = set()
+    moved_dirs_set: set[str] = set()
+
+    # 1. Unambiguously Literate AI-owned stray top-level directories.
+    # Minimal native projects (baseline.profile == "native") are born inside
+    # `litai/` and explicitly treat application-root `.literate/` as
+    # application content (see project_updates.py).
+    is_native_profile = baseline is not None and baseline.profile == "native"
+    stray_dirs: list[str] = [
+        d
+        for d in _STRAY_TOP_LEVEL_FRAMEWORK_DIRS
+        if not (is_native_profile and d == ".literate")
+    ]
+    codegraph_dir = root / ".codegraph"
+    if (
+        codegraph_dir.is_dir()
+        and not codegraph_dir.is_symlink()
+        and any(
+            (codegraph_dir / marker).exists()
+            for marker in ("codegraph.db", "codegraph.lock")
+        )
+    ):
+        stray_dirs.append(".codegraph")
+    for rel_dir in stray_dirs:
+        if any(
+            rel_dir == prefix or rel_dir.startswith(prefix + "/")
+            for prefix in excluded_prefixes
+        ):
+            continue
+        candidate = root.joinpath(*PurePosixPath(rel_dir).parts)
+        if not os.path.lexists(candidate):
+            continue
+        files, dirs = _walk_safe_files(
+            root, rel_dir, excluded_prefixes=excluded_prefixes
+        )
+        moved_files_set.update(files)
+        moved_dirs_set.update(dirs)
+        parent = PurePosixPath(rel_dir).parent.as_posix()
+        if parent not in {"", "."}:
+            moved_dirs_set.add(parent)
+
+    # 2. Unambiguously Literate AI-owned stray top-level files.
+    for rel_file in sorted(_KNOWN_TOP_LEVEL_FRAMEWORK_FILES):
+        if any(
+            rel_file == prefix or rel_file.startswith(prefix + "/")
+            for prefix in excluded_prefixes
+        ):
+            continue
+        _check_no_links_on_path(root, rel_file)
+        candidate = root.joinpath(*PurePosixPath(rel_file).parts)
+        if not os.path.lexists(candidate):
+            continue
+        st = os.lstat(candidate)
+        if stat_is_link_or_reparse(st):
+            _fail(
+                "path_unsafe", f"symbolic link refuses containment cleanup: {rel_file}"
+            )
+        if stat.S_ISREG(st.st_mode):
+            moved_files_set.add(rel_file)
+
+    # 3. Provenance-gated shared files (CLAUDE.md, AGENT.md, AGENTS.md,
+    #    CHANGELOG.md, .cursor/rules/literate-ai.mdc, agents/openai.yaml):
+    #    ONLY move if cryptographic provenance proves Literate AI added them
+    #    unmodified. Otherwise they belong to the project and stay untouched.
+    for rel_file in sorted(_PROVENANCE_GATED_PROJECT_FILES):
+        if any(
+            rel_file == prefix or rel_file.startswith(prefix + "/")
+            for prefix in excluded_prefixes
+        ):
+            continue
+        _check_no_links_on_path(root, rel_file)
+        candidate = root.joinpath(*PurePosixPath(rel_file).parts)
+        if not os.path.lexists(candidate):
+            continue
+        st = os.lstat(candidate)
+        if stat_is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
+            continue
+        raw = candidate.read_bytes()
+        if _has_litai_creation_provenance(
+            rel_file,
+            raw,
+            effective_framework_baseline=effective_framework_baseline,
+        ):
+            moved_files_set.add(rel_file)
+            parent = PurePosixPath(rel_file).parent
+            while parent.as_posix() not in {"", "."}:
+                moved_dirs_set.add(parent.as_posix())
+                parent = parent.parent
+
+    if not moved_files_set and not moved_dirs_set:
+        _fail(
+            "already_contained",
+            "project already uses the contained litai/ framework directory",
+        )
+
+    for rel in sorted(moved_files_set):
+        canonical_relative_posix_path(rel, label="stray containment member")
+
+    original_bytes: dict[str, bytes] = {}
+    original_modes: dict[str, int] = {}
+    staged_bytes: dict[str, bytes] = {}
+    deduplicated: set[str] = set()
+    preexisting_litai_updates: dict[str, tuple[bytes, bytes, int]] = {}
+    migrated_unmodified_content: dict[str, bytes] = {}
+
+    for rel in sorted(moved_files_set):
+        src = root.joinpath(*PurePosixPath(rel).parts)
+        raw = src.read_bytes()
+        original_bytes[rel] = raw
+        original_modes[rel] = stat.S_IMODE(os.lstat(src).st_mode)
+        dest_rel = f"litai/{rel}"
+        dest_path = root.joinpath(*PurePosixPath(dest_rel).parts)
+        if os.path.lexists(dest_path):
+            dest_st = os.lstat(dest_path)
+            if stat_is_link_or_reparse(dest_st) or not stat.S_ISREG(dest_st.st_mode):
+                _fail("path_unsafe", f"destination is not a regular file: {dest_rel}")
+            if dest_path.read_bytes() == raw:
+                deduplicated.add(rel)
+                continue
+            _fail(
+                "target_occupied",
+                f"stray top-level file {rel} conflicts with existing {dest_rel}",
+            )
+        staged_bytes[dest_rel] = raw
+
+    # Update litai/literate.project.json if a moved file was in agent_entrypoints.
+    existing_entrypoints = definition.agent_entrypoints
+    configured_entrypoints = (
+        _ROOT_DELEGATES if existing_entrypoints is None else existing_entrypoints
+    )
+    if any(entry in moved_files_set for entry in configured_entrypoints):
+        remaining_entrypoints = tuple(
+            entry for entry in configured_entrypoints if entry not in moved_files_set
+        )
+        manifest_path = litai_root / PROJECT_FILENAME
+        old_manifest = manifest_path.read_bytes()
+        new_manifest = serialize_project_configuration(
+            replace(definition, agent_entrypoints=remaining_entrypoints)
+        )
+        if new_manifest != old_manifest:
+            preexisting_litai_updates[f"litai/{PROJECT_FILENAME}"] = (
+                old_manifest,
+                new_manifest,
+                stat.S_IMODE(os.lstat(manifest_path).st_mode),
+            )
+
+    # Update litai/literate.release.json if provenance-verified CHANGELOG.md moved.
+    release_policy_path = litai_root / "literate.release.json"
+    if (
+        "CHANGELOG.md" in moved_files_set
+        and release_policy_path.is_file()
+        and not os.path.islink(release_policy_path)
+    ):
+        old_release_policy = release_policy_path.read_bytes()
+        try:
+            new_release_policy = _rewrite_release_policy(
+                old_release_policy, moved_files_set, moved_dirs_set
+            )
+        except Exception:
+            new_release_policy = old_release_policy
+        if new_release_policy != old_release_policy:
+            preexisting_litai_updates["litai/literate.release.json"] = (
+                old_release_policy,
+                new_release_policy,
+                stat.S_IMODE(os.lstat(release_policy_path).st_mode),
+            )
+
+    # Update litai/.literate/initialization-baseline.json for any moved root paths.
+    if baseline is not None and any(
+        item.path in moved_files_set for item in baseline.files
+    ):
+        old_baseline = baseline_path.read_bytes()
+        new_files: list[ProjectInitializationBaselineFile] = []
+        seen_paths: set[str] = set()
+        for item in baseline.files:
+            mapped = f"litai/{item.path}" if item.path in moved_files_set else item.path
+            if mapped in seen_paths:
+                continue
+            seen_paths.add(mapped)
+            new_files.append(
+                ProjectInitializationBaselineFile(mapped, item.size, item.identity)
+            )
+        updated_baseline = ProjectInitializationBaseline(
+            origin_identity=baseline.origin_identity,
+            template_protocol=baseline.template_protocol,
+            files=tuple(sorted(new_files, key=lambda row: row.path)),
+            profile=baseline.profile,
+        )
+        new_baseline_bytes = canonical_json_bytes(updated_baseline.to_dict()) + b"\n"
+        if new_baseline_bytes != old_baseline:
+            preexisting_litai_updates[
+                "litai/.literate/initialization-baseline.json"
+            ] = (
+                old_baseline,
+                new_baseline_bytes,
+                stat.S_IMODE(os.lstat(baseline_path).st_mode),
+            )
+
+    # Update litai/.literate/update-bases.json if any moved path was tracked at root.
+    if update_bases_raw is not None:
+        rewritten_bases = _rewrite_update_bases(
+            update_bases_raw, moved_files_set, migrated_unmodified_content
+        )
+        if rewritten_bases != update_bases_raw:
+            preexisting_litai_updates["litai/.literate/update-bases.json"] = (
+                update_bases_raw,
+                rewritten_bases,
+                stat.S_IMODE(os.lstat(update_bases_path).st_mode),
+            )
+
+    moves_report = [
+        {
+            "source": rel,
+            "destination": f"litai/{rel}",
+            "original_sha256": _sha256_uri(original_bytes[rel]),
+            "migrated_sha256": _sha256_uri(
+                original_bytes[rel]
+                if rel in deduplicated
+                else staged_bytes[f"litai/{rel}"]
+            ),
+            "rewritten": False,
+            **({"deduplicated": True} if rel in deduplicated else {}),
+        }
+        for rel in sorted(moved_files_set)
+    ]
+
+    plan_body: dict[str, Any] = {
+        "schema": DERIVED_MIGRATION_SCHEMA,
+        "mode": "containment-cleanup",
+        "project": str(root),
+        "project_id": definition.project_id,
+        "framework_directory": "litai",
+        "moves": moves_report,
+        "directories": [f"litai/{d}" for d in sorted(moved_dirs_set)],
+        "root_edits": [],
+        "created": [],
+        "applicable": True,
+        "writes": False,
+    }
+    plan_body["plan_identity"] = canonical_identity(plan_body).uri
+
+    bundle = {
+        "mode": "containment-cleanup",
+        "moved_files": sorted(moved_files_set),
+        "moved_dirs": sorted(moved_dirs_set),
+        "original_bytes": original_bytes,
+        "original_modes": original_modes,
+        "staged_bytes": staged_bytes,
+        "root_edit_bytes": {},
+        "preexisting_litai_updates": preexisting_litai_updates,
+        "created_files": {},
+        "had_authority_review": False,
+    }
+    return root, plan_body, bundle
+
+
 def _prepare_migration_bundle(
     selected: Path,
 ) -> tuple[Path, dict[str, Any], dict[str, Any]]:
-    """Inspect a legacy root-layout derived project and stage the migration plan."""
+    """Inspect a derived project and stage full-containment migration or cleanup."""
     if _find_migration_journal_root(selected) is not None:
         _fail(
             "dirty_state",
@@ -638,10 +1021,7 @@ def _prepare_migration_bundle(
             "`litai project layout recover` before migrating or updating",
         )
     if snapshot.definition.framework_directory is not None:
-        _fail(
-            "already_contained",
-            "project already uses the contained litai/ framework directory",
-        )
+        return _prepare_contained_stray_cleanup_bundle(root, snapshot)
     if (root / "src" / "literate_ai").is_dir():
         _fail(
             "framework_repository",
@@ -796,26 +1176,69 @@ def _prepare_migration_bundle(
             if parent not in {"", "."}:
                 moved_dirs_set.add(parent)
 
-    # Also verify no symlinks on root delegates.
+    # Build the effective pre-migration framework baseline by overlaying
+    # `.literate/update-bases.json["framework"]` onto initialization-baseline.json,
+    # matching `FilesystemProjectUpdateAdapter.plan()`. Otherwise a file updated
+    # by an earlier `litai update` (e.g. 1.0 -> 1.2) whose bytes match its latest
+    # framework base would not be recognized as unmodified during relocation and
+    # would falsely turn into a conflict after path-token rewriting.
+    update_bases_file = root / ".literate" / "update-bases.json"
+    update_bases_raw = (
+        update_bases_file.read_bytes()
+        if update_bases_file.is_file() and not update_bases_file.is_symlink()
+        else None
+    )
+    effective_framework_baseline = _build_effective_framework_baseline(
+        baseline_by_path, update_bases_raw
+    )
+
+    # Check provenance-gated shared files (CLAUDE.md, AGENT.md, AGENTS.md,
+    # CHANGELOG.md, .cursor/rules/literate-ai.mdc, agents/openai.yaml):
+    # - If clear provenance proves Literate AI added the file unmodified, it IS
+    #   owned by Literate AI and moves into litai/<path>.
+    # - Otherwise it belongs to the project and stays untouched at root (if it
+    #   was an existing customized root delegate, preserve custom instructions
+    #   while updating only its Literate AI entrypoint link to litai/SKILL.md).
     present_delegates: list[str] = []
-    for delegate in _ROOT_DELEGATES:
-        _check_no_links_on_path(root, delegate)
-        delegate_path = root.joinpath(*PurePosixPath(delegate).parts)
-        if os.path.lexists(delegate_path):
-            st = os.lstat(delegate_path)
-            if stat_is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
-                _fail("path_unsafe", f"root delegate is not a regular file: {delegate}")
-            present_delegates.append(delegate)
+    declared_entrypoints = (
+        set(_ROOT_DELEGATES)
+        if definition.agent_entrypoints is None
+        else set(definition.agent_entrypoints)
+    )
+    for rel in sorted(_PROVENANCE_GATED_PROJECT_FILES):
+        _check_no_links_on_path(root, rel)
+        candidate = root.joinpath(*PurePosixPath(rel).parts)
+        if not os.path.lexists(candidate):
+            continue
+        st = os.lstat(candidate)
+        if stat_is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
+            if rel in _ROOT_DELEGATE_SET:
+                _fail("path_unsafe", f"root delegate is not a regular file: {rel}")
+            continue
+        raw = candidate.read_bytes()
+        if _has_litai_creation_provenance(
+            rel,
+            raw,
+            effective_framework_baseline=effective_framework_baseline,
+        ):
+            moved_files_set.add(rel)
+            parent = PurePosixPath(rel).parent
+            while parent.as_posix() not in {"", "."}:
+                moved_dirs_set.add(parent.as_posix())
+                parent = parent.parent
+        elif rel in _ROOT_DELEGATE_SET and rel in declared_entrypoints:
+            present_delegates.append(rel)
 
     # Validate canonical relative paths for all moved files.
     for rel in sorted(moved_files_set):
         canonical_relative_posix_path(rel, label="legacy migration member")
 
-    # Build placement helper (only for rendering unmodified root delegates cleanly).
+    # Build placement helper (only for rendering customized root delegates cleanly).
     placement = project_scaffold_placement(
         root,
         (*_ROOT_DELEGATES, PROJECT_FILENAME, definition.agent_skill),
         layout=ScaffoldLayout.DERIVED_CONTAINED,
+        agent_entrypoints=tuple(present_delegates),
     )
 
     # Build coordinate maps for rewriting references.
@@ -870,33 +1293,6 @@ def _prepare_migration_bundle(
         raw = src.read_bytes()
         original_bytes[rel] = raw
         original_modes[rel] = stat.S_IMODE(os.lstat(src).st_mode)
-
-    # Build the effective pre-migration framework baseline by overlaying
-    # `.literate/update-bases.json["framework"]` onto initialization-baseline.json,
-    # matching `FilesystemProjectUpdateAdapter.plan()`. Otherwise a file updated
-    # by an earlier `litai update` (e.g. 1.0 -> 1.2) whose bytes match its latest
-    # framework base would not be recognized as unmodified during relocation and
-    # would falsely turn into a conflict after path-token rewriting.
-    effective_framework_baseline: dict[str, str] = {
-        path: item.identity.uri for path, item in baseline_by_path.items()
-    }
-    if ".literate/update-bases.json" in original_bytes:
-        try:
-            existing_bases = json.loads(
-                original_bytes[".literate/update-bases.json"].decode("utf-8")
-            )
-            if isinstance(existing_bases, dict):
-                fw_map = existing_bases.get("framework")
-                if not isinstance(fw_map, dict) and isinstance(
-                    existing_bases.get("scopes"), dict
-                ):
-                    fw_map = existing_bases["scopes"].get("framework")
-                if isinstance(fw_map, dict):
-                    for base_path, base_uri in fw_map.items():
-                        if isinstance(base_path, str) and isinstance(base_uri, str):
-                            effective_framework_baseline[base_path] = base_uri
-        except (UnicodeDecodeError, ValueError):
-            pass
 
     # 1. Rewrite regular moved files (except baseline & update-bases, handled below).
     new_definition = _rewrite_project_definition(
@@ -1125,6 +1521,19 @@ def apply_derived_layout_migration(
         backups_root.mkdir()
         originals_root.mkdir()
 
+        is_cleanup = bundle.get("mode") == "containment-cleanup"
+        litai_backups_root = journal / "litai_backups"
+        if is_cleanup:
+            litai_backups_root.mkdir()
+            for dest_rel, (old_bytes, _new_bytes, mode) in bundle.get(
+                "preexisting_litai_updates", {}
+            ).items():
+                _atomic_write_bytes(
+                    litai_backups_root.joinpath(*PurePosixPath(dest_rel).parts),
+                    old_bytes,
+                    mode=mode,
+                )
+
         # Stage all empty + populated directories under staged/.
         for rel_dir in bundle["moved_dirs"]:
             staged_root.joinpath(*PurePosixPath(rel_dir).parts).mkdir(
@@ -1147,6 +1556,7 @@ def apply_derived_layout_migration(
 
         journal_record: dict[str, Any] = {
             "schema": DERIVED_JOURNAL_SCHEMA,
+            "mode": bundle.get("mode", "full-migration"),
             "plan_identity": plan["plan_identity"],
             "project_root": str(root),
             "state": "in_progress",
@@ -1155,6 +1565,9 @@ def apply_derived_layout_migration(
             "root_edits": plan["root_edits"],
             "created": plan["created"],
             "expected_litai_files": sorted(bundle["staged_bytes"]),
+            "preexisting_litai_updates": sorted(
+                bundle.get("preexisting_litai_updates", {})
+            ),
             "plan": plan,
         }
         _atomic_write_bytes(
@@ -1163,16 +1576,40 @@ def apply_derived_layout_migration(
         )
 
         try:
-            # Phase A: Publish litai/ atomically (refusing concurrent destination).
+            # Phase A: Publish into litai/ (atomic directory rename for full
+            # migration; bounded additive publication for containment cleanup).
             if fault_hook is not None:
                 fault_hook("before_publish_litai", journal)
             litai_target = root / "litai"
-            if os.path.lexists(litai_target):
-                _fail(
-                    "target_occupied",
-                    "destination litai/ appeared before publication",
-                )
-            os.rename(staged_root, litai_target)
+            if is_cleanup:
+                for dest_rel, content in bundle["staged_bytes"].items():
+                    dest_path = root.joinpath(*PurePosixPath(dest_rel).parts)
+                    if os.path.lexists(dest_path):
+                        _fail(
+                            "target_occupied",
+                            f"destination {dest_rel} appeared before publication",
+                        )
+                    inner_rel = dest_rel.removeprefix("litai/")
+                    _atomic_write_bytes(
+                        dest_path,
+                        content,
+                        mode=bundle["original_modes"].get(inner_rel),
+                    )
+                for dest_rel, (_old, new_bytes, mode) in bundle.get(
+                    "preexisting_litai_updates", {}
+                ).items():
+                    _atomic_write_bytes(
+                        root.joinpath(*PurePosixPath(dest_rel).parts),
+                        new_bytes,
+                        mode=mode,
+                    )
+            else:
+                if os.path.lexists(litai_target):
+                    _fail(
+                        "target_occupied",
+                        "destination litai/ appeared before publication",
+                    )
+                os.rename(staged_root, litai_target)
             if fault_hook is not None:
                 fault_hook("after_publish_litai", journal)
 
@@ -1213,11 +1650,12 @@ def apply_derived_layout_migration(
             # Phase E: Refresh expected litai files after Phase D hooks and
             # either retain the journal for an enclosing `litai update --apply`
             # transaction or commit and remove it cleanly.
-            journal_record["expected_litai_files"] = sorted(
-                item.relative_to(root).as_posix()
-                for item in (root / "litai").rglob("*")
-                if item.is_file() and not item.is_symlink()
-            )
+            if not is_cleanup:
+                journal_record["expected_litai_files"] = sorted(
+                    item.relative_to(root).as_posix()
+                    for item in (root / "litai").rglob("*")
+                    if item.is_file() and not item.is_symlink()
+                )
             if retain_journal:
                 journal_record["state"] = "staged_for_update"
                 _atomic_write_bytes(
@@ -1384,9 +1822,10 @@ def recover_derived_layout_migration(
             )
 
         # Verify no unknown foreign files were placed inside litai/ after interruption.
+        is_cleanup = record.get("mode") == "containment-cleanup"
         litai_dir = root / "litai"
         expected_litai = set(record.get("expected_litai_files", ()))
-        if os.path.lexists(litai_dir):
+        if not is_cleanup and os.path.lexists(litai_dir):
             st = os.lstat(litai_dir)
             if stat_is_link_or_reparse(st) or not stat.S_ISDIR(st.st_mode):
                 _fail(
@@ -1463,8 +1902,23 @@ def recover_derived_layout_migration(
                 _atomic_write_bytes(target, backup.read_bytes(), mode=mode)
                 restored_delegates.append(rel)
 
-        # 3. Remove partial litai/ directory (verified to hold only migration outputs).
-        if litai_dir.is_dir():
+        # 3. Undo litai/ mutations cleanly.
+        if is_cleanup:
+            for dest_rel in expected_litai:
+                dest_path = root.joinpath(*PurePosixPath(dest_rel).parts)
+                if dest_path.is_file() and not dest_path.is_symlink():
+                    dest_path.unlink(missing_ok=True)
+            _remove_empty_dirs_bottom_up(
+                root, [f"litai/{d}" for d in record.get("directories", ())]
+            )
+            litai_backups_root = journal / "litai_backups"
+            for dest_rel in record.get("preexisting_litai_updates", ()):
+                backup = litai_backups_root.joinpath(*PurePosixPath(dest_rel).parts)
+                if backup.is_file():
+                    target = root.joinpath(*PurePosixPath(dest_rel).parts)
+                    mode = stat.S_IMODE(os.lstat(backup).st_mode)
+                    _atomic_write_bytes(target, backup.read_bytes(), mode=mode)
+        elif litai_dir.is_dir():
             shutil.rmtree(litai_dir)
 
         # 4. Remove journal once rollback is complete.
@@ -1593,7 +2047,22 @@ def rollback_derived_layout_migration_journal(
                 mode = stat.S_IMODE(os.lstat(backup).st_mode)
                 _atomic_write_bytes(target, backup.read_bytes(), mode=mode)
                 restored_delegates.append(rel)
-        if litai_dir.is_dir():
+        if record.get("mode") == "containment-cleanup":
+            for dest_rel in record.get("expected_litai_files", ()):
+                dest_path = root.joinpath(*PurePosixPath(dest_rel).parts)
+                if dest_path.is_file() and not dest_path.is_symlink():
+                    dest_path.unlink(missing_ok=True)
+            _remove_empty_dirs_bottom_up(
+                root, [f"litai/{d}" for d in record.get("directories", ())]
+            )
+            litai_backups_root = journal / "litai_backups"
+            for dest_rel in record.get("preexisting_litai_updates", ()):
+                backup = litai_backups_root.joinpath(*PurePosixPath(dest_rel).parts)
+                if backup.is_file():
+                    target = root.joinpath(*PurePosixPath(dest_rel).parts)
+                    mode = stat.S_IMODE(os.lstat(backup).st_mode)
+                    _atomic_write_bytes(target, backup.read_bytes(), mode=mode)
+        elif litai_dir.is_dir():
             shutil.rmtree(litai_dir)
         shutil.rmtree(journal)
     return {
@@ -1612,6 +2081,7 @@ __all__ = [
     "apply_derived_layout_migration",
     "commit_derived_layout_migration_journal",
     "has_derived_migration_journal",
+    "has_stray_top_level_litai_files",
     "is_legacy_derived_root_project",
     "plan_derived_layout_migration",
     "recover_derived_layout_migration",

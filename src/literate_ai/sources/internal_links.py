@@ -13,6 +13,14 @@ from literate_ai.contracts.internal_links import validate_internal_symlink_closu
 from literate_ai.contracts.paths import canonical_relative_posix_path
 
 
+def _directory_identity(value):
+    return (
+        value.st_dev,
+        value.st_ino,
+        value.st_mode,
+    )
+
+
 def _stamp(value):
     return (
         value.st_dev,
@@ -37,23 +45,26 @@ def source_parent(root: Path, relative: str):
     handles = []
     try:
         descriptor = os.open(path.anchor, flags)
-        handles.append((None, path.anchor, descriptor, _stamp(os.fstat(descriptor))))
+        handles.append(
+            (None, path.anchor, descriptor, _directory_identity(os.fstat(descriptor)))
+        )
         for name in path.parts[1:-1]:
             before = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
             child = os.open(name, flags, dir_fd=descriptor)
-            handles.append((descriptor, name, child, _stamp(before)))
-            if _stamp(os.fstat(child)) != _stamp(before):
+            expected = _directory_identity(before)
+            handles.append((descriptor, name, child, expected))
+            # Directory children can be created by unrelated callers. Custody is
+            # the current no-follow directory identity, not directory mtime.
+            if _directory_identity(os.fstat(child)) != expected:
                 raise ValueError("Source ancestor changed during open")
             descriptor = child
         yield descriptor, path.name
         for parent, name, child, expected in handles:
             actual = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            # Directory children can be created by unrelated callers. Custody is
-            # the current no-follow directory identity, not directory mtime.
-            if (actual.st_dev, actual.st_ino, actual.st_mode) != expected[:3]:
+            if _directory_identity(actual) != expected:
                 raise ValueError("Source ancestor changed during read")
             opened = os.fstat(child)
-            if (opened.st_dev, opened.st_ino, opened.st_mode) != expected[:3]:
+            if _directory_identity(opened) != expected:
                 raise ValueError("Source ancestor changed during read")
     finally:
         for _, _, descriptor, _ in reversed(handles):

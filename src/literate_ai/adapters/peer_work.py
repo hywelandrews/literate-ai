@@ -458,7 +458,17 @@ def _default_branch(root: Path) -> str:
         prefix = f"refs/remotes/{remote}/"
         if text.startswith(prefix) and text[len(prefix) :]:
             return text[len(prefix) :]
-    policy = root / "literate.release.json"
+    from literate_ai.projects import ProjectConfigurationStore, ProjectError
+
+    try:
+        policy = (
+            ProjectConfigurationStore.context(root).framework_root
+            / "literate.release.json"
+        )
+    except ProjectError:
+        policy = root / "literate.release.json"
+    if not policy.is_file():
+        policy = root / "literate.release.json"
     if policy.is_file():
         try:
             data = json.loads(policy.read_text(encoding="utf-8"))
@@ -1055,7 +1065,17 @@ def _now(clock: Clock | None) -> datetime:
 
 
 def _release_branches(root: Path) -> set[str]:
-    policy = root / "literate.release.json"
+    from literate_ai.projects import ProjectConfigurationStore, ProjectError
+
+    try:
+        policy = (
+            ProjectConfigurationStore.context(root).framework_root
+            / "literate.release.json"
+        )
+    except ProjectError:
+        policy = root / "literate.release.json"
+    if not policy.is_file():
+        policy = root / "literate.release.json"
     try:
         value = json.loads(policy.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):

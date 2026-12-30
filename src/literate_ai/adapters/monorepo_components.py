@@ -899,6 +899,13 @@ def _replace_payloads(
         raise
 
 
+def _monorepo_framework_prefix(project: Path) -> str:
+    manifest = project / "litai" / "literate.project.json"
+    if manifest.is_file() and not manifest.is_symlink():
+        return "litai/"
+    return ""
+
+
 def _installation_payloads(
     source_root: Path,
     bundle_root: Path,
@@ -908,6 +915,8 @@ def _installation_payloads(
     expected_bundle_identity: str,
 ) -> tuple[Path, dict[str, bytes], dict[str, Any]]:
     project = _source_root(project_root)
+    prefix = _monorepo_framework_prefix(project)
+    install_root = f"{prefix}{INSTALLATION_ROOT}"
     source = _source_root(source_root)
     if source == project or not source.is_relative_to(project):
         _fail(
@@ -926,16 +935,16 @@ def _installation_payloads(
     names = list(manifest["components"])
     receipt_bytes = {name: _read(Path(receipts[name]).absolute()) for name in names}
     payloads: dict[str, bytes] = {
-        f"{INSTALLATION_ROOT}/bundle/{_MANIFEST}": manifest_bytes,
+        f"{install_root}/bundle/{_MANIFEST}": manifest_bytes,
     }
     for relative in manifest["files"]:
         content = _read(_direct(bundle, relative))
-        payloads[f"{INSTALLATION_ROOT}/bundle/{relative}"] = content
+        payloads[f"{install_root}/bundle/{relative}"] = content
     for name in names:
-        payloads[f"{INSTALLATION_ROOT}/receipts/{name}.json"] = receipt_bytes[name]
+        payloads[f"{install_root}/receipts/{name}.json"] = receipt_bytes[name]
         for filename in ("binding.json", "component.md"):
             content = _read(_direct(bundle, f"components/{name}/{filename}"))
-            payloads[f"components/{name}/{filename}"] = content
+            payloads[f"{prefix}components/{name}/{filename}"] = content
     installation = {
         "schema": INSTALLATION_SCHEMA,
         "state": "current",
@@ -966,7 +975,7 @@ def _installation_payloads(
         },
         "source_copied": False,
     }
-    payloads[f"{INSTALLATION_ROOT}/installation.json"] = _json_bytes(installation)
+    payloads[f"{install_root}/installation.json"] = _json_bytes(installation)
     return project, payloads, installation
 
 
@@ -986,9 +995,14 @@ def install_monorepo_components(
         receipts,
         expected_bundle_identity=expected_bundle_identity,
     )
+    prefix = _monorepo_framework_prefix(project)
+    install_root = f"{prefix}{INSTALLATION_ROOT}"
     destinations = [
-        project.joinpath(*Path(INSTALLATION_ROOT).parts),
-        *(project / "components" / name for name in installation["components"]),
+        project.joinpath(*Path(install_root).parts),
+        *(
+            project.joinpath(*Path(f"{prefix}components/{name}").parts)
+            for name in installation["components"]
+        ),
     ]
     if any(path.exists() or path.is_symlink() for path in destinations):
         _fail("destination_exists", "installed Component paths must be new")
@@ -999,7 +1013,9 @@ def install_monorepo_components(
 def check_installed_monorepo_components(project_root: Path) -> dict[str, Any]:
     """Reopen an installed refined-adoption projection without executing commands."""
     project = _source_root(project_root)
-    installation_path = _direct(project, f"{INSTALLATION_ROOT}/installation.json")
+    prefix = _monorepo_framework_prefix(project)
+    install_root = f"{prefix}{INSTALLATION_ROOT}"
+    installation_path = _direct(project, f"{install_root}/installation.json")
     before = _read(installation_path)
     installation = _parse_document(before)
     _fields(
@@ -1028,7 +1044,9 @@ def check_installed_monorepo_components(project_root: Path) -> dict[str, Any]:
     ):
         _fail("installation_invalid", "unsupported installed Component custody")
     source = _direct(project, installation["source_root"])
-    lift_shift_path = project / ".literate" / "legacy-lift-shift.json"
+    lift_shift_path = project.joinpath(
+        *Path(f"{prefix}.literate/legacy-lift-shift.json").parts
+    )
     if lift_shift_path.is_file() and not lift_shift_path.is_symlink():
         from literate_ai.adapters.retained_layout import (
             RetainedLayoutError,
@@ -1048,13 +1066,12 @@ def check_installed_monorepo_components(project_root: Path) -> dict[str, Any]:
                 "installation_invalid",
                 "installed monorepo source_root disagrees with retained layout",
             )
-    bundle = _direct(project, f"{INSTALLATION_ROOT}/bundle")
+    bundle = _direct(project, f"{install_root}/bundle")
     names = installation["components"]
     if not isinstance(names, list) or names != sorted(set(names)):
         _fail("installation_invalid", "installed Component inventory is invalid")
     receipts = {
-        name: _direct(project, f"{INSTALLATION_ROOT}/receipts/{name}.json")
-        for name in names
+        name: _direct(project, f"{install_root}/receipts/{name}.json") for name in names
     }
     if installation["receipt_identities"] != {
         name: _bytes_identity(_read(receipts[name])) for name in names
@@ -1088,9 +1105,9 @@ def check_installed_monorepo_components(project_root: Path) -> dict[str, Any]:
         _fail("installation_invalid", "Component boundary-transfer state is invalid")
     for name in names:
         for filename in ("binding.json", "component.md"):
-            if _read(_direct(project, f"components/{name}/{filename}")) != _read(
-                _direct(bundle, f"components/{name}/{filename}")
-            ):
+            if _read(
+                _direct(project, f"{prefix}components/{name}/{filename}")
+            ) != _read(_direct(bundle, f"components/{name}/{filename}")):
                 _fail("binding_changed", "installed Component projection changed")
     if _read(installation_path) != before:
         _fail("installation_changed", "installed Component custody changed")
@@ -1113,14 +1130,15 @@ def refresh_installed_monorepo_components(
             "Component refresh execution requires acknowledgement",
         )
     project = _source_root(project_root)
-    installation = _document(_direct(project, f"{INSTALLATION_ROOT}/installation.json"))
-    old_bundle = _direct(project, f"{INSTALLATION_ROOT}/bundle")
+    prefix = _monorepo_framework_prefix(project)
+    install_root = f"{prefix}{INSTALLATION_ROOT}"
+    installation = _document(_direct(project, f"{install_root}/installation.json"))
+    old_bundle = _direct(project, f"{install_root}/bundle")
     old_plan = _verified_bundle(old_bundle, installation["bundle_identity"])
     source = _direct(project, installation["source_root"])
     names = list(installation["components"])
     old_receipts = {
-        name: _direct(project, f"{INSTALLATION_ROOT}/receipts/{name}.json")
-        for name in names
+        name: _direct(project, f"{install_root}/receipts/{name}.json") for name in names
     }
     with tempfile.TemporaryDirectory(
         prefix="litai-monorepo-refresh-", dir=project.parent
@@ -1178,10 +1196,10 @@ def refresh_installed_monorepo_components(
         expected_paths = set(payloads)
         current_paths = {
             path.relative_to(project).as_posix()
-            for path in _direct(project, INSTALLATION_ROOT).rglob("*")
+            for path in _direct(project, install_root).rglob("*")
             if path.is_file()
         } | {
-            f"components/{name}/{filename}"
+            f"{prefix}components/{name}/{filename}"
             for name in names
             for filename in ("binding.json", "component.md")
         }

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.support.qualified_wheel_fixture import acquire_qualified_wheel
 from tests.support.symlinks import symlinks_followable
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -32,87 +33,18 @@ def _sanitized_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def _stage_package_source(destination: Path) -> None:
-    destination.mkdir(parents=True, exist_ok=True)
-    for filename in (
-        "pyproject.toml",
-        "LICENSE",
-        "README.md",
-        "MANIFEST.in",
-        "setup.cfg",
-    ):
-        source = REPO_ROOT / filename
-        if source.is_file():
-            shutil.copy2(source, destination / filename)
-    ignore = shutil.ignore_patterns(
-        "__pycache__", "*.pyc", "*.pyo", "_distribution_origin.json"
-    )
-    for dirname in ("src", "schemas"):
-        shutil.copytree(REPO_ROOT / dirname, destination / dirname, ignore=ignore)
-    backend_dst = destination / "tools" / "build_backend"
-    shutil.copytree(REPO_ROOT / "tools" / "build_backend", backend_dst, ignore=ignore)
-
-
-def _git_revision() -> str:
-    completed = subprocess.run(
-        ("git", "-C", str(REPO_ROOT), "rev-parse", "--verify", "HEAD^{commit}"),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=15,
-    )
-    revision = completed.stdout.strip()
-    if completed.returncode == 0 and len(revision) == 40:
-        return revision
-    return "0" * 40
-
-
 class InstalledWheelWorkerLeaseReconciliationTests(unittest.TestCase):
     def test_non_editable_wheel_cli_and_api_reconcile_outside_checkout(self) -> None:
         with tempfile.TemporaryDirectory(prefix="litai-lease-wheel-") as temporary:
             root = Path(temporary).resolve()
-            source = root / "source"
             wheels = root / "wheels"
             venv = root / "venv"
             work = root / "work"
             wheels.mkdir()
             work.mkdir()
 
-            _stage_package_source(source)
-            build_env = _sanitized_env(
-                {
-                    "LITAI_BUILD_REPOSITORY_URL": (
-                        "https://github.com/jordanhubbard/literate-ai.git"
-                    ),
-                    "LITAI_BUILD_GIT_REVISION": _git_revision(),
-                }
-            )
-            built = subprocess.run(
-                (
-                    sys.executable,
-                    "-m",
-                    "pip",
-                    "--disable-pip-version-check",
-                    "wheel",
-                    "--no-deps",
-                    "--wheel-dir",
-                    str(wheels),
-                    str(source),
-                ),
-                cwd=root,
-                env=build_env,
-                capture_output=True,
-                text=True,
-                timeout=180,
-                check=False,
-            )
-            self.assertEqual(
-                built.returncode,
-                0,
-                f"wheel build failed:\n{built.stdout}\n{built.stderr}",
-            )
-            wheel_files = tuple(wheels.glob("literate_ai-*.whl"))
-            self.assertEqual(len(wheel_files), 1, wheel_files)
+            with acquire_qualified_wheel(REPO_ROOT, work_dir=wheels) as acquired:
+                wheel_path = acquired.wheel_path
 
             created = subprocess.run(
                 (sys.executable, "-I", "-B", "-m", "venv", str(venv)),
@@ -135,7 +67,7 @@ class InstalledWheelWorkerLeaseReconciliationTests(unittest.TestCase):
                     "pip",
                     "--disable-pip-version-check",
                     "install",
-                    str(wheel_files[0]),
+                    str(wheel_path),
                 ),
                 cwd=root,
                 env=_sanitized_env(),

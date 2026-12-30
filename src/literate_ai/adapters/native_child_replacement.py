@@ -207,7 +207,7 @@ def _historical_manifest(
 def _promotion_custody(captured: _RegisteredChild, tree: dict) -> dict[str, object]:
     projections = _unqualified(captured.child)
     records: list[tuple[str, dict]] = []
-    history_root = captured.parent.root / ".literate/native-updates"
+    history_root = captured.parent.context.framework_path(".literate/native-updates")
     require_native_project_path(captured.parent, history_root)
     for path in sorted(history_root.glob("*.json"))[:65]:
         if len(records) >= 64:
@@ -262,13 +262,14 @@ def _plan_native_child_replacement(
         _refuse(
             "parent_stage", "replacement requires retained or drafted parent authority"
         )
-    state_bytes = _read(captured.parent.root / CONVERSION_AUTHORITY_FILE)
+    authority_path = captured.parent.context.framework_path(CONVERSION_AUTHORITY_FILE)
+    state_bytes = _read(authority_path)
     tree = _tree(captured.child)
     custody = _promotion_custody(captured, tree)
     if (
         _capture(parent, child).context != captured.context
         or _tree(captured.child) != tree
-        or _read(captured.parent.root / CONVERSION_AUTHORITY_FILE) != state_bytes
+        or _read(authority_path) != state_bytes
     ):
         _refuse("changed", "registered authority changed while replacement was planned")
     plan: dict[str, object] = {
@@ -297,11 +298,13 @@ def _apply_native_child_replacement(
     ).uri != plan.get("identity"):
         _refuse("plan_invalid", "replacement plan schema or identity is invalid")
     captured = _capture(parent, child)
-    registry_path = captured.parent.root / NATIVE_PROJECTS_FILE
+    registry_path = captured.parent.context.framework_path(NATIVE_PROJECTS_FILE)
     with (
         exclusive_cache_lock(registry_path.with_suffix(".lock")),
         exclusive_cache_lock(
-            captured.parent.root / ".literate/conversion-authority.lock"
+            captured.parent.context.framework_path(
+                ".literate/conversion-authority.lock"
+            )
         ),
     ):
         current = plan_native_child_replacement(parent, child, request)
@@ -309,7 +312,7 @@ def _apply_native_child_replacement(
             _refuse("changed", "reviewed replacement inputs are no longer current")
         source_guard()
         captured = _capture(parent, child)
-        base = captured.parent.root / ".literate/native-updates"
+        base = captured.parent.context.framework_path(".literate/native-updates")
         require_native_project_path(captured.parent, base)
         ensure_safe_directory(base)
         recovery = Path(tempfile.mkdtemp(prefix="r-", dir=base))

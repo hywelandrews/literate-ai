@@ -352,7 +352,7 @@ class TrackedIgnoredConversionTests(unittest.TestCase):
                 argv[0] == "git"
                 and "mv" in argv
                 and str(argv[-2]).startswith(
-                    "components/legacy-project-wrapper/implementation/"
+                    "litai/components/legacy-project-wrapper/implementation/"
                 )
                 and str(argv[-1]).startswith("_legacy/")
             ):
@@ -387,7 +387,8 @@ class TrackedIgnoredConversionTests(unittest.TestCase):
         self.assertEqual(result["error"]["code"], "project.convert_rollback_failed")
         retained = (
             self.root
-            / "components/legacy-project-wrapper/implementation/src/workspace/tests.py"
+            / "litai/components/legacy-project-wrapper/implementation"
+            / "src/workspace/tests.py"
         )
         self.assertEqual(retained.read_bytes(), self.source_bytes)
         self.assertIn(
@@ -435,7 +436,8 @@ class TrackedIgnoredConversionTests(unittest.TestCase):
         self.assertEqual(status, 2, result)
         self.assertEqual(result["error"]["code"], "project.convert_rollback_failed")
         note = (
-            self.root / "components/legacy-project-wrapper/implementation/recovery-note"
+            self.root
+            / "litai/components/legacy-project-wrapper/implementation/recovery-note"
         )
         self.assertEqual(note.read_bytes(), b"keep this operator data")
         self.assertTrue(list((self.root / "_legacy").glob("*/src/workspace/tests.py")))
@@ -453,7 +455,7 @@ class TrackedIgnoredConversionTests(unittest.TestCase):
         )
         quarantine = result["convert_quarantine"]
         lift_shift = json.loads(
-            (self.root / ".literate/legacy-lift-shift.json").read_text()
+            (self.root / "litai/.literate/legacy-lift-shift.json").read_text()
         )
         initialization._restore_lift_shift_quarantine(self.root, quarantine, lift_shift)
         initialization._rollback_converted_tree(self.root, quarantine)
@@ -491,7 +493,7 @@ class TrackedIgnoredConversionTests(unittest.TestCase):
             "convert",
         )
         self.assertEqual(status, 0, result)
-        retained = self.root / "components/legacy-project-wrapper/implementation"
+        retained = self.root / "litai/components/legacy-project-wrapper/implementation"
         self.assertEqual(
             (retained / "src/workspace/tests.py").read_bytes(), self.source_bytes
         )
@@ -499,7 +501,7 @@ class TrackedIgnoredConversionTests(unittest.TestCase):
             (retained / "src/untracked.tmp").read_bytes(), b"untracked operator content"
         )
         self.assertIn(
-            b"components/legacy-project-wrapper/implementation/src/workspace/tests.py",
+            b"litai/components/legacy-project-wrapper/implementation/src/workspace/tests.py",
             self.git("ls-files", "-z"),
         )
 

@@ -17,6 +17,7 @@ from literate_ai.adapters.project_initialization import (
     host_platform_selector,
 )
 from literate_ai.adapters.project_layout_planning import ProjectLayoutPlanError
+from literate_ai.adapters.project_scaffold_placement import ScaffoldLayout
 from literate_ai.contracts import (
     CatalogImportsFile,
     ProjectInitializationOrigin,
@@ -61,6 +62,7 @@ def _create_converted_legacy_repo(root: Path) -> None:
         flavor_selectors=selectors,
         source_intelligence_provider="none",
         convert=True,
+        layout=ScaffoldLayout.LEGACY_ROOT_FIXTURE,
     )
     if not (root / CatalogImportsFile.PATH).exists():
         CatalogImportsFile(()).save(root)

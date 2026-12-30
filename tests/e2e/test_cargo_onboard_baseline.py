@@ -11,10 +11,67 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from literate_ai.adapters.project_initialization import host_platform_selector
 from tests.support.fixtures_test_project_cli import invoke
 
 
 class CargoOnboardBaselineTests(unittest.TestCase):
+    @unittest.skipUnless(
+        shutil.which("cargo") and shutil.which("make"),
+        "native Cargo and Make are not installed",
+    )
+    def test_converted_rust_and_c_wrapper_reaches_authority_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "src").mkdir()
+            (root / "Cargo.toml").write_text(
+                '[package]\nname = "retained"\nversion = "0.1.0"\nedition = "2021"\n'
+            )
+            (root / "src/lib.rs").write_text("#[test]\nfn retained_test() {}\n")
+            (root / "src/native.c").write_text("int retained(void) { return 0; }\n")
+            arguments = (
+                "onboard",
+                "adopt",
+                str(root),
+                "--profile",
+                "convert",
+                "--default-branch",
+                "main",
+                "--retained-build-command",
+                "cargo build --release --offline",
+            )
+            status, planned = invoke(*arguments)
+            self.assertEqual(status, 0, planned)
+            self.assertTrue(planned["result"]["apply_supported"], planned)
+            status, applied = invoke(
+                *arguments,
+                "--apply",
+                "--acknowledge",
+                "--expect-plan",
+                planned["result"]["plan_identity"],
+            )
+            self.assertEqual(status, 0, applied)
+
+            manifest = json.loads((root / "litai/literate.project.json").read_bytes())
+            wrapper = "litai/components/legacy-project-wrapper"
+            defaults = manifest["default_flavor_selectors"]
+            self.assertIn("+flavor://literate-ai/build-cargo", defaults)
+            self.assertIn(host_platform_selector(), defaults)
+            self.assertEqual(
+                manifest["component_flavor_selectors"][wrapper],
+                ["+flavor://legacy-adoption/build-legacy-shim"],
+            )
+            status, locked = invoke("lock", str(root / wrapper), "--check")
+            self.assertEqual(status, 0, locked)
+
+            status, built = invoke("build", wrapper, "--project", str(root))
+            self.assertNotEqual(status, 0, built)
+            self.assertEqual(
+                built["error"]["code"],
+                "rebuild.conversion_authority_not_qualified",
+                built,
+            )
+
     @unittest.skipUnless(
         shutil.which("cargo") and shutil.which("make"),
         "native Cargo and Make are not installed",
@@ -247,12 +304,14 @@ class CargoOnboardBaselineTests(unittest.TestCase):
         )
         self.assertEqual(status, 0, applied)
         self.assertTrue(applied["ok"], applied)
-        self.assertTrue((root / "literate.project.json").is_file())
+        self.assertTrue((root / "litai" / "literate.project.json").is_file())
         baseline = json.loads(
-            (root / ".literate/legacy-harness-baseline.json").read_text()
+            (root / "litai/.literate/legacy-harness-baseline.json").read_text()
         )
         self.assertEqual(baseline["state"], "passed")
-        lift_shift = json.loads((root / ".literate/legacy-lift-shift.json").read_text())
+        lift_shift = json.loads(
+            (root / "litai/.literate/legacy-lift-shift.json").read_text()
+        )
         self.assertEqual(lift_shift["state"], "passed")
         implementation = root / lift_shift["implementation_directory"]
         for relative, content in original.items():

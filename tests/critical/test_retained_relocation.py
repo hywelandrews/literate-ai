@@ -180,7 +180,9 @@ def _snapshot_tree(root: Path) -> dict[str, tuple]:
             if stat.S_ISLNK(st.st_mode):
                 snap[rel] = ("symlink", os.readlink(p), st.st_ino)
             else:
-                is_metadata = rel.startswith(".literate/") or rel == "litai.harness.mk"
+                is_metadata = rel.startswith(
+                    (".literate/", "litai/.literate/")
+                ) or rel in {"litai.harness.mk", "litai/litai.harness.mk"}
                 snap[rel] = (
                     "file",
                     stat.S_IMODE(st.st_mode),
@@ -204,7 +206,8 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
         self.assertFalse((legacy_root / RETAINED_LAYOUT_PATH).exists())
         self.assertTrue(
             (
-                legacy_root / "components/legacy-project-wrapper/implementation/app.py"
+                legacy_root
+                / "litai/components/legacy-project-wrapper/implementation/app.py"
             ).is_file()
         )
         _earn_and_require_receipt(self, legacy_root, "legacy")
@@ -222,10 +225,10 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
         self.assertIsNotNone(decl)
         assert decl is not None
         self.assertEqual(decl.implementation_directory, "app")
-        self.assertEqual(decl.wrapper_component, "components/app-wrapper")
+        self.assertEqual(decl.wrapper_component, "litai/components/app-wrapper")
         self.assertTrue((sub_root / "app/app.py").is_file())
         self.assertTrue(
-            (sub_root / "components/app-wrapper/component.lock.json").is_file()
+            (sub_root / "litai/components/app-wrapper/component.lock.json").is_file()
         )
         _earn_and_require_receipt(self, sub_root, "subdir")
 
@@ -262,11 +265,13 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
         self.assertIsNotNone(dot_decl)
         assert dot_decl is not None
         self.assertEqual(dot_decl.implementation_directory, ".")
-        self.assertEqual(dot_decl.wrapper_component, "components/root-wrapper")
-        self.assertIn("literate.project.json", dot_decl.framework_owned_paths)
-        self.assertIn("litai.harness.mk", dot_decl.framework_owned_paths)
+        self.assertEqual(dot_decl.wrapper_component, "litai/components/root-wrapper")
+        self.assertIn("litai/literate.project.json", dot_decl.framework_owned_paths)
+        self.assertIn("litai/litai.harness.mk", dot_decl.framework_owned_paths)
         self.assertTrue((dot_root / "app.py").is_file())
-        self.assertFalse((dot_root / "components/root-wrapper/implementation").exists())
+        self.assertFalse(
+            (dot_root / "litai/components/root-wrapper/implementation").exists()
+        )
         _earn_and_require_receipt(self, dot_root, "root")
 
         # Scope refresh at repository root sees newly added source file without
@@ -301,7 +306,7 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
         root = self.workspace / "legacy-to-subdir"
         _create_sample_app(root, init_git=True)
         _convert_project(root, project_id="legacy-to-subdir")
-        impl = root / "components/legacy-project-wrapper/implementation"
+        impl = root / "litai/components/legacy-project-wrapper/implementation"
 
         # Add executable script and hardlink group, refresh scope, and earn receipt.
         script = impl / "run.sh"
@@ -335,7 +340,7 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
             os.symlink("sub/data.txt", impl / "data_link.txt")
             os.symlink("sub", impl / "sub_link")
 
-        old_receipt_bytes = (root / "verification/current.json").read_bytes()
+        old_receipt_bytes = (root / "litai/verification/current.json").read_bytes()
         git_head_before = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=root, text=True
         ).strip()
@@ -428,7 +433,7 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
             git_head_before,
         )
         self.assertEqual(
-            (root / "verification/current.json").read_bytes(), old_receipt_bytes
+            (root / "litai/verification/current.json").read_bytes(), old_receipt_bytes
         )
         decl = read_retained_layout_declaration(root)
         self.assertIsNotNone(decl)
@@ -462,7 +467,7 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
 
         # Fresh lock + readmit + fresh receipt succeeds!
         _requalify_after_relocation(
-            self, root, "components/app-wrapper", "after-subdir"
+            self, root, "litai/components/app-wrapper", "after-subdir"
         )
 
     @unittest.skipIf(
@@ -529,7 +534,7 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
         self.assertTrue((root / "app.py").is_file())
         self.assertTrue((root / "docs/app-guide.md").is_file())
         self.assertTrue(
-            (root / "docs/decisions/0002-native-literate-ai-rewrite.md").is_file()
+            (root / "litai/docs/decisions/0002-native-literate-ai-rewrite.md").is_file()
         )
         self.assertFalse((root / "app").exists())
         self.assertTrue((root / "nested-tool/literate.project.json").is_file())
@@ -538,7 +543,9 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
             "project", "test-receipt", "require-current", "--project", str(root)
         )
         self.assertEqual(code, 2, stale_receipt)
-        _requalify_after_relocation(self, root, "components/app-wrapper", "at-root")
+        _requalify_after_relocation(
+            self, root, "litai/components/app-wrapper", "at-root"
+        )
 
         # Now relocate '.' -> 'src-legacy/service' AND rename wrapper!
         code, plan_to_sub = _invoke(
@@ -578,15 +585,17 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
         self.assertFalse((root / "docs/app-guide.md").exists())
         # Framework files and nested independent project remained untouched at root!
         self.assertTrue(
-            (root / "docs/decisions/0002-native-literate-ai-rewrite.md").is_file()
+            (root / "litai/docs/decisions/0002-native-literate-ai-rewrite.md").is_file()
         )
         self.assertTrue((root / "nested-tool/literate.project.json").is_file())
         self.assertTrue((root / "nested-tool/tool.py").is_file())
         self.assertFalse((root / "src-legacy/service/nested-tool").exists())
-        self.assertTrue((root / "components/service-wrapper/component.md").is_file())
-        self.assertFalse((root / "components/app-wrapper").exists())
+        self.assertTrue(
+            (root / "litai/components/service-wrapper/component.md").is_file()
+        )
+        self.assertFalse((root / "litai/components/app-wrapper").exists())
         _requalify_after_relocation(
-            self, root, "components/service-wrapper", "at-service-sub"
+            self, root, "litai/components/service-wrapper", "at-service-sub"
         )
 
     @unittest.skipIf(
@@ -630,10 +639,12 @@ class RetainedInitialPlacementAndRelocationTests(unittest.TestCase):
         )
         self.assertEqual(code, 0, applied)
         self.assertTrue((root / "app/app.py").is_file())
-        self.assertTrue((root / "components/second-wrapper/component.md").is_file())
-        self.assertFalse((root / "components/first-wrapper").exists())
+        self.assertTrue(
+            (root / "litai/components/second-wrapper/component.md").is_file()
+        )
+        self.assertFalse((root / "litai/components/first-wrapper").exists())
         _requalify_after_relocation(
-            self, root, "components/second-wrapper", "wrapper-renamed"
+            self, root, "litai/components/second-wrapper", "wrapper-renamed"
         )
 
     @unittest.skipIf(

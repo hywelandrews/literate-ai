@@ -76,6 +76,7 @@ from literate_ai.adapters.retained_harness_remote import (
     retained_harness_runtime_requirements,
 )
 from literate_ai.adapters.retained_layout import (
+    LEGACY_WRAPPER_SHIM_SELECTOR,
     RETAINED_LAYOUT_PATH,
     ResolvedRetainedLayout,
     RetainedLayoutDeclaration,
@@ -108,7 +109,7 @@ _PHASE_LIST = (
 _BASELINE_SUMMARY = re.compile(
     r"^This Component exposes the quarantined project's proven pipeline "
     r"through the\r?\n"
-    r"top-level `litai\.harness\.mk` boundary\. "
+    r"(?:top-level )?`(?:litai/)?litai\.harness\.mk` boundary\. "
     r"Proven stages \(direct baseline ran\) are\r?\n"
     + _PHASE_LIST
     + r"; recorded but not executed are "
@@ -227,6 +228,33 @@ def _safe_path(root: Path, relative: str, *, must_exist: bool = True) -> Path:
         or any(part in {"", ".", ".."} for part in raw.parts)
     ):
         _fail("unsafe_path", f"metadata path is unsafe: {relative}")
+    if (
+        not relative.startswith("litai/")
+        and (
+            relative
+            in {
+                "litai.harness.mk",
+                "literate.project.json",
+                "literate.release.json",
+                "SKILL.md",
+            }
+            or relative.startswith(
+                (
+                    ".literate/",
+                    "components/",
+                    "docs/",
+                    "flavors/",
+                    "routing/",
+                    "samples/",
+                    "skills/",
+                    "workflows/",
+                )
+            )
+        )
+        and (root / "litai" / "literate.project.json").is_file()
+        and not (root / "litai" / "literate.project.json").is_symlink()
+    ):
+        raw = PurePosixPath("litai") / raw
     path = root
     for part in raw.parts:
         path = path / part
@@ -284,8 +312,12 @@ def _preserved_authority_inputs(
         ),
     )
     for selector in selectors:
-        base = root if selector.kind in global_kinds else component.parent
-        pin(base / selector.uri, selector.pin)
+        target = (
+            _safe_path(root, selector.uri, must_exist=False)
+            if selector.kind in global_kinds
+            else component.parent / selector.uri
+        )
+        pin(target, selector.pin)
     flavor_path = _safe_path(root, "flavors/legacy-project-shim/flavor.md")
     flavor = parse_flavor_markdown(flavor_path.read_bytes(), source=str(flavor_path))
     for uri in (
@@ -363,9 +395,9 @@ def _readmitted_selectors(selectors: tuple[str, ...]) -> tuple[str, ...]:
         selector
         for selector in selectors
         if KNOWN_FLAVOR_SELECTORS.get(selector.removeprefix("+")) != "build.system"
-        and selector != "+flavor://legacy-adoption/build-legacy-shim"
+        and selector != LEGACY_WRAPPER_SHIM_SELECTOR
     )
-    return (*retained, "+flavor://legacy-adoption/build-legacy-shim")
+    return (*retained, LEGACY_WRAPPER_SHIM_SELECTOR)
 
 
 def _retain_admitted_stages(
@@ -601,7 +633,11 @@ def plan_retained_harness_readmission(
         new_inventory, legacy_directory=implementation_relative
     ).encode("utf-8")
     expected_policy = retained_harness_receipt_policy(new_inventory)
-    selectors = _readmitted_selectors(project.definition.default_flavor_selectors)
+    selectors = project.definition.default_flavor_selectors
+    if LEGACY_WRAPPER_SHIM_SELECTOR not in project.flavor_selectors_for(
+        layout.wrapper_root
+    ):
+        selectors = _readmitted_selectors(selectors)
     expected_phases = [
         {"phase": stage["id"]}
         for stage in new_inventory["stages"]

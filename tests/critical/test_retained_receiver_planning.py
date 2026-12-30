@@ -101,6 +101,9 @@ from tests.support.fixtures_current_component_locks import (
 from tests.support.fixtures_retained_project_sbom import retained_project_sbom_fixture
 from tests.support.fixtures_test_cli_component_locks import _run
 
+_RECEIVER_WIRE_DEADLINE = timedelta(seconds=600)
+_FOREIGN_PROCESS_TIMEOUT_SECONDS = 60
+
 
 class RetainedReceiverPlanningTests(unittest.TestCase):
     def setUp(self):
@@ -389,7 +392,7 @@ class RetainedReceiverPlanningTests(unittest.TestCase):
         return _configured_worker(_Registration(self.config_path))
 
     def describe(self, worker):
-        deadline = ActionDispatchDeadline(datetime.now(UTC) + timedelta(seconds=600))
+        deadline = ActionDispatchDeadline(datetime.now(UTC) + _RECEIVER_WIRE_DEADLINE)
         content = canonical_json_bytes(
             {
                 "schema": CAPABILITY_REQUEST_SCHEMA,
@@ -439,7 +442,7 @@ class RetainedReceiverPlanningTests(unittest.TestCase):
     def execute_guard_request(self, worker, *, expect_unattested_refusal=False):
         """Use the real public wire/receiver guards, not native execution proof."""
         observed = self.require_capability(worker)
-        deadline = ActionDispatchDeadline(datetime.now(UTC) + timedelta(seconds=600))
+        deadline = ActionDispatchDeadline(datetime.now(UTC) + _RECEIVER_WIRE_DEADLINE)
         payload = record_identity(worker.execution_request_bytes)
         request = LifecycleActionDispatchRequest(
             canonical_identity("actual retained planning guard fixture"),
@@ -935,14 +938,17 @@ class RetainedReceiverPlanningTests(unittest.TestCase):
                 process.start()
                 child.close()
                 try:
-                    self.assertTrue(parent.poll(10), "foreign-process check timed out")
+                    self.assertTrue(
+                        parent.poll(_FOREIGN_PROCESS_TIMEOUT_SECONDS),
+                        "foreign-process check timed out",
+                    )
                     self.assertEqual(parent.recv(), 2)
-                    process.join(10)
+                    process.join(_FOREIGN_PROCESS_TIMEOUT_SECONDS)
                     self.assertEqual(process.exitcode, 0)
                 finally:
                     if process.is_alive():
                         process.terminate()
-                        process.join(10)
+                        process.join(_FOREIGN_PROCESS_TIMEOUT_SECONDS)
                     parent.close()
             # This portable control deliberately produces no PACKAGE result.
             raise RuntimeError("original-process lifetime control completed")

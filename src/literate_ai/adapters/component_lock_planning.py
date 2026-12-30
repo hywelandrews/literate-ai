@@ -1616,7 +1616,7 @@ def _selected_flavors(
     recipes = tuple(
         item.selection
         for item in catalog
-        if any(_flavor_is_eligible(slot, item) for slot in authoring.flavor_slots)
+        if any(item.definition.matches_slot(slot) for slot in authoring.flavor_slots)
     )
     aliases = {alias for item in recipes for alias in flavor_candidate_aliases(item)}
     applicable_defaults = tuple(
@@ -1914,7 +1914,7 @@ def _resolved_node(
     candidates: list[FlavorCandidateInput] = []
     for slot in authoring.flavor_slots:
         for flavor in flavors:
-            if not _flavor_is_eligible(slot, flavor):
+            if not flavor.definition.matches_slot(slot):
                 continue
             status, reasons = _candidate_decision(
                 slot,
@@ -1963,13 +1963,6 @@ def _resolved_node(
         catalog_attributes=(CatalogAttribute("profiles", authoring.profiles),)
         if authoring.profiles
         else (),
-    )
-
-
-def _flavor_is_eligible(slot: Any, flavor: _LoadedFlavor) -> bool:
-    return flavor.selection.axis == slot.axis.value and (
-        not flavor.definition.applicable_capabilities
-        or slot.capability_contract in flavor.definition.applicable_capabilities
     )
 
 

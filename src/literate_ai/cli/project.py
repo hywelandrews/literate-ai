@@ -459,6 +459,31 @@ def init_project_from_args(args) -> dict[str, Any]:
             "project.init_source_intelligence_unsupported",
             "source-intelligence provider must be none or codegraph-cli",
         )
+    raw_agent_entrypoints = getattr(args, "agent_entrypoints", None)
+    selected_agent_entrypoints: tuple[str, ...] | None = None
+    if raw_agent_entrypoints is not None:
+        from literate_ai.adapters.project_scaffold_placement import _ROOT_DELEGATES
+
+        expanded: list[str] = []
+        for entry in raw_agent_entrypoints:
+            for token in str(entry).split(","):
+                item = token.strip()
+                if not item or item == "none":
+                    continue
+                if item == "all":
+                    expanded.extend(_ROOT_DELEGATES)
+                else:
+                    expanded.append(item)
+        invalid_entrypoints = [item for item in expanded if item not in _ROOT_DELEGATES]
+        if invalid_entrypoints:
+            raise CliFailure(
+                "project.init_agent_entrypoints_invalid",
+                "unsupported --agent-entrypoints value(s): "
+                + ", ".join(repr(item) for item in invalid_entrypoints),
+            )
+        selected_agent_entrypoints = tuple(
+            item for item in _ROOT_DELEGATES if item in set(expanded)
+        )
     if convert_plan:
         if not convert:
             raise CliFailure(
@@ -473,6 +498,7 @@ def init_project_from_args(args) -> dict[str, Any]:
                     implementation_directory=implementation_directory,
                     wrapper_component=wrapper_component,
                     explicit_build_command=explicit_build_command,
+                    agent_entrypoints=selected_agent_entrypoints,
                 )
                 if harness_workspace_links:
                     report["workspace_links"] = harness_workspace_link_evidence(
@@ -555,6 +581,7 @@ def init_project_from_args(args) -> dict[str, Any]:
                 explicit_build_command=explicit_build_command,
                 implementation_directory=implementation_directory,
                 wrapper_component=wrapper_component,
+                agent_entrypoints=selected_agent_entrypoints,
             )
     except ProjectInitializationError as exc:
         if convert and exc.code in {
@@ -1034,6 +1061,7 @@ def update_project_from_args(args) -> dict[str, Any]:
         apply_derived_layout_migration,
         commit_derived_layout_migration_journal,
         has_derived_migration_journal,
+        has_stray_top_level_litai_files,
         is_legacy_derived_root_project,
         plan_derived_layout_migration,
         rollback_derived_layout_migration_journal,
@@ -1083,7 +1111,9 @@ def update_project_from_args(args) -> dict[str, Any]:
     legacy_migration_plan: dict[str, Any] | None = None
     layout_migration_applied: dict[str, Any] | None = None
     layout_migration_staged = False
-    if is_legacy_derived_root_project(project.root):
+    if is_legacy_derived_root_project(project.root) or has_stray_top_level_litai_files(
+        project.root
+    ):
         try:
             report_progress("Planning automatic litai/ layout migration")
             legacy_migration_plan = plan_derived_layout_migration(project.root)
@@ -1117,9 +1147,7 @@ def update_project_from_args(args) -> dict[str, Any]:
             keep_local = frozenset(moved_map.get(path, path) for path in keep_local)
             project = discover_project(project.root)
             assert project is not None
-            selection, lineage = FilesystemRepositoryLineageStore(
-                project.root
-            ).load()
+            selection, lineage = FilesystemRepositoryLineageStore(project.root).load()
         except (
             ProjectLayoutPlanError,
             ProjectError,
@@ -1324,9 +1352,7 @@ def update_project_from_args(args) -> dict[str, Any]:
             return preflight_catalog_cache[prospective]
         return plan_inherited_catalogs(prospective, provider)
 
-    update_target_path = (
-        Path(args.path) if Path(args.path).exists() else project.root
-    )
+    update_target_path = Path(args.path) if Path(args.path).exists() else project.root
     follow_applied: dict[str, object] | None = None
     reparent = None
     reparent_staged = False
@@ -1844,6 +1870,7 @@ def project_layout_from_args(args) -> dict[str, Any]:
     from literate_ai.adapters.derived_layout_migration import (
         apply_derived_layout_migration,
         has_derived_migration_journal,
+        has_stray_top_level_litai_files,
         is_legacy_derived_root_project,
         plan_derived_layout_migration,
         recover_derived_layout_migration,
@@ -1869,6 +1896,8 @@ def project_layout_from_args(args) -> dict[str, Any]:
             or getattr(args, "place_release_policy", False)
         ):
             return False
+        if has_stray_top_level_litai_files(target):
+            return True
         if not is_legacy_derived_root_project(target):
             return False
         snapshot = ProjectConfigurationStore.discover(target)

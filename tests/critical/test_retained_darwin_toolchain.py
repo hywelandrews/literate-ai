@@ -1,10 +1,11 @@
 """Contract and selection controls that can run before native qualification."""
 
+import os
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest import TestCase
+from unittest import TestCase, skipIf
 from unittest.mock import call, patch
 
 from literate_ai.adapters import retained_darwin_toolchain as darwin
@@ -17,6 +18,7 @@ from literate_ai.contracts.retained_darwin_toolchain import (
 )
 
 
+@skipIf(os.name == "nt", "Darwin toolchain sandbox paths require POSIX")
 class RetainedDarwinToolchainTests(TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
